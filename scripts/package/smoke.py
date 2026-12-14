@@ -94,8 +94,18 @@ def main(artifact: str, launcher: str) -> None:
             # Exercise the real executable, with no Chocolatey shims on PATH.
             exe = package / "fluidsynth/fluidsynth.exe"
             env = dict(os.environ, PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
-            subprocess.run([str(exe), "--version"], env=env, cwd=package,
-                           check=True, timeout=15)
+            # One violin A4. Some Windows builds have no long CLI options.
+            track = bytes.fromhex("00 c0 28 00 90 45 60 81 70 80 45 00 00 ff 2f 00")
+            midi = package / "note.mid"
+            midi.write_bytes(bytes.fromhex("4d546864 00000006 0000 0001 01e0")
+                             + b"MTrk" + len(track).to_bytes(4, "big") + track)
+            wav = package / "note.wav"
+            subprocess.run([str(exe), "-n", "-i", "-q", "-T", "wav", "-F", str(wav),
+                            str(package / "soundfonts/orchestral.sf2"), str(midi)],
+                           env=env, cwd=package, check=True, timeout=30)
+            audio = wav.read_bytes()
+            if audio[:4] != b"RIFF" or audio[8:12] != b"WAVE" or not any(audio[1024:]):
+                raise ValueError("FluidSynth did not render the sample note")
         test_server(package)
 
 
