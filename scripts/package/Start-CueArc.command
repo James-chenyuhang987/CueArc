@@ -15,6 +15,10 @@ if [ -f config.env ]; then
   set +a
 fi
 
+source scripts/launcher-macos.sh || exit 1
+cuearc_select_port "${PORT:-}" || exit 1
+export PORT="$port"
+
 # 运行时数据（生成的项目/音频）写入解压目录，便于持久化
 export OUTPUT_DIR="$(pwd)/output/sessions"
 export PROJECTS_DIR="$(pwd)/output/projects"
@@ -34,7 +38,6 @@ echo "▶ 正在启动 CueArc 后端…"
 BACKEND_PID=$!
 
 # 首次解压后，系统可能需要较长时间检查应用。确认首页已就绪再打开浏览器。
-url="http://127.0.0.1:${PORT:-3000}/"
 stop_backend() {
   kill -TERM "$BACKEND_PID" 2>/dev/null || true
   wait "$BACKEND_PID" 2>/dev/null || true
@@ -46,9 +49,9 @@ for ((attempt=0; attempt<180; attempt++)); do
     echo "CueArc 未能启动，请查看上方日志。" >&2
     exit 1
   fi
-  if curl --noproxy '*' -fsS --max-time 1 "$url" 2>/dev/null | grep -Fq '<title>拍弧 CueArc</title>'; then
-    echo "▶ CueArc 已就绪，请保留此窗口。$url"
-    open "$url" || echo "请在浏览器中打开 $url"
+  if cuearc_ready "$url"; then
+    echo "▶ CueArc 已就绪，请保留此窗口。"
+    cuearc_open "$url"
     wait "$BACKEND_PID"
     exit $?
   fi

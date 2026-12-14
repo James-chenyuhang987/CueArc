@@ -3,28 +3,14 @@ set -eu
 
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-port="${CUEARC_PORT:-3000}"
-url="http://127.0.0.1:$port/"
+source scripts/launcher-macos.sh
+cuearc_select_port "${CUEARC_PORT:-}"
 python=".venv/bin/python"
 backend_pid=""
 
 fail() {
   printf '\n%s\n' "$1" >&2
   exit 1
-}
-
-cuearc_ready() {
-  local page
-  page="$(/usr/bin/curl -fsS --noproxy '*' --max-time 1 "$url" 2>/dev/null)" || return 1
-  [[ "$page" == *'<title>拍弧 CueArc</title>'* && "$page" == *'/assets/'* ]]
-}
-
-open_cuearc() {
-  if /usr/bin/open "$url"; then
-    printf 'CueArc 已在浏览器打开。%s\n' "$url"
-  else
-    printf 'CueArc 已启动，请在浏览器访问 %s\n' "$url"
-  fi
 }
 
 stop_backend() {
@@ -34,19 +20,7 @@ stop_backend() {
   fi
 }
 
-if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
-  fail "CUEARC_PORT 必须是 1 到 65535 之间的端口号。"
-fi
-
-if cuearc_ready; then
-  open_cuearc
-  exit 0
-fi
-
 [[ -x "$python" ]] || fail "找不到项目的 Python 环境。请按 README 的快速开始安装依赖。"
-if /usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-  fail "端口 $port 正被其他服务使用。请先释放该端口，再重新打开 CueArc。"
-fi
 
 index="frontend/dist/index.html"
 if [[ ! -s "$index" || ! -d frontend/dist/assets ]] ||
@@ -68,8 +42,8 @@ printf '正在启动 CueArc…\n'
 backend_pid=$!
 
 for ((attempt = 0; attempt < 80; attempt++)); do
-  if cuearc_ready; then
-    open_cuearc
+  if cuearc_ready "$url"; then
+    cuearc_open "$url"
     printf '按 Control+C 可以停止 CueArc。\n'
     wait "$backend_pid"
     exit 0

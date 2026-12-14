@@ -6,7 +6,8 @@ Copyright (c) 2026 James Chen
 
 1. 完整解压下载的启动包，保留目录结构。
 2. macOS 双击 Start-CueArc.command，Windows 双击 Start-CueArc.bat。
-3. 在浏览器打开 http://127.0.0.1:3000/，运行期间保留后端窗口。
+3. 等浏览器自动打开，运行期间保留后端窗口。
+   默认地址为 http://127.0.0.1:3000/。macOS 遇到占用时会自动切换端口。
    如需停止，在后端窗口中按 Control+C。
 
 第一次体验

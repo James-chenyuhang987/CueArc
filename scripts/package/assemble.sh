@@ -65,6 +65,7 @@ cp "$ROOT/scripts/dev-certs.sh" "$PKG_DIR/scripts/dev-certs.sh"
 
 # 7) macOS 启动器需要可执行权限
 if [[ "$LAUNCHER" == *.command ]]; then
+  cp "$ROOT/scripts/launcher-macos.sh" "$PKG_DIR/scripts/"
   chmod +x "$PKG_DIR/$LAUNCHER"
 fi
 

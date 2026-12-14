@@ -21,6 +21,10 @@ npm --prefix frontend run dev
 
 访问 [服务状态](http://127.0.0.1:3000/api/health) 时，`backend` 为 `ok` 表示主服务已启动。`generation_backend_ready` 单独反映分轨生成服务是否就绪。它为 `false` 时仍可练习、玩关卡、使用本地写谱。
 
+### macOS 双击启动
+
+默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 留给手机分享。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，启动包在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和手势作曲进度。
+
 ## 音乐与模型
 
 | 使用场景 | 设置方法 | 数据流向 |

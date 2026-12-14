@@ -64,6 +64,10 @@ jobs:
             echo "::warning file=CHANGELOG.md::本次更新包含产品或打包改动，请核对是否需要补充更新日志。"
           fi
 
+      - name: Check macOS launcher port selection
+        if: runner.os == 'macOS'
+        run: bash scripts/package/test-launcher-macos.sh
+
       # ---------- 前端：vite build ----------
       - name: Setup Node
         uses: actions/setup-node@v6

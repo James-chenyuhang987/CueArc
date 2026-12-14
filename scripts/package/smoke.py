@@ -36,6 +36,10 @@ def test_server(package: Path) -> None:
                 raise ValueError(f"Unexpected content type for {path}")
             return response.read()
 
+    if not WINDOWS:
+        # Use the actual double-click script, with browser opening suppressed for CI.
+        server = package / "Start-CueArc.command"
+        env["CUEARC_NO_BROWSER"] = "1"
     process = subprocess.Popen([str(server)], cwd=package, env=env)
     try:
         if WINDOWS:
@@ -71,7 +75,12 @@ def test_server(package: Path) -> None:
             if path.suffix in {".mid", ".mp3", ".pdf"}:
                 if fetch(f"repertoire/{path.name}") != path.read_bytes():
                     raise ValueError(f"Damaged repertoire file: {path.name}")
-        print("Verified homepage, project API, SoundFont, hand model and repertoire.")
+        if not WINDOWS:
+            again = subprocess.run([str(server)], cwd=package, env=env, check=True,
+                                   capture_output=True, timeout=10)
+            if f"http://127.0.0.1:{port}/".encode() not in again.stdout:
+                raise ValueError("Repeated launch did not reuse the running CueArc instance")
+        print("Verified launcher, homepage, project API, SoundFont, hand model and repertoire.")
     finally:
         if process.poll() is None:
             process.terminate()
