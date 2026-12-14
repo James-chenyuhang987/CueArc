@@ -83,6 +83,6 @@ npm --prefix frontend run build
 
 ## GitHub 构建
 
-[打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。macOS 任务从实际 ZIP 解压启动，检查网页、项目接口、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
+[打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。两个平台均先运行前后端测试，再从成品 ZIP 解压并启动服务，检查网页、项目接口、模型、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
 
 源码版的项目、练习缓存、模型权重、本地证书和密钥目录均由 [Git 忽略规则](../.gitignore) 排除。备份作品请使用应用内的「文件 → 导出」。

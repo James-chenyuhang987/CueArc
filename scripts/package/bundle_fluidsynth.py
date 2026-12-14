@@ -112,18 +112,22 @@ def bundle_macos(dst: Path) -> None:
 
 
 def bundle_windows(dst: Path) -> None:
-    exe = shutil.which("fluidsynth") or shutil.which("fluidsynth.exe")
-    if not exe:
-        raise SystemExit("PATH 里没有 fluidsynth")
-    src = Path(exe).resolve().parent
+    # Chocolatey 在 PATH 放置转发程序。它依赖 CI 机器本身，不能随包复制。
+    tools = Path(os.environ.get("ChocolateyToolsLocation") or r"C:\tools")
+    candidates = [tools / "fluidsynth" / "bin"]
+    located = shutil.which("fluidsynth.exe")
+    if located:
+        candidates.append(Path(located).resolve().parent)
+    src = next((path for path in candidates
+                if (path / "fluidsynth.exe").is_file() and any(path.glob("*fluidsynth*.dll"))), None)
+    if src is None:
+        raise SystemExit("Could not locate the FluidSynth executable and DLLs.")
     dst.mkdir(parents=True, exist_ok=True)
-    n = 0
-    for f in src.iterdir():
-        if f.suffix.lower() in (".exe", ".dll"):
-            shutil.copy2(f, dst / f.name)
-            n += 1
-    total = sum(f.stat().st_size for f in dst.iterdir()) / 1024 / 1024
-    print(f"✔ Windows：收了 {n} 个文件，{total:.1f} MB")
+    files = [src / "fluidsynth.exe", *src.glob("*.dll")]
+    for file in files:
+        shutil.copy2(file, dst / file.name)
+    total = sum(file.stat().st_size for file in files) / 1024 / 1024
+    print(f"Windows: bundled {len(files)} FluidSynth files ({total:.1f} MiB)")
 
 
 if __name__ == "__main__":

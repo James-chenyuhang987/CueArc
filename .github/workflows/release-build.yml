@@ -39,6 +39,8 @@ jobs:
   build:
     name: Build ${{ matrix.artifact }}
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -52,13 +54,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # ---------- 前端：vite build ----------
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -66,13 +68,20 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Check frontend and gesture tests
+        shell: bash
+        run: |
+          npm --prefix frontend run typecheck
+          frontend/node_modules/.bin/esbuild frontend/tests/*.test.ts --bundle --platform=node --outdir=build/tests --out-extension:.js=.cjs
+          node --test build/tests/*.test.cjs
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build
 
       # ---------- 后端：PyInstaller 打包 ----------
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -81,6 +90,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller
           pip install -r backend/requirements.txt
+
+      - name: Check backend
+        run: python -m unittest discover -s backend -p "test_*.py"
 
       - name: PyInstaller build
         run: pyinstaller scripts/package/cuearc.spec --noconfirm
@@ -108,55 +120,9 @@ jobs:
         shell: bash
         run: bash scripts/package/assemble.sh "${{ matrix.artifact }}" "${{ matrix.launcher }}"
 
-      # ---------- 冒烟测试：解压真要发出去的那个 zip，启动一次 ----------
-      # **必须放在 assemble 之后、测 zip 本身。**早先这一步测的是 PyInstaller 的输出
-      # 目录 dist/CueArc/，那个布局跟发布包不是一回事：包里可执行文件被收进
-      # 解压根/CueArc/，前端 dist 是它的兄弟目录而不是子目录。结果包里 serve 不出
-      # 前端（首页返回 app.py 那段 JSON 兜底，也是 200），CI 却一路绿灯。
-      # 现在测的是解压后的成品，顺带把 zip 完整性和权限位一起验了。
+      # 两个平台均从成品 ZIP 解压并启动，验证网页与随包资源。
       - name: Smoke test (unzip package, launch, check HTTP)
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          PORT: 3199
-          OUTPUT_DIR: /tmp/cuearc-smoke/sessions
-          PROJECTS_DIR: /tmp/cuearc-smoke/projects
-        run: |
-          rm -rf /tmp/cuearc-pkg && mkdir -p /tmp/cuearc-pkg
-          unzip -q "dist-pkg/${{ matrix.artifact }}.zip" -d /tmp/cuearc-pkg
-          cd "/tmp/cuearc-pkg/${{ matrix.artifact }}"
-          test -x "./${{ matrix.launcher }}" || { echo "!! 启动器丢了可执行位"; exit 1; }
-          ./CueArc/CueArc > /tmp/cuearc-smoke.log 2>&1 &
-          BGPID=$!
-          trap 'kill "$BGPID" 2>/dev/null || true' EXIT
-          CODE=""
-          for _ in $(seq 1 90); do
-            CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:3199/" || true)
-            [ "$CODE" = "200" ] && break
-            sleep 1
-          done
-          BODY="$(curl -s "http://localhost:3199/" | head -c 200 || true)"
-          API=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:3199/api/projects" || true)
-          echo "GET / -> $CODE ; GET /api/projects -> $API"
-          fail() { echo "!! 冒烟测试失败：$1"; echo "--- 后端日志 ---"; cat /tmp/cuearc-smoke.log; exit 1; }
-          test "$CODE" = "200" || fail "首页没返回 200"
-          # 必须是真的 index.html，不能是兜底 JSON —— 后者说明前端没被 serve 出来
-          case "$BODY" in *"<!doctype html>"*|*"<!DOCTYPE html>"*) ;; *) fail "首页返回的不是 index.html：$BODY" ;; esac
-          test "$API" = "200" || fail "/api/projects 没返回 200"
-          check_icon() {
-            local name="$1" mime="$2" served="/tmp/cuearc-smoke/$1"
-            local content_type
-            content_type=$(curl -fsS -o "$served" -w "%{content_type}" "http://localhost:3199/$name") || fail "获取 $name 失败"
-            test "$content_type" = "$mime" || fail "$name 的类型为 $content_type"
-            cmp -s "$served" "frontend/dist/$name" || fail "$name 与构建产物不一致"
-          }
-          check_icon icon.svg image/svg+xml
-          check_icon apple-touch-icon.png image/png
-          # 关卡与内置曲目使用独立的录音和 MIDI，首页可访问并不代表素材已入包。
-          for asset in sousa-washington-post.mp3 beethoven-symphony7-mvt2.mid beethoven-egmont-overture.mid; do
-            curl -fsS "http://127.0.0.1:3199/repertoire/$asset" -o "/tmp/cuearc-smoke/$asset"
-            cmp -s "/tmp/cuearc-smoke/$asset" "$GITHUB_WORKSPACE/assets/repertoire/$asset" || fail "曲目素材不完整：$asset"
-          done
+        run: python scripts/package/smoke.py "${{ matrix.artifact }}" "${{ matrix.launcher }}"
 
       # ---------- 可选：注入 TME 密钥（仅手动勾选且设置了 Secrets） ----------
       # 注意：secrets 上下文不能出现在 if: 里，所以放到步骤内判断；
@@ -184,7 +150,7 @@ jobs:
 
       # ---------- 上传 artifact（手动触发时也可在 Actions 页面下载） ----------
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
           path: dist-pkg/${{ matrix.artifact }}.zip

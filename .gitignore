@@ -25,6 +25,9 @@ __pycache__/
 
 # npm 依赖与构建产物
 node_modules/
+# 仅 frontend 目录是 npm 项目。
+/package-lock.json
+/backend/package-lock.json
 /frontend/dist/
 # 预构建脚本从 npm 同步 WASM。手部模型文件保留在 models/ 中。
 /frontend/public/mediapipe/wasm/

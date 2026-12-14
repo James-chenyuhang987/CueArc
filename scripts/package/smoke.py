@@ -1,0 +1,103 @@
+"""Verify a packaged CueArc server, the assets it serves and the bundled binaries."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WINDOWS = sys.platform == "win32"
+
+
+def test_server(package: Path) -> None:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+
+    env = dict(os.environ, PORT=port,
+               OUTPUT_DIR=str(package / "output/sessions"),
+               PROJECTS_DIR=str(package / "output/projects"),
+               SOUNDFONT_DIR=str(package / "soundfonts"),
+               ACESTEP_API_URL="http://127.0.0.1:1")
+    server = package / "CueArc" / ("CueArc.exe" if WINDOWS else "CueArc")
+    http = build_opener(ProxyHandler({}))
+
+    def fetch(path: str, mime: str | None = None) -> bytes:
+        with http.open(f"http://127.0.0.1:{port}/{path}", timeout=5) as response:
+            if mime and response.headers.get_content_type() != mime:
+                raise ValueError(f"Unexpected content type for {path}")
+            return response.read()
+
+    process = subprocess.Popen([str(server)], cwd=package, env=env)
+    try:
+        deadline = time.monotonic() + 90
+        while True:
+            if process.poll() is not None:
+                raise RuntimeError(f"Server exited with code {process.returncode}")
+            try:
+                page = fetch("", "text/html")
+                break
+            except URLError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+
+        if page != (ROOT / "frontend/dist/index.html").read_bytes():
+            raise ValueError("The application did not serve the built homepage")
+        if json.loads(fetch("api/projects"))["projects"]:
+            raise ValueError("Unexpected projects in a fresh package")
+        if json.loads(fetch("api/health"))["score"]["renderer"] != "sf2":
+            raise ValueError("Missing default SoundFont")
+        for path, mime in [
+            ("icon.svg", "image/svg+xml"), ("apple-touch-icon.png", "image/png"),
+            ("mediapipe/models/hand_landmarker.task", None),
+            ("mediapipe/wasm/vision_wasm_internal.wasm", None),
+        ]:
+            if fetch(path, mime) != (ROOT / "frontend/dist" / path).read_bytes():
+                raise ValueError(f"Missing or damaged asset: {path}")
+        for path in (ROOT / "assets/repertoire").iterdir():
+            if path.suffix in {".mid", ".mp3", ".pdf"}:
+                if fetch(f"repertoire/{path.name}") != path.read_bytes():
+                    raise ValueError(f"Damaged repertoire file: {path.name}")
+        print("Verified homepage, project API, SoundFont, hand model and repertoire.")
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def main(artifact: str, launcher: str) -> None:
+    archive = ROOT / "dist-pkg" / f"{artifact}.zip"
+    with tempfile.TemporaryDirectory(prefix="cuearc-") as tmp:
+        # macOS unzip preserves executable permissions and the framework layout.
+        if WINDOWS:
+            shutil.unpack_archive(archive, tmp)
+        else:
+            subprocess.run(["unzip", "-q", str(archive), "-d", tmp], check=True)
+        package = Path(tmp) / artifact
+        start = package / launcher
+        if not start.is_file() or (not WINDOWS and not os.access(start, os.X_OK)):
+            raise ValueError(f"Unusable launcher: {launcher}")
+        if WINDOWS and (package / "fluidsynth").is_dir():
+            # Exercise the real executable, with no Chocolatey shims on PATH.
+            exe = package / "fluidsynth/fluidsynth.exe"
+            env = dict(os.environ, PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
+            subprocess.run([str(exe), "--version"], env=env, cwd=package,
+                           check=True, timeout=15)
+        test_server(package)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
