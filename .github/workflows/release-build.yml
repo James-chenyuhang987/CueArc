@@ -60,7 +60,7 @@ jobs:
         run: |
           if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
              git diff --quiet "$BEFORE" "$GITHUB_SHA" -- CHANGELOG.md &&
-             ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- backend frontend scripts assets .github '*.command'; then
+             ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- backend frontend scripts assets .github '*.command' LICENSE THIRD_PARTY_NOTICES.md licenses; then
             echo "::warning file=CHANGELOG.md::本次更新包含产品或打包改动，请核对是否需要补充更新日志。"
           fi
 

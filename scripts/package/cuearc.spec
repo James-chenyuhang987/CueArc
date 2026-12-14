@@ -25,6 +25,8 @@ datas = [
     (os.path.join(ROOT, "assets", "repertoire"), "assets/repertoire"),
     (os.path.join(ROOT, "docs", "USER_GUIDE.md"), "docs"),
     (os.path.join(ROOT, "LICENSE"), "."),
+    (os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "."),
+    (os.path.join(ROOT, "licenses", "Apache-2.0.txt"), "licenses"),
 ]
 binaries, hiddenimports = [], []
 for _pkg in ("uvicorn", "websockets", "httpx", "aiofiles", "httptools", "watchfiles"):

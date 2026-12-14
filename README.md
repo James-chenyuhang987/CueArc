@@ -85,4 +85,6 @@ npm --prefix frontend run build
 
 [使用指南](docs/USER_GUIDE.md) · [开发、测试与打包](docs/DEVELOPMENT.md) · [符号作曲接口](docs/SYMBOLIC_COMPOSER_API.md) · [竞品分析](docs/CONDUCTING_RESEARCH.zh-CN.md) · [试用问卷](docs/CONDUCTING_SURVEY.zh-CN.md) · [更新日志](CHANGELOG.md)
 
-CueArc 以 [MIT 许可](LICENSE) 发布。音源、录音、字体、模型和乐谱等第三方素材的来源与许可见 [FluidR3_GM](backend/soundfonts/README.md) 和[曲目素材](assets/repertoire/README.md)。
+**Copyright (c) 2026 James Chen** · [MIT License](LICENSE)
+
+沿用代码及依赖的许可见[第三方声明](THIRD_PARTY_NOTICES.md)。音源、录音和乐谱的来源见 [FluidR3_GM](backend/soundfonts/README.md) 和[曲目素材](assets/repertoire/README.md)。

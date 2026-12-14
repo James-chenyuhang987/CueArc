@@ -1,4 +1,8 @@
 拍弧 CueArc
+Copyright (c) 2026 James Chen
+
+项目许可见 LICENSE。第三方声明见 THIRD_PARTY_NOTICES.md。
+更新记录见 CHANGELOG.md。
 
 1. 完整解压下载的启动包，保留目录结构。
 2. macOS 双击 Start-CueArc.command，Windows 双击 Start-CueArc.bat。

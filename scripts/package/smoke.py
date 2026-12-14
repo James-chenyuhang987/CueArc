@@ -91,6 +91,14 @@ def main(artifact: str, launcher: str) -> None:
         else:
             subprocess.run(["unzip", "-q", str(archive), "-d", tmp], check=True)
         package = Path(tmp) / artifact
+        for path in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt",
+                     "CHANGELOG.md", "docs/CHANGELOG.md", "docs/USER_GUIDE.md"):
+            if (package / path).read_bytes() != (ROOT / path).read_bytes():
+                raise ValueError(f"Missing or stale project document: {path}")
+        for dependency in ("react", "react-dom", "@fontsource/noto-serif-sc", "@fontsource/source-serif-4"):
+            source = ROOT / "frontend/node_modules" / dependency / "LICENSE"
+            if (package / "licenses/frontend" / dependency / "LICENSE").read_bytes() != source.read_bytes():
+                raise ValueError(f"Missing or stale dependency license: {dependency}")
         settings = (package / "config.env").read_text(encoding="utf-8")
         if any(line.strip() and not line.lstrip().startswith("#") for line in settings.splitlines()):
             raise ValueError("The distributed config.env must be a comment-only template")
