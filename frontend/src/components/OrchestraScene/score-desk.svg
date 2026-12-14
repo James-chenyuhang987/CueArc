@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 110">
+  <defs>
+    <linearGradient id="page">
+      <stop stop-color="#b6a189"/><stop offset=".1" stop-color="#e1cfaa"/><stop offset=".6" stop-color="#e8dabb"/><stop offset="1" stop-color="#b6a68d"/>
+    </linearGradient>
+    <g id="bar" fill="#625749">
+      <g stroke="#948775" stroke-width=".7">
+        <path d="M0 0h58M0 2h58M0 4h58M0 6h58M0 8h58M1 0v8m57-8v8"/>
+      </g>
+      <path d="M7 5h1v-7l11-2v8h-1v-6L8 0v5zm20-3h1v7h-1zm12 4h1v-8l11 1v8h-1V0l-10-1v7z"/>
+      <ellipse cx="6.5" cy="5.5" rx="1.7" ry="1.1"/><ellipse cx="17" cy="4.5" rx="1.7" ry="1.1"/>
+      <ellipse cx="28.5" cy="2" rx="1.7" ry="1.1"/><ellipse cx="38.5" cy="6.5" rx="1.7" ry="1.1"/>
+      <ellipse cx="49.5" cy="7.5" rx="1.7" ry="1.1"/>
+    </g>
+    <g id="staves">
+      <use href="#bar"/><use href="#bar" x="58"/><use href="#bar" y="16"/><use href="#bar" x="58" y="16"/>
+      <use href="#bar" y="36"/><use href="#bar" x="58" y="36"/><use href="#bar" y="52"/><use href="#bar" x="58" y="52"/>
+    </g>
+  </defs>
+  <path d="m23 15 346-3 31 98H0z" fill="#352e31" stroke="#987a60" stroke-width="3"/>
+  <path d="M30 14q76-15 169-1 65-20 162-2l28 89q-99-15-190-1-70-16-187 0z" fill="#b3977a" stroke="#5b4b41" stroke-width="2"/>
+  <path d="M35 9q78-12 164 4l-1 76Q123 76 18 91z" fill="url(#page)"/>
+  <path d="M199 13q64-17 157-9l27 83q-98-10-184 2z" fill="url(#page)"/>
+  <use href="#staves" transform="matrix(1.2 .035 -.15 .9 50 22)"/>
+  <use href="#staves" transform="matrix(1.16 -.043 .24 .9 213 24)"/>
+  <path d="M12 98q114-15 187 1 90-14 190-1" fill="none" stroke="#e2caa4" stroke-width="2"/>
+</svg>

@@ -1,0 +1,52 @@
+.figure {
+  margin: 0;
+}
+
+.plot {
+  display: block;
+  width: 100%;
+  height: clamp(212px, 30vw, 300px);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+
+.guide {
+  fill: none;
+  stroke: var(--ink-17);
+  stroke-width: 1;
+  stroke-dasharray: 2 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.route, .cuePath {
+  fill: none;
+  stroke: var(--ink-65);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.mark { fill: var(--accent); }
+.tip { fill: var(--ink); }
+.ictusLabel { fill: var(--accent); font-size: 9px; }
+.label { fill: var(--ink-65); font-size: 9px; }
+
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 15px;
+  padding: 0 10px 12px;
+  color: var(--ink-68);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.reading, .counts {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.counts { display: inline-flex; gap: 8px; color: var(--ink-55); }
+.counts [aria-current] { color: var(--accent); font-weight: 600; }

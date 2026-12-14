@@ -1,0 +1,249 @@
+/*
+  M6：从 64px 纯图标栏改成 196px 带文字的两级导航。
+  加宽的理由是一级项「指挥教学 / 指挥体验」光靠图标分不清，
+  而这两项是整个应用的分岔口，认错了就走错路。
+*/
+.rail {
+  width: 196px;
+  flex: 0 0 196px;
+  height: 100%;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 12px;
+  overflow-y: auto;
+}
+
+/* 同时是回首页的按钮。看上去仍是纯品牌区，只有 hover 才透出可点。 */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px;
+  margin: -6px 0 14px;
+  flex: 0 0 auto;
+  width: 100%;
+  border: none;
+  background: none;
+  border-radius: 9px;
+  font: inherit;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.brand:hover {
+  background: var(--surface-2);
+}
+
+.brandActive {
+  background: var(--surface-2);
+}
+
+.brandName {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--ink);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spacer {
+  flex: 1;
+  min-height: 12px;
+}
+
+/* ---- 一级 ---- */
+
+.section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  color: var(--ink-50);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.section:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+/*
+  展开态用「浅色描边 + 微亮底」而不是二级那种实心高亮：
+  一级和二级同时用实心块的话，视线分不出层级，反而更乱。
+*/
+.sectionOpen {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.sectionOpen:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.sectionText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sectionLabel {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.sectionHint {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ink-40);
+  white-space: nowrap;
+}
+
+/* ---- 二级与底部工具页 ---- */
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  color: var(--ink-45);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.item:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.itemActive,
+.itemActive:hover {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+.itemLabel {
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+
+.divider {
+  height: 1px;
+  background: var(--line-strong);
+  margin: 10px 6px;
+  flex: 0 0 auto;
+}
+
+/* ---- 课程树（挂在「课程」下面）---- */
+
+/*
+  左边那条竖线就是缩进本身。只靠 padding 缩进的话，课名折行之后第二行会和上一课
+  的第一行对齐，整棵树看着就散了 —— 有条线在，折不折行都能一眼看出这些属于上一级。
+*/
+.tree {
+  margin: 4px 0 6px 14px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.unit {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.unitLabel {
+  margin: 0 0 3px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--ink-34);
+}
+
+.lesson {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  color: var(--ink-44);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.lesson:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+/*
+  当前这一课用「浅底 + 左侧一道竖标」，不用二级那种实心块。
+  实心块在树里会盖过它上面的「课程」高亮，看着像是有两个当前页。
+*/
+.lessonActive,
+.lessonActive:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.lessonNo {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-30);
+}
+
+.lessonActive .lessonNo {
+  color: var(--accent);
+}
+
+.lessonName {
+  font-size: 11.5px;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+@media (max-width: 680px) {
+  .rail[data-compact] {
+    width: 64px;
+    flex-basis: 64px;
+    padding: 16px 5px;
+  }
+
+  .rail[data-compact] :is(.section, .item, .brand) {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 44px;
+    padding: 6px 2px;
+  }
+
+  .rail[data-compact] :is(.itemLabel, .sectionLabel) { font-size: 11px; }
+  .rail[data-compact] :is(.tree, .brandName, .sectionHint) { display: none; }
+}

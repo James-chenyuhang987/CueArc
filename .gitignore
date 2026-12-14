@@ -1,0 +1,36 @@
+# 本机数据、模型凭据、生成的作品与模型权重
+/.secrets/
+/output/
+/lokr_weights/
+/frontend/certs/
+.env
+.env.*
+!.env.example
+*.env
+!/scripts/package/config.env
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 本地开发环境
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+/.claude/
+*.log
+
+# npm 依赖与构建产物
+node_modules/
+/frontend/dist/
+# 预构建脚本从 npm 同步 WASM。手部模型文件保留在 models/ 中。
+/frontend/public/mediapipe/wasm/
+
+# PyInstaller 和跨平台启动包
+/build/
+/dist/
+/dist-deps/
+/dist-pkg/

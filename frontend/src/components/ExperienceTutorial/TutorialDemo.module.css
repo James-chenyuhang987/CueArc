@@ -1,0 +1,109 @@
+.demo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
+  background-color: var(--surface-2);
+  background-image: radial-gradient(var(--ink-10) .7px, transparent .8px);
+  background-size: 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.demo svg {
+  display: block;
+  width: min(100%, 384px);
+  font-family: var(--font-body);
+  font-size: 15px;
+  fill: var(--ink);
+}
+
+.label { fill: var(--ink-70); font-size: 13px; }
+.field, .phone { fill: var(--surface); stroke: var(--accent); }
+.action { fill: var(--accent); }
+.actionText { fill: var(--bg); font-size: 14px; font-weight: 600; }
+.playIcon { fill: var(--accent); }
+
+.fineLine, .accentLine, .wave, .playhead, .caret {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fineLine { stroke: var(--ink-36); }
+.accentLine, .caret { stroke: var(--accent); stroke-width: 1.8; }
+.wave { stroke: var(--accent); stroke-width: 3; }
+.playhead { stroke: var(--ink); stroke-width: 1.5; }
+.beatMark { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+.tip { fill: var(--ink); }
+
+.entry {
+  transform-box: fill-box;
+  animation: typeName 3.4s steps(2, end) -.9s infinite;
+}
+
+@keyframes typeName {
+  0%, 12% { clip-path: inset(0 100% 0 0); }
+  40%, 100% { clip-path: inset(0 -2px 0 0); }
+}
+
+.bars {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: raiseBars 3.4s ease-out -.9s infinite;
+}
+
+@keyframes raiseBars {
+  0%, 15% { transform: scaleY(.12); }
+  48%, 100% { transform: scaleY(1); }
+}
+
+.violinTab rect, .celloTab rect { stroke: var(--ink-24); fill: var(--surface); }
+.violinTab rect { animation: activeTab 6s step-end -1.4s infinite; }
+.celloTab rect { animation: activeTab 6s step-end -4.4s infinite; }
+
+@keyframes activeTab {
+  0% { stroke: var(--accent); fill: var(--surface-3); }
+  50% { stroke: var(--ink-24); fill: var(--surface); }
+}
+
+.firstWave, .secondWave {
+  transform-box: fill-box;
+  animation: drawWave 6s linear -1.4s infinite;
+}
+
+.secondWave { animation-delay: -4.4s; }
+
+@keyframes drawWave {
+  0%, 8% { clip-path: inset(-2px 100% -2px 0); }
+  30%, 49.99% { clip-path: inset(-2px -2px); }
+  50%, 100% { clip-path: inset(-2px 100% -2px 0); }
+}
+
+.playhead { animation: listen 3.4s linear infinite; }
+@keyframes listen {
+  0%, 10% { transform: translateX(0); }
+  90%, 100% { transform: translateX(157px); }
+}
+
+.movingPoint {
+  offset-distance: 65%;
+  offset-rotate: 0deg;
+  animation: gesture 1.6s ease-in-out infinite;
+}
+
+@keyframes gesture {
+  0% { offset-distance: 0%; }
+  90%, 100% { offset-distance: 100%; }
+}
+
+.demo[data-playing="false"] * { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  .demo[data-playing] * { animation: none; }
+  .violinTab rect { stroke: var(--accent); }
+  .secondWave { display: none; }
+  .playhead { transform: translateX(78px); }
+}

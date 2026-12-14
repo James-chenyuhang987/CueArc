@@ -1,0 +1,88 @@
+# CueArc 开发与配置
+
+[返回首页](../README.md) · [使用指南](USER_GUIDE.md) · [符号作曲服务契约](SYMBOLIC_COMPOSER_API.md)
+
+下文命令从项目根目录执行。先按[快速开始](../README.md#快速开始)创建 Python 虚拟环境并安装依赖。
+
+## 本地开发
+
+开发时保留两个终端。第一个运行 FastAPI，第二个运行 Vite。若已用启动脚本开启 CueArc，可以直接沿用它的后端。
+
+```bash
+.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 3000 --no-proxy-headers
+```
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+访问 [Vite 开发页](http://127.0.0.1:5173/)。Vite 会代理项目 API、音频、曲目和 WebSocket 到本机 3000 端口。打包网页用 `npm --prefix frontend run build`，之后重启后端，通过 [3000 端口](http://127.0.0.1:3000/) 使用完整应用。
+
+访问 [服务状态](http://127.0.0.1:3000/api/health) 时，`backend` 为 `ok` 表示主服务已启动。`generation_backend_ready` 单独反映分轨生成服务是否就绪。它为 `false` 时仍可练习、玩关卡、使用本地写谱。
+
+## 音乐与模型
+
+| 使用场景 | 设置方法 | 数据流向 |
+| --- | --- | --- |
+| 本地写谱演奏 | 新建项目时选「写谱演奏」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
+| 本地音频生成 | 单独运行 [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5)，新建项目选「分轨生成」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
+| 语言模型 | 在「设置 → 生成 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
+| 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。音频转换用 ffmpeg，天琴模式不支持局部重绘。 |
+
+### 本地 ACE-Step
+
+CueArc 仓库包含调用适配器。模型、权重和运行环境需单独安装。Apple 芯片 Mac 可使用 [start-acestep.command](../scripts/start-acestep.command)，脚本默认从 `~/.local/share/cuearc/ACE-Step-1.5/.venv/bin/acestep-api` 启动 MPS 版 Base 模型。安装位置不同时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 的根目录。
+
+待模型加载完成后，在 CueArc 的「生成」页检查就绪状态。需要验证真实音频生成时，可以关闭程序化合成回退并重启主服务。
+
+```bash
+ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \
+  .venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 3000 --no-proxy-headers
+```
+
+### 写谱和音源
+
+- `SCORE_COMPOSER` 可设为 `auto`、`algorithmic`、`llm` 或 `remote`。默认在已配置语言模型时使用它，未配置时使用本地规则。远程作曲服务使用 [POST /compose_part](SYMBOLIC_COMPOSER_API.md)。
+- `SCORE_RENDERER` 可设为 `auto`、`sf2`、`fluidsynth` 或 `builtin`。默认优先使用[随附音源](../backend/soundfonts/README.md)。自带播放器需未压缩的 SF2 文件。
+- 界面中保存的偏好优先于环境变量。源码版默认写入 `output/score_prefs.json`。语言模型配置保存在 `.secrets/llm.json`，密钥以明文保存在本机，勿上传或粘贴到反馈中。
+
+## 指挥与延迟
+
+摄像头需要本机页面或 HTTPS。允许摄像头权限后，让手掌和手腕完整入镜。若耳机或音箱改变，重新运行「设置 → 指挥 → 音画延迟校准」。校准会调整判定时间，蓝牙设备本身的传输延迟仍然存在。曲目挑战直接调整录音播放速度，调整 BPM 也会改变音高。
+
+手机指挥需先构建前端，在「设置 → 指挥」选择「手机指挥」，再到「输出」开启分享并扫码。声音从电脑播放。
+
+- **同一 Wi-Fi**　用 `bash scripts/dev-certs.sh` 生成本地 HTTPS 证书，在手机信任相应的公开根证书后使用 3002 端口。私钥留在电脑。IP 改变后需要重新生成证书。
+- **跨网络**　安装 cloudflared，在「输出」中启动隧道。隧道连接专用手机入口 `127.0.0.1:3001`。用完关闭分享，勿转发配对二维码。
+
+## 验证改动
+
+以下命令适用于 macOS、Linux 和 Git Bash。Windows 上将 Python 路径改为 `.venv/Scripts/python.exe`。
+
+```bash
+.venv/bin/python -m unittest discover -s backend -p 'test_*.py'
+npm --prefix frontend run typecheck
+frontend/node_modules/.bin/esbuild frontend/tests/*.test.ts --bundle --platform=node --outdir=build/tests --out-extension:.js=.cjs
+node --test build/tests/*.test.cjs
+npm --prefix frontend run build
+```
+
+测试覆盖关卡判定、手势识别、跟练评分、延迟校准、手机配对和音轨生成。真实摄像头、蓝牙耳机和外部模型需单独验证。
+
+## 代码导航
+
+| 位置 | 职责 |
+| --- | --- |
+| [frontend/src/pages](../frontend/src/pages) | 教学、关卡、项目与设置界面 |
+| [camera](../frontend/src/lib/camera) · [gestureMusic](../frontend/src/lib/gestureMusic) · [teaching](../frontend/src/lib/teaching) | 追踪、关卡编排、评分和实时声音 |
+| [backend/app.py](../backend/app.py) · [backend/project.py](../backend/project.py) | HTTP 接口、项目与音轨版本管理 |
+| [generation_backend.py](../backend/generation_backend.py) · [score_gen.py](../backend/score_gen.py) | 分轨生成、写谱与渲染 |
+| [assets/repertoire](../assets/repertoire) | 内置曲目的录音、总谱和 MIDI |
+| [scripts/package](../scripts/package) | macOS 和 Windows 启动包 |
+
+## GitHub 构建
+
+[打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。macOS 任务从实际 ZIP 解压启动，检查网页、项目接口、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
+
+源码版的项目、练习缓存、模型权重、本地证书和密钥目录均由 [Git 忽略规则](../.gitignore) 排除。备份作品请使用应用内的「文件 → 导出」。

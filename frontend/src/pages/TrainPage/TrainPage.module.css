@@ -1,0 +1,85 @@
+.body {
+  padding: 32px 40px 64px;
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 32px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vramCard {
+  background: linear-gradient(155deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.vramFigure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.vramNumber {
+  font-family: var(--font-display);
+  font-size: 52px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.vramUnit {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--ink-55);
+}
+
+.vramCaption {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-45);
+}
+
+.vramNote {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-60);
+}
+
+.pendingNote {
+  font-size: 13px;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--wine) 85%, var(--ink));
+}

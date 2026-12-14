@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480">
+  <defs>
+    <linearGradient id="wall" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#282634"/><stop offset=".57" stop-color="#59403b"/><stop offset="1" stop-color="#bd8157"/>
+    </linearGradient>
+    <radialGradient id="shell" cx=".48" cy=".92" r=".92">
+      <stop stop-color="#90917f"/><stop offset=".57" stop-color="#666e6a"/><stop offset="1" stop-color="#303b41"/>
+    </radialGradient>
+    <linearGradient id="floor" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#493735"/><stop offset=".54" stop-color="#bb8258"/><stop offset="1" stop-color="#745043"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".84" y2=".92" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ac6638"/><stop offset=".29" stop-color="#ffe2a5"/><stop offset=".44" stop-color="#cd824b"/><stop offset=".78" stop-color="#f4be73"/><stop offset="1" stop-color="#835032"/>
+    </linearGradient>
+    <linearGradient id="jacket" x2=".78" y2=".9" gradientUnits="objectBoundingBox">
+      <stop stop-color="#4f545c"/><stop offset=".45" stop-color="#30333d"/><stop offset="1" stop-color="#1c232d"/>
+    </linearGradient>
+    <linearGradient id="silver" x2=".3" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff1d5"/><stop offset=".46" stop-color="#a3a6a7"/><stop offset="1" stop-color="#656d77"/>
+    </linearGradient>
+    <radialGradient id="wash"><stop stop-color="#ffdc97" stop-opacity=".42"/><stop offset="1" stop-color="#ffdc97" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vignette" r=".71"><stop offset=".58" stop-color="#141822" stop-opacity="0"/><stop offset="1" stop-color="#141822" stop-opacity=".47"/></radialGradient>
+    <pattern id="slats" width="15" height="12" patternUnits="userSpaceOnUse">
+      <path d="M2 0v12" stroke="#1f292e" stroke-opacity=".45" stroke-width="3"/>
+      <path d="M5 0v12" stroke="#ffc88a" stroke-opacity=".16"/>
+    </pattern>
+    <g id="musician">
+      <!-- Chair and seated legs. The player's origin is the mouthpiece. -->
+      <ellipse cx="2" cy="109" rx="29" ry="4.5" fill="#262329" opacity=".34"/>
+      <g fill="none" stroke="#352e31" stroke-width="2.7">
+        <path d="M-18 60l-5 44m38-43 7 41m-45-46-3-24q-1-6 4-7h31q6 0 6 6v24"/>
+      </g>
+      <path d="M-20 44h39l-1 17q-16 4-38-1z" fill="#743f35"/>
+      <path d="M-14 51q-6 5-4 21l3 31 8 1 1-30 9-9 6 12 5 24 8-1-2-30-9-20z" fill="#20252c"/>
+      <path d="M-15 102q4 1 9 0l1 4q-4 5-17 3 1-4 7-7m29-2 8-2 2 4 7 3q2 3-1 4l-16-2z" fill="#181f25"/>
+      <path d="M-5 4q-7 2-14 5-5 3-7 20l4 23 5-1-1 9q16 6 37-2l-5-24 7-10-5-11q-5-5-15-7z" fill="url(#jacket)"/>
+      <path d="m-7 7 13 1-3 26z" fill="#e1d5bd"/>
+      <path d="m-9 7 5 7-3 3 10 18-12-14 2-6-4-3zm16 0 5 6-4 3 3 3-8 16 4-21z" fill="#666264"/>
+      <path d="m-5 9 4 2 4-2v5l-4-1-4 1z" fill="#272b36"/>
+      <path d="M-8-23q-12-1-11 8 1 6 8 5l5-4z" fill="var(--hair,#403630)" opacity="var(--bun,0)"/>
+      <path d="m-4-3-1 9 5 4 4-5-2-7z" fill="var(--skin,#be886a)"/>
+      <path d="M-8-14q0-8 8-8t9 9l-1 4 2 2-2 1q-1 9-8 8-6-1-7-7-3-1-3-5 0-2 2-2z" fill="var(--skin,#be886a)"/>
+      <path d="M-8-7q-3-1-3-8 0-9 7-11 8-3 14 3 3 3 1 8-3-4-8-3-5 1-7-1 0 7-2 7v6z" fill="var(--hair,#403630)"/>
+      <path d="M-8-9q3-1 4 4l3 4 5 2q-4 3-8 0l-3-5q-2-1-1-5z" fill="#754f47" opacity=".39"/>
+      <path d="m1.5-12 4 .3M3-10.1l1.8.3" stroke="#523e37" stroke-width=".8" stroke-linecap="round"/>
+      <path d="m-5-12 2.5.8m.5 1q0-2.4 3.1-1.7 1.7.3 1.7 1.8-.4 2.1-2.6 1.6Q-2-8-2-10zm5.3-.2 1.1-.2m.5-.3q0-1.8 2.1-1.7 1.7.1 1.3 1.8-.4 1.8-1.8 1.7-1.3-.2-1.6-1.8z" fill="none" stroke="#38353a" stroke-width=".75" opacity="var(--glasses,0)"/>
+      <path d="m5-3 3-.6" stroke="#89634f" fill="none"/>
+    </g>
+    <g id="flute">
+      <use href="#musician"/>
+      <path d="m-18 16-2 11q0 4 5 2L6 4m11 13 6 10q3 3 6 0l7-21" stroke="#373944" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="m5 5 6-4m23 6 3-4" stroke="var(--skin,#be886a)" stroke-width="4" stroke-linecap="round"/>
+      <path d="m1 1 51 3" stroke="#ddd9c7" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="m16 0 1 4m5-4 1 4m5-3 1 4m6-3 1 4m6-4 1 4" stroke="#9b9e9d" stroke-width="1.4"/>
+    </g>
+    <g id="clarinet">
+      <use href="#musician"/>
+      <path d="M4 0 20 50" stroke="#171e26" stroke-width="4.4"/>
+      <path d="M18 43q2 10 0 13l11-3q-5-4-6-11z" fill="#232933" stroke="#9c9588" stroke-width=".8"/>
+      <path d="m8 11 5 0m-2 5 4-1m-3 6 5-1m-2 6 4-1m-3 6 4-1m-2 6 5-1" stroke="url(#silver)" stroke-width="1.6"/>
+      <path d="m-18 16 1 15q0 5 6 3L9 17m8 2 5 9q3 4-2 7l-3 1" stroke="#383b43" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="m8 17 3-3m7 21-2-3" stroke="var(--skin,#be886a)" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g id="trumpet">
+      <use href="#musician"/>
+      <path d="M4 0h36m-25 1q-5 9 1 10 13 3 18-2 3-5-5-5h-8m2 1v3m4-4v4" stroke="url(#gold)" stroke-width="2.6" fill="none"/>
+      <path d="M28-.7q13 0 16-6l1 13Q37 1 28 1z" fill="url(#gold)"/>
+      <ellipse cx="44" cy="0" rx="2.3" ry="6.5" fill="#986746" stroke="#edbd78" stroke-width="1.4"/>
+      <path d="m-18 16 5 12q2 3 5 0L15 5m2 12 6 9q2 4 5 0l-2-18" stroke="#343942" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="m14 5 5-3m7 8-1-6" stroke="var(--skin,#be886a)" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g id="tuba">
+      <use href="#musician"/>
+      <path d="M5 1q8-1 5 8L8 33q-2 18 13 18 13 0 13-16l-2-34" fill="none" stroke="url(#gold)" stroke-width="7"/>
+      <path d="M15 15v17q0 11 7 10t5-13V6m-7 10v17q0 3 3 0V12" stroke="url(#gold)" stroke-width="3" fill="none"/>
+      <path d="M28 13q-1-18-8-28l-8-10 32-11q-9 12-10 25l2 24z" fill="url(#gold)"/>
+      <ellipse cx="28" cy="-30" rx="17.4" ry="5.2" transform="rotate(-17 28 -30)" fill="#955c3e" stroke="#ffe0a0" stroke-width="2"/>
+      <path d="m-17 17 4 15q2 4 6 2l21-11" stroke="#383b43" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="m14 23 6-2m10 5 4-2" stroke="var(--skin,#be886a)" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g id="stand">
+      <path d="M0 0v50m0-1-13 7m13-7 13 6m-13-6-1 8" fill="none" stroke="#363237" stroke-width="2.2"/>
+      <path d="m-20-14 38-2 5 20-37 3z" fill="#292d33" stroke="#9b8774" stroke-width=".9"/>
+      <path d="m-17-12 17-1 4 15-16 2zm19-1 14-.5 3.5 15-13 1z" fill="#66625a"/>
+    </g>
+  </defs>
+  <!-- Recessed acoustic shell, warm brass ribs and the reflected light on the stage. -->
+  <rect width="1000" height="480" fill="url(#wall)"/>
+  <path d="M-32 0 84 165q415 46 832 0L1032 0z" fill="#49393a"/>
+  <path d="M-10 0h1020l-108 161q-400 53-804 0z" fill="url(#shell)"/>
+  <path d="M-10 0h1020l-108 161q-400 53-804 0z" fill="url(#slats)"/>
+  <g fill="none" stroke="#d5a476" stroke-width="4" opacity=".8">
+    <path d="m29-10 93 173m61-174 62 187m66-188 34 195m155-196v200m184-198-30 194M833-5l-61 182M984-2l-90 166"/>
+  </g>
+  <path d="M0 96q500 98 1000 0M0 103q500 96 1000 0" stroke="#503f3e" stroke-width="2.3" fill="none"/>
+  <ellipse cx="209" cy="92" rx="163" ry="134" fill="url(#wash)"/>
+  <ellipse cx="802" cy="66" rx="187" ry="143" fill="url(#wash)"/>
+  <path d="M0 154q500 73 1000 0v326H0z" fill="url(#floor)"/>
+  <g fill="none" stroke-linejoin="round">
+    <path d="M-10 153q511 84 1020 0m-1020 29q512 104 1020 0m-1020 51q513 124 1020 0" stroke="#3b3031" stroke-width="11"/>
+    <path d="M-10 150q511 84 1020 0m-1020 28q512 104 1020 0m-1020 51q513 124 1020 0" stroke="#d19c70" stroke-width="1.6"/>
+    <path d="m370 260-480 220m520-205L135 480m326-192-129 192m171-191v191m52-191 128 191m-76-203 256 203m-213-218 452 218M0 331q500 119 1000 0" stroke="#815d49" opacity=".6"/>
+  </g>
+  <!-- Low brass and a concert bass drum on the back riser. -->
+  <g style="--skin:#c39c82;--hair:#4a4340">
+    <use href="#trumpet" transform="translate(218 132) scale(.64)"/>
+    <use href="#trumpet" transform="translate(289 144) scale(.68)" style="--bun:1"/>
+    <use href="#trumpet" transform="translate(364 149) scale(.63)"/>
+    <use href="#trumpet" transform="translate(444 151) scale(.66)"/>
+    <use href="#tuba" transform="translate(553 152) scale(-.69 .69)"/>
+    <use href="#tuba" transform="translate(647 146) scale(-.7 .7)" style="--hair:#80736b"/>
+    <use href="#tuba" transform="translate(740 135) scale(-.72 .72)"/>
+    <use href="#tuba" transform="translate(838 117) scale(-.72 .72)"/>
+  </g>
+  <g transform="translate(50 129) scale(.66)">
+    <use href="#musician" style="--skin:#9a6c55;--hair:#292833"/>
+    <path d="m-19 17 2 15 35-13m-1-2 10 7 15-9" fill="none" stroke="#343942" stroke-width="6" stroke-linecap="round"/>
+    <path d="m17 19 6-2 16-17m2 15 10 2 12 3" fill="none" stroke="#d4b493" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="40" cy="-2" r="4.6" fill="#dbd0b8"/><circle cx="65" cy="20" r="4.6" fill="#dbd0b8"/>
+  </g>
+  <g transform="translate(104 152) rotate(-8)">
+    <path d="m-28 3-9 42m49-45 17 39m-65-5 60 3" fill="none" stroke="#484142" stroke-width="4"/>
+    <ellipse cx="0" cy="-8" rx="39" ry="36" fill="#734a3d" stroke="#d3a373" stroke-width="4"/>
+    <ellipse cx="7" cy="-7" rx="35" ry="36" fill="#c8b59b" stroke="#5b4942" stroke-width="2"/>
+    <ellipse cx="7" cy="-7" rx="32" ry="33" fill="none" stroke="#e2cab0"/>
+  </g>
+  <g style="--skin:#b98065;--hair:#39353a">
+    <use href="#flute" transform="translate(90 199) scale(.85)"/>
+    <use href="#flute" transform="translate(205 216) scale(.92)" style="--bun:1;--hair:#53403b"/>
+    <use href="#clarinet" transform="translate(343 227) scale(.95)"/>
+    <use href="#clarinet" transform="translate(479 233) scale(.95)" style="--glasses:1;--hair:#857267"/>
+    <use href="#trumpet" transform="translate(613 229) scale(-.92 .92)"/>
+    <use href="#trumpet" transform="translate(751 212) scale(-.9 .9)" style="--bun:1"/>
+    <use href="#tuba" transform="translate(903 194) scale(-.91 .91)"/>
+  </g>
+  <g>
+    <use href="#stand" transform="translate(137 247) scale(.78)"/>
+    <use href="#stand" transform="translate(252 261) scale(.82)"/>
+    <use href="#stand" transform="translate(382 276) scale(.83)"/>
+    <use href="#stand" transform="translate(518 283) scale(.84)"/>
+    <use href="#stand" transform="translate(650 275) scale(-.83 .83)"/>
+    <use href="#stand" transform="translate(794 262) scale(-.82 .82)"/>
+  </g>
+  <!-- Front desks face inwards towards the conductor. -->
+  <use href="#flute" transform="translate(50 272) scale(1.41)" style="--skin:#a77158;--hair:#292831"/>
+  <use href="#flute" transform="translate(228 304) scale(1.45)" style="--skin:#e1ab86;--hair:#594138;--bun:1"/>
+  <use href="#clarinet" transform="translate(403 326) scale(1.37)" style="--skin:#a76f57;--hair:#332d2c"/>
+  <use href="#clarinet" transform="translate(610 324) scale(-1.4 1.4)" style="--skin:#d5a17e;--hair:#797571;--glasses:1"/>
+  <use href="#clarinet" transform="translate(788 299) scale(-1.43 1.43)" style="--skin:#b97d64;--hair:#303035;--bun:1"/>
+  <use href="#tuba" transform="translate(964 262) scale(-1.32 1.32)" style="--skin:#dfaa84;--hair:#514239"/>
+  <g>
+    <use href="#stand" transform="translate(109 361) scale(1.2)"/>
+    <use href="#stand" transform="translate(283 395) scale(1.27)"/>
+    <use href="#stand" transform="translate(445 410) scale(1.08)"/>
+    <use href="#stand" transform="translate(561 409) scale(-1.08 1.08)"/>
+    <use href="#stand" transform="translate(736 388) scale(-1.25 1.25)"/>
+    <use href="#stand" transform="translate(904 352) scale(-1.17 1.17)"/>
+  </g>
+  <rect width="1000" height="480" fill="url(#vignette)"/>
+</svg>

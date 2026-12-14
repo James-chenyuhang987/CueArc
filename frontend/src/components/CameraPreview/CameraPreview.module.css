@@ -1,0 +1,79 @@
+.wrap {
+  --camera-ratio: 1.333333;
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.wrap[data-auto-height="true"] {
+  aspect-ratio: var(--camera-ratio);
+  max-height: min(64vh, 560px);
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+
+/* 视频和标记共用一个完整画幅，留边只出现在画幅外。 */
+.frame {
+  position: relative;
+  width: min(100%, calc(100cqh * var(--camera-ratio)));
+  aspect-ratio: var(--camera-ratio);
+}
+
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  /* 人对着摄像头时镜像才符合直觉：抬左手，画面里的手也在左边。
+     ConductingModel 的 mirrored 选项必须与此一致。 */
+  transform: scaleX(-1);
+}
+
+/*
+  必须显式压在视频上面。
+
+  视频元素在启动时插到 canvas 后面；
+  两者都 `position: absolute` 且都没有 z-index 时，绘制顺序就是 DOM 顺序 ——
+  视频会把整层标记严严实实地盖住。表现是「摄像头一开，光迹、光点、席位分区线
+  全部消失」，而且完全不报错，只有真的开着摄像头才看得出来。
+*/
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--ink-40);
+}
+
+.wrap[data-scene] .frame { width: 100%; height: 100%; }
+.wrap[data-scene] .video {
+  inset: auto auto 10px 10px; width: 16%; height: auto; max-height: 30%;
+  aspect-ratio: var(--camera-ratio); border: 1px solid #efdec685; border-radius: 5px;
+}
+.wrap[data-scene] .placeholder {
+  inset: auto 0 12%; margin: 0 auto; width: fit-content; max-width: 90%;
+  padding: 6px 12px; border-radius: 6px; color: #fff1d3; background: #19151bd9;
+}

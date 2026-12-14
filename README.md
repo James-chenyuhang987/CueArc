@@ -1,0 +1,88 @@
+# 拍弧 CueArc
+
+**用右手打拍，用左手带领乐团。** CueArc 是一款在浏览器里运行的指挥练习与音乐创作工具。跟着光点学习拍型，挥手让木管、铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
+
+[快速开始](#快速开始) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
+
+![CueArc 乐团排练界面。左半屏亮起，光点示范如何用左手提示木管进入，右侧显示速度与动作列表。](docs/images/orchestra-rehearsal.png)
+
+## 第一次可以怎么玩
+
+| 想做什么 | 从哪里开始 | 试一试 |
+| --- | --- | --- |
+| 学会打拍 | 指挥教学 → 课程 | 从手位与落点开始，跟着分步动画练习。七节课覆盖拍型、双手分工、力度和速度。 |
+| 写一段旋律 | 指挥体验 → 手势作曲 | 二拍触发大提琴，三拍触发长笛，四拍触发小提琴。自由组合最多八小节，还可以叠加和声。 |
+| 指挥一场排练 | 手势作曲 → 关卡模式 | 先练 2/4、3/4、4/4 拍，再提示声部进入。曲目挑战用《华盛顿邮报进行曲》的真实录音，6/8 拍每小节挥两大拍。 |
+| 指挥自己的作品 | 指挥体验 → 文件 | 打开内置曲目，或新建项目、安排配器和生成分轨。在「输出」用摄像头或手机控制演奏。 |
+
+**没有摄像头也能试。** 在「手势作曲 → 引导模式」中，按住画板上的第 1 拍，沿 **1 → 2 → 1** 描一圈再松开，就能听到大提琴。教学、手势作曲和本地规则写谱都无需 API 密钥或 ACE-Step。
+
+## 快速开始
+
+### 已有启动包
+
+在 [GitHub Actions](https://github.com/James-chenyuhang987/CueArc/actions/workflows/release-build.yml) 中打开成功的构建，下载对应系统的产物并解压到能看到启动文件的目录。macOS 双击 `Start-CueArc.command`，Windows 双击 `Start-CueArc.bat`。启动后浏览器会打开本机页面。
+
+### 从源码运行
+
+建议使用 Python 3.11+、Node.js 22 或 24 和 npm。先克隆项目，也可以在 GitHub 选择 **Code → Download ZIP**，解压后进入项目根目录。
+
+```bash
+git clone https://github.com/James-chenyuhang987/CueArc.git
+cd CueArc
+```
+
+**macOS** 首次运行时在项目根目录执行以下命令。之后直接双击 [打开 CueArc.command](打开%20CueArc.command) 即可。
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+bash "打开 CueArc.command"
+```
+
+启动脚本会按需安装前端依赖、构建网页并打开 [本机页面](http://127.0.0.1:3000/)。保留终端窗口，按 **Control+C** 停止服务。想从桌面启动，可以在 Finder 中给原脚本制作替身并放到桌面。
+
+<details>
+<summary>Windows PowerShell</summary>
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+.\.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 3000 --no-proxy-headers
+```
+
+打开 [http://127.0.0.1:3000/](http://127.0.0.1:3000/)。
+
+</details>
+
+<details>
+<summary>Linux 或手动启动</summary>
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 3000 --no-proxy-headers
+```
+
+打开 [http://127.0.0.1:3000/](http://127.0.0.1:3000/)。
+
+</details>
+
+## 技术与数据
+
+- **动作识别**　React、TypeScript 和 Vite 构建界面。MediaPipe Hand Landmarker 在浏览器内跟踪双手，CueArc 根据运动轨迹、拍点时机和手所在的区域判断动作。摄像头画面留在本机。
+- **实时演奏**　Web Audio API 调节已加载音轨的速度和力度。蓝牙耳机听起来慢半拍时，在「设置 → 指挥 → 音画延迟校准」跟拍校准。
+- **本地服务**　Python 和 FastAPI 提供网页、项目管理、分轨生成与导出。手机指挥时，WebSocket 把手机传感器数据交给电脑，声音从电脑播放。
+- **音乐生成**　可用内置规则写谱并通过 SoundFont 演奏，也可连接 ACE-Step 或腾讯音乐天琴生成音频。TrueMaaS 等语言模型服务可用于助手、编配与写谱。详见[模型配置](docs/DEVELOPMENT.md#音乐与模型)。
+
+源码版将作品保存在 `output/projects/`，将模型密钥保存在本机 `.secrets/`。两者都已加入忽略列表。使用云端模型时，相关提示词或乐谱会发送给所选服务商。
+
+## 文档与许可
+
+[使用指南](docs/USER_GUIDE.md) · [开发、测试与打包](docs/DEVELOPMENT.md) · [符号作曲接口](docs/SYMBOLIC_COMPOSER_API.md) · [竞品分析](docs/CONDUCTING_RESEARCH.zh-CN.md) · [试用问卷](docs/CONDUCTING_SURVEY.zh-CN.md) · [历史版本](docs/CHANGELOG.md)
+
+CueArc 基于 [MaestrWave](https://github.com/ChromiteCr/MaestrWave) 开发，保留原作者 Diankun Gao 和 Xingwen Zhao 的 [MIT 许可](LICENSE)。音源、录音和乐谱的来源与许可见 [FluidR3_GM](backend/soundfonts/README.md) 和[曲目素材](assets/repertoire/README.md)。

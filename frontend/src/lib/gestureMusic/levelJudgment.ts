@@ -1,0 +1,167 @@
+import { isInRegion } from "../camera/recognitionRegion";
+import type { HandFrame } from "../camera/handTracker";
+import { motionPattern } from "../teaching/motionTemplate";
+import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
+import type { ConductingLevel, GameMeter, LevelAction } from "./levelChart";
+
+export type LevelGrade = "standard" | "close" | "miss";
+export type LevelResults = Readonly<Record<string, LevelGrade>>;
+type Sample = Point & { beat: number };
+
+export const JUDGMENT_GRACE_BEATS = 0.36;
+const TRACE_SAMPLES = 24;
+const PHASES = [0, -0.1, 0.1, -0.22, 0.22];
+
+function normalize(points: readonly Point[]): Point[] {
+  const left = Math.min(...points.map((p) => p.x));
+  const bottom = Math.min(...points.map((p) => p.y));
+  const width = Math.max(...points.map((p) => p.x)) - left;
+  const height = Math.max(...points.map((p) => p.y)) - bottom;
+  return points.map(({ x, y }) => ({ x: (x - left) / (width || 1), y: (y - bottom) / (height || 1) }));
+}
+
+function template(pattern: BeatPattern) {
+  return normalize(Array.from({ length: TRACE_SAMPLES + 1 }, (_, i) =>
+    patternPointAt(pattern, pattern.meter * i / TRACE_SAMPLES)));
+}
+
+const METERS = [2, 3, 4] as const;
+const TEMPLATES = METERS.flatMap(meter => [PATTERNS[meter], motionPattern(meter)].map(pattern => ({
+  meter, points: template(pattern),
+})));
+
+function traceAt(samples: Sample[], from: number, to: number): Point[] | null {
+  const first = samples[0], last = samples[samples.length - 1];
+  if (first.beat > from + 0.13 || last.beat < to - 0.08) return null;
+  const points: Point[] = [];
+  let j = 1;
+  for (let i = 0; i <= TRACE_SAMPLES; i++) {
+    const beat = from + (to - from) * i / TRACE_SAMPLES;
+    while (j < samples.length - 1 && samples[j].beat < beat) j++;
+    const a = samples[j - 1], b = samples[j];
+    if (b.beat - a.beat > 0.40) return null;
+    const phase = Math.max(0, Math.min(1, (beat - a.beat) / (b.beat - a.beat)));
+    points.push({ x: a.x + (b.x - a.x) * phase, y: a.y + (b.y - a.y) * phase });
+  }
+  return points;
+}
+
+function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter): LevelGrade | null {
+  if (samples.length < 10) return null;
+  for (const shift of PHASES) {
+    const points = traceAt(samples, action.from + shift, action.at + shift);
+    if (!points) continue;
+    const width = Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x));
+    const height = Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y));
+    const ends = Math.hypot(points[0].x - points[TRACE_SAMPLES].x, points[0].y - points[TRACE_SAMPLES].y);
+    if (width < 0.033 || height < 0.045 || ends > Math.hypot(width, height) * 0.52) continue;
+    const normalized = normalize(points);
+    const ranked = TEMPLATES.map(({ meter, points: target }) => ({
+      meter,
+      error: normalized.reduce((sum, p, i) => sum + Math.hypot(p.x - target[i].x, p.y - target[i].y), 0) / points.length,
+    }));
+    const best = Math.min(...ranked.filter(entry => entry.meter === meter).map(entry => entry.error));
+    const other = Math.min(...ranked.filter(entry => entry.meter !== meter).map(entry => entry.error));
+    if (best < 0.25 && best < other * 0.96) return best < 0.15 && Math.abs(shift) <= 0.1 ? "standard" : "close";
+  }
+  return null;
+}
+
+/** Preparatory lift followed by a timed landing. The cutoff closes toward the centre. */
+function accentGrade(samples: Sample[], action: LevelAction): LevelGrade | null {
+  const point = samples[samples.length - 1];
+  if (samples.length < 4 || Math.abs(point.beat - action.at) > JUDGMENT_GRACE_BEATS ||
+    !isInRegion(point.x, action.region)) return null;
+  const prep = samples.filter(sample => sample.beat <= point.beat - 0.10);
+  if (prep.length < 2) return null;
+  const apex = prep.reduce((higher, sample) => sample.y > higher.y ? sample : higher);
+  const before = prep.filter(sample => sample.beat < apex.beat - 0.10);
+  if (!before.length) return null;
+  const raised = apex.y - Math.min(...before.map(sample => sample.y));
+  const landing = apex.y - point.y;
+  const closing = action.kind === "cutoff";
+  const requiredLanding = closing ? Math.max(0.04, raised * 0.55) : Math.max(0.06, raised * 0.62);
+  if (raised < 0.06 || landing < requiredLanding) return null;
+  if (closing && apex.x - point.x < 0.065) return null;
+  return Math.abs(point.beat - action.at) <= 0.22 ? "standard" : "close";
+}
+
+function dynamicsMotion(samples: Sample[], sign: number): number | null {
+  if (samples.length < 8) return null;
+  const mean = (points: Sample[]) => points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  const change = mean(samples.slice(-4)) - mean(samples.slice(0, 4));
+  return Math.max(0, (change * sign - 0.018) / 0.20);
+}
+
+export interface LevelUpdate {
+  action: LevelAction;
+  grade: LevelGrade;
+}
+
+export class LevelJudgment {
+  private readonly history = new Map<string, Sample[]>();
+  private lastBeat = -Infinity;
+  private state: LevelResults = {};
+  dynamics: { kind: "crescendo" | "diminuendo"; progress: number } | null = null;
+
+  constructor(private readonly level: ConductingLevel) {}
+
+  /** Discard partial motions across a pause or recentering. Keep completed marks. */
+  interrupt(): void {
+    this.history.clear();
+    this.lastBeat = -Infinity;
+    this.dynamics = null;
+  }
+
+  update(frame: HandFrame, beat: number): LevelUpdate[] {
+    if (!Number.isFinite(beat) || beat <= this.lastBeat) return [];
+    if (beat - this.lastBeat > 0.42) this.history.clear();
+    this.lastBeat = beat;
+    this.dynamics = null;
+    const results: LevelUpdate[] = [];
+    for (const action of this.level.actions) {
+      if (this.state[action.id] || beat < action.from - 0.24 || beat > action.at + JUDGMENT_GRACE_BEATS) continue;
+      const hand = frame[action.hand];
+      const samples = this.history.get(action.id) ?? [];
+      if (!hand) {
+        if (samples.length && beat - samples[samples.length - 1].beat > 0.30) this.history.delete(action.id);
+        continue;
+      }
+      samples.push({ x: 1 - hand.x, y: 1 - hand.y, beat });
+      this.history.set(action.id, samples);
+      let grade: LevelGrade | null;
+      switch (action.kind) {
+        case "pattern":
+          grade = beat >= action.at - 0.12 ? patternGrade(samples, action, this.level.meter) : null;
+          break;
+        case "crescendo":
+        case "diminuendo": {
+          const rising = action.kind === "crescendo";
+          const motion = dynamicsMotion(samples, rising ? 1 : -1);
+          if (motion !== null) this.dynamics = { kind: action.kind, progress: Math.min(1, motion) };
+          grade = beat >= action.at - 0.26 && motion !== null && motion >= 0.43 ? (motion >= 0.73 ? "standard" : "close") : null;
+          break;
+        }
+        default:
+          grade = accentGrade(samples, action);
+          break;
+      }
+      if (grade) results.push(this.commit(action, grade));
+    }
+    return results;
+  }
+
+  expire(beat: number): LevelUpdate[] {
+    const results: LevelUpdate[] = [];
+    for (const action of this.level.actions) {
+      if (!this.state[action.id] && beat > action.at + JUDGMENT_GRACE_BEATS) results.push(this.commit(action, "miss"));
+    }
+    return results;
+  }
+
+  private commit(action: LevelAction, grade: LevelGrade): LevelUpdate {
+    this.state = { ...this.state, [action.id]: grade };
+    this.history.delete(action.id);
+    return { action, grade };
+  }
+}

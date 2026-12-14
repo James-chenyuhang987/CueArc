@@ -1,0 +1,66 @@
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #302c2a;
+  --turn: 0%;
+}
+
+.scene[data-region="left"] { --turn: 4%; }
+.scene[data-region="right"] { --turn: -4%; }
+
+.cue {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 43%, #ffdb8769, transparent 69%);
+  animation: cueLight 560ms ease-out both;
+}
+.scene[data-region="left"] .cue { right: 50%; }
+.scene[data-region="right"] .cue { left: 50%; }
+@keyframes cueLight { from { opacity: 1; } to { opacity: 0; } }
+
+.seats {
+  position: absolute;
+  inset: 0 -5%;
+  background: url('./concert-band.svg') center 57% / cover no-repeat;
+  transform: translateX(var(--turn));
+  transition: transform 420ms ease-out;
+}
+
+.score {
+  position: absolute;
+  inset: auto 0 -1px;
+  margin: auto;
+  width: 38%;
+  height: 23%;
+  background: url('./score-desk.svg') center bottom / contain no-repeat;
+  transform: translateX(var(--turn));
+  transition: transform 420ms ease-out;
+}
+
+.shade {
+  position: absolute;
+  inset-block: 0;
+  width: 50%;
+  background: rgb(8 16 22 / 66%);
+  visibility: hidden;
+  box-sizing: border-box;
+}
+
+.scene[data-region="left"] .shade {
+  right: 0;
+  visibility: visible;
+  border-left: 1px dashed rgb(255 245 210 / 76%);
+}
+
+.scene[data-region="right"] .shade {
+  left: 0;
+  visibility: visible;
+  border-right: 1px dashed rgb(255 245 210 / 76%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seats, .score { transition: none; }
+  .cue { animation: none; opacity: 0; }
+}

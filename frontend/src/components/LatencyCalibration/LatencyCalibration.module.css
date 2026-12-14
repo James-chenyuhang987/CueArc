@@ -1,0 +1,128 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 嵌在自检栏里时不重复写引言，只留状态和按钮 */
+.compact {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.intro {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink-55);
+}
+
+.statusRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-45);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+/*
+  敲击区做大：校准的精度直接取决于用户敲得准不准，而一个小按钮会让人先去
+  「瞄准」再敲 —— 瞄准的那一下就已经不是跟着节奏敲了。
+*/
+.tapPad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 132px;
+  padding: 20px;
+  border-radius: 10px;
+  border: 1px dashed var(--ink-28);
+  background: var(--surface-2);
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink);
+  /* 连点时不要选中文字，也不要触发移动端的双击缩放 */
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.tapPad:active {
+  border-style: solid;
+  border-color: var(--ink-55);
+}
+
+.tapBig {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  letter-spacing: 0.04em;
+}
+
+.tapHint {
+  font-size: 12.5px;
+  color: var(--ink-50);
+}
+
+.tapLast {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-62);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resultLine {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.resultNote {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-52);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wine);
+}
+
+.manual {
+  color: var(--ink-62);
+  font-size: 13px;
+}
+
+.manual summary { cursor: pointer; }
+.manual label { display: inline-flex; align-items: center; gap: 8px; margin: 10px 8px 0 0; }
+.manual input { width: 88px; padding: 6px 8px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 6px; }
+.manual p { margin: 8px 0 0; }

@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CALIBRATION_TAPS, MAX_LATENCY_MS, LatencyCalibrator, clearLatency, readLatencyMs, setLatencyMs,
+  type CalibrationResult,
+} from "../../lib/teaching/latency";
+import { Button } from "../Button/Button";
+import styles from "./LatencyCalibration.module.css";
+
+/**
+ * 音画延迟校准的界面：跟着咔哒声敲十下，把「你 + 这套设备」的固定偏移量出来。
+ *
+ * 为什么值得做成一个专门的步骤：戴蓝牙耳机的人不校准的话，每一拍都会被判成
+ * 拖了两百毫秒 —— 分数低得莫名其妙，而且怎么练都不会好。理由详见
+ * `lib/teaching/latency.ts` 的文件头。
+ */
+
+/** 敲得比这还散，说明这一轮没敲准，值不可信。 */
+const UNRELIABLE_SPREAD_MS = 60;
+
+export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
+  const [saved, setSaved] = useState(readLatencyMs);
+  const [manual, setManual] = useState(() => String(saved ?? 0));
+  const manualValid = !!manual.trim() && Number.isInteger(Number(manual)) && Math.abs(Number(manual)) <= MAX_LATENCY_MS;
+  const [starting, setStarting] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [taps, setTaps] = useState(0);
+  const [last, setLast] = useState<number | null>(null);
+  const [result, setResult] = useState<CalibrationResult | null>(null);
+  const [error, setError] = useState("");
+  const ref = useRef<LatencyCalibrator | null>(null);
+
+  const finish = useCallback(() => {
+    const c = ref.current;
+    if (!c) return;
+    const r = c.result();
+    c.stop();
+    ref.current = null;
+    setRunning(false);
+    setResult(r);
+    if (!r) setError("有效拍点不足。请跟着节拍声再测一次。");
+  }, []);
+
+  const tap = useCallback(() => {
+    const c = ref.current;
+    if (!c?.running) return;
+    // 时刻要在这里立刻取：等 React 重渲染完再取就晚了十几毫秒，
+    // 而这个组件量的正是十几毫秒级的东西
+    const off = c.tap(performance.now());
+    if (off !== null) setLast(off);
+    setTaps(c.taps);
+    if (c.done) finish();
+  }, [finish]);
+
+  useEffect(() => {
+    if (!running) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+        (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]"))) return;
+      e.preventDefault(); // 空格默认会滚动页面
+      tap();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [running, tap]);
+
+  useEffect(() => () => {
+    const active = ref.current;
+    ref.current = null;
+    active?.stop();
+  }, []);
+
+  const start = async () => {
+    if (ref.current) return;
+    setStarting(true);
+    setError("");
+    setResult(null);
+    setLast(null);
+    setTaps(0);
+    const c = new LatencyCalibrator();
+    ref.current = c;
+    try {
+      await c.start();
+      if (ref.current !== c) return;
+      setStarting(false);
+      setRunning(true);
+    } catch {
+      if (ref.current !== c) return;
+      ref.current = null;
+      setStarting(false);
+      setError("节拍器未能启动，请检查音频设备后重试。");
+    }
+  };
+
+  const apply = (offset: number) => {
+    setLatencyMs(offset);
+    setSaved(offset);
+    setManual(String(offset));
+    setResult(null);
+  };
+
+  const reset = () => {
+    clearLatency();
+    setSaved(null);
+    setManual("0");
+    setResult(null);
+  };
+
+  const signed = (ms: number) => `${ms > 0 ? "+" : ""}${ms} 毫秒`;
+
+  return (
+    <div className={compact ? styles.compact : styles.wrap}>
+      {!compact && (
+        <p className={styles.intro}>
+          用练习时的耳机或音箱播放节拍，跟着敲 {CALIBRATION_TAPS} 下。
+        </p>
+      )}
+
+      <div className={styles.statusRow}>
+        <span className="mono-chip">
+          {saved === null ? "未校准" : `已校准 ${signed(saved)}`}
+        </span>
+        {saved !== null && !running && !starting && (
+          <button type="button" className={styles.link} onClick={reset}>
+            清除
+          </button>
+        )}
+      </div>
+
+      {running ? (
+        <>
+          <button type="button" className={styles.tapPad} onClick={tap}>
+            <span className={styles.tapBig}>{taps} / {CALIBRATION_TAPS}</span>
+            <span className={styles.tapHint}>听到节拍声就点这里，或按空格键</span>
+            {last !== null && (
+              <span className={styles.tapLast}>
+                {Math.round(last) === 0 ? "踩准了" : `本拍${last > 0 ? "晚" : "早"} ${Math.abs(last).toFixed(0)} 毫秒`}
+              </span>
+            )}
+          </button>
+          <div className={styles.actions}>
+            <Button onClick={finish}>结束测量</Button>
+          </div>
+        </>
+      ) : result ? (
+        <div className={styles.result}>
+          <p className={styles.resultLine}>
+            拍点偏移 <strong>{result.offsetMs > 0 ? "+" : ""}{result.offsetMs} 毫秒</strong>
+            （{result.taps} 次有效敲击，波动 {result.spreadMs} 毫秒）。
+          </p>
+          <p className={styles.resultNote}>
+            {result.spreadMs > UNRELIABLE_SPREAD_MS
+              ? "敲击时间波动较大。听稳节拍后再测一次。"
+              : Math.abs(result.offsetMs) > 120
+                ? "拍点偏移较大。可再测一次，确认后保存。"
+                : "保存后，关卡、跟练和考试将应用此偏移。"}
+          </p>
+          <div className={styles.actions}>
+            <Button variant="primary" disabled={result.spreadMs > UNRELIABLE_SPREAD_MS} onClick={() => apply(result.offsetMs)}>保存校准值</Button>
+            <Button onClick={start}>再测一次</Button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.actions}>
+          <Button variant="primary" onClick={start} disabled={starting}>
+            {starting ? "正在启动…" : saved === null ? "开始校准" : "重新校准"}
+          </Button>
+        </div>
+      )}
+
+      {!compact && !running && !starting && (
+        <details className={styles.manual}>
+          <summary>手动微调</summary>
+          <label>
+            补偿（毫秒）
+            <input type="number" min={-MAX_LATENCY_MS} max={MAX_LATENCY_MS} step={1}
+              value={manual} onChange={(e) => setManual(e.target.value)} />
+          </label>
+          <Button disabled={!manualValid} onClick={() => apply(Number(manual))}>保存补偿</Button>
+          <p>总被判晚时增加数值，总被判早时减小数值。</p>
+        </details>
+      )}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+    </div>
+  );
+}

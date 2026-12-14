@@ -1,0 +1,249 @@
+"""ACE-Step 1.5 队列响应与 CueArc 音轨格式的回归测试。"""
+import asyncio
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import wave
+import zipfile
+
+import httpx
+import numpy as np
+import soundfile as sf
+
+from backend import generator, project, project_gen
+from backend.audio_utils import mix_wav_files
+from backend.generation_backend import LocalACEStepBackend, backend_capabilities
+
+
+class ProjectGenerationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(patch.object(project, "PROJECTS_DIR", Path(tmp.name)))
+        self.project = project.create_project("室内乐二重奏")
+        self.flute_id = project.add_instrument(self.project, "flute")["id"]
+        self.cello_id = project.add_instrument(self.project, "cello")["id"]
+        audio = io.BytesIO()
+        sf.write(audio, np.full(8000, 0.25), 8000, format="WAV")
+        self.audio = audio.getvalue()
+
+    async def test_parallel_generation_uses_completed_take_as_reference(self):
+        started = asyncio.Event()
+        release_first = asyncio.Event()
+        audio = self.audio
+
+        class Backend:
+            async def text2music(self, **kwargs):
+                started.set()
+                await release_first.wait()
+                return audio
+
+            async def lego(self, *, src_audio_path, **kwargs):
+                self.reference = Path(src_audio_path)
+                return audio
+
+        backend = Backend()
+        first = asyncio.create_task(project_gen.generate_instrument(self.project, self.flute_id, backend))
+        await asyncio.wait_for(started.wait(), timeout=2)
+        second = asyncio.create_task(project_gen.generate_instrument(self.project, self.cello_id, backend))
+        await asyncio.sleep(0)
+        release_first.set()
+        first_take, second_take = await asyncio.wait_for(asyncio.gather(first, second), timeout=2)
+        self.assertEqual(first_take["task_type_used"], "text2music")
+        self.assertEqual(second_take["task_type_used"], "lego")
+        self.assertEqual(second_take["params"]["referenced_instruments"], [self.flute_id])
+        self.assertTrue(backend.reference.is_file())
+
+    async def test_failed_repaint_keeps_current_take_when_fallback_is_enabled(self):
+        take = project.add_take(self.project, self.flute_id, self.audio, "text2music", {})
+        client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"code": 500, "error": "model unavailable"})
+        ))
+        with patch.object(generator.httpx, "AsyncClient", return_value=client):
+            backend = LocalACEStepBackend("http://ace.local")
+        self.addAsyncCleanup(backend.close)
+
+        with patch.object(generator, "ALLOW_SYNTH_FALLBACK", True):
+            with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+                await project_gen.repaint_instrument(
+                    self.project, self.flute_id, backend, "轻一点", 0, 0.5,
+                )
+
+        updated = project.load_project(self.project["project_id"])
+        instrument = project.get_instrument(updated, self.flute_id)
+        self.assertEqual(instrument["current_take_id"], take["take_id"])
+        self.assertEqual(instrument["takes"], [take])
+        self.assertEqual(project.current_take_path(updated, self.flute_id).read_bytes(), self.audio)
+
+    async def test_canceled_generation_releases_project_queue(self):
+        started = asyncio.Event()
+        audio = self.audio
+
+        class Backend:
+            async def text2music(self, *, instrument_hint, **kwargs):
+                if instrument_hint == "flute":
+                    started.set()
+                    await asyncio.Future()
+                return audio
+
+        backend = Backend()
+        first = asyncio.create_task(project_gen.generate_instrument(self.project, self.flute_id, backend))
+        await asyncio.wait_for(started.wait(), timeout=2)
+        second = asyncio.create_task(project_gen.generate_instrument(self.project, self.cello_id, backend))
+        await asyncio.sleep(0)
+        first.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await first
+        take = await asyncio.wait_for(second, timeout=2)
+        self.assertEqual(take["task_type_used"], "text2music")
+
+    async def test_instrument_deleted_during_inference_does_not_create_take(self):
+        instrument_id = self.flute_id
+        audio = self.audio
+        project_id = self.project["project_id"]
+
+        class Backend:
+            async def text2music(self, **kwargs):
+                latest = project.load_project(project_id)
+                project.remove_instrument(latest, instrument_id)
+                return audio
+
+        with self.assertRaises(KeyError):
+            await project_gen.generate_instrument(self.project, instrument_id, Backend())
+        self.assertFalse(project.takes_dir(project_id, instrument_id).exists())
+
+    async def test_export_only_contains_scores_of_remaining_takes(self):
+        from backend.app import app
+        from backend.score_gen import scores_dir
+
+        project_id = self.project["project_id"]
+        scores = scores_dir(project_id)
+        scores.mkdir()
+        for instrument_id, name in ((self.flute_id, "flute"), (self.cello_id, "cello")):
+            for version in (1, 2):
+                filename = f"{name}-{version}.json"
+                (scores / filename).write_text("{}")
+                project.add_take(self.project, instrument_id, self.audio, "score", {"score_file": filename})
+        (scores / "orphan.json").write_text("{}")  # 旧版可能留下已删乐器的文件。
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            path = f"/api/projects/{project_id}"
+            response = await client.delete(f"{path}/instruments/{self.flute_id}")
+            response.raise_for_status()
+            response = await client.get(f"{path}/export")
+            response.raise_for_status()
+        self.assertEqual({p.name for p in scores.iterdir()}, {"cello-1.json", "cello-2.json", "orphan.json"})
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            names = archive.namelist()
+            self.assertEqual({n for n in names if n.startswith("scores/")},
+                             {"scores/cello-1.json", "scores/cello-2.json"})
+            audio_files = [n for n in names if n.endswith(".wav")]
+            self.assertEqual(len(audio_files), 2)
+            self.assertTrue(all(self.cello_id in n for n in audio_files))
+
+
+class ReferenceMixTests(unittest.TestCase):
+    def test_legacy_and_acestep_takes_keep_their_timing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = Path(tmp) / "old.wav"
+            new = Path(tmp) / "new.wav"
+            # 两条音轨各有一秒，都在最后四分之一秒开始发声。
+            for path, rate in ((old, 22050), (new, 48000)):
+                samples = np.zeros(rate)
+                samples[round(rate * 0.75):] = 0.25
+                sf.write(path, samples, rate)
+            mix_path = mix_wav_files([old, new], Path(tmp) / "mix.wav")
+            mix, rate = sf.read(mix_path)
+            self.assertEqual((len(mix), rate), (48000, 48000))
+            self.assertEqual(mix[:35000].max(), 0)
+            self.assertAlmostEqual(mix[37000], 0.9, places=4)
+
+
+class ACEStepTests(unittest.IsolatedAsyncioTestCase):
+    async def setup_server(self, handler):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        with patch.object(generator.httpx, "AsyncClient", return_value=client):
+            self.gen = generator.ACEStepGenerator("http://ace.local")
+        self.addAsyncCleanup(self.gen.close)
+
+    async def test_take_from_native_queue(self):
+        audio = io.BytesIO()
+        sf.write(audio, np.full((80000, 2), 0.25), 8000, format="WAV", subtype="FLOAT")
+
+        def handle(request):
+            if request.url.path == "/release_task":
+                payload = json.loads(request.content)
+                self.assertEqual(payload["time_signature"], "3")
+                self.assertEqual(payload["audio_duration"], 10)
+                self.assertEqual(payload["batch_size"], 1)
+                self.assertFalse(payload["thinking"])
+                return httpx.Response(200, json={"data": {"task_id": "new-take"}})
+            if request.url.path == "/query_result":
+                self.assertEqual(json.loads(request.content)["task_id_list"], ["new-take"])
+                result = json.dumps([{"file": "/v1/audio?path=sample.wav"}])
+                return httpx.Response(200, json={"data": [{"status": 1, "result": result}]})
+            self.assertEqual(request.url.path, "/v1/audio")
+            self.assertEqual(request.url.params["path"], "sample.wav")
+            return httpx.Response(200, content=audio.getvalue())
+
+        await self.setup_server(handle)
+        with patch.object(generator, "ALLOW_SYNTH_FALLBACK", False):
+            data = await self.gen.run("text2music", duration=4.5, time_signature="3/4")
+        with wave.open(io.BytesIO(data), "rb") as wav:
+            self.assertEqual(wav.getnframes(), 36000)
+            self.assertEqual((wav.getsampwidth(), wav.getnchannels(), wav.getframerate()),
+                             (2, 2, 8000))
+            self.assertEqual(wav.readframes(1), b"\x00\x20" * 2)
+
+    async def test_upload_lego_reference_and_propagate_model_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "mix.wav"
+            src.write_bytes(b"waveform for upload")
+
+            def handle(request):
+                if request.url.path == "/release_task":
+                    self.assertIn("multipart/form-data", request.headers["content-type"])
+                    self.assertIn(b'name="src_audio"; filename="mix.wav"', request.content)
+                    self.assertIn(src.read_bytes(), request.content)
+                    self.assertNotIn(str(src).encode(), request.content)
+                    self.assertIn(b'name="track_name"\r\n\r\nwoodwinds', request.content)
+                    return httpx.Response(200, json={"data": {"task_id": "lego"}})
+                result = json.dumps([{"status": 2, "error": "model unavailable"}])
+                return httpx.Response(200, json={"data": [{"status": 2, "result": result}]})
+
+            await self.setup_server(handle)
+            with patch.object(generator, "ALLOW_SYNTH_FALLBACK", False):
+                with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+                    await self.gen.generate_with_reference("Solo flute", str(src), instrument_hint="flute")
+
+    async def test_health_requires_initialized_model(self):
+        status = {"status": "ok", "service": "ACE-Step API", "models_initialized": False}
+        replies = iter([httpx.Response(404), httpx.Response(200, text="welcome"),
+                        httpx.Response(200, json={"data": status}),
+                        httpx.Response(200, json={"data": {**status, "models_initialized": True}})])
+        await self.setup_server(lambda request: next(replies))
+        self.assertFalse(await self.gen.ping())
+        self.assertFalse(await self.gen.ping())
+        self.assertFalse(await self.gen.ping())
+        self.assertTrue(await self.gen.ping())
+
+    async def test_api_envelope_error(self):
+        await self.setup_server(lambda request: httpx.Response(
+            200, json={"code": 500, "data": None, "error": "queue full"}))
+        with self.assertRaisesRegex(RuntimeError, "queue full"):
+            await self.gen.submit("text2music")
+
+    async def test_unsupported_adapter_is_not_silently_ignored(self):
+        await self.setup_server(lambda request: self.fail("Unexpected ACE-Step request"))
+        self.assertFalse(backend_capabilities("local")["lora"])
+        with patch.object(generator, "ALLOW_SYNTH_FALLBACK", True):
+            with self.assertRaises(generator.UnsupportedAdapterError):
+                await self.gen.generate("Clarinet", lora_path="my-adapter.safetensors")
+
+
+if __name__ == "__main__":
+    unittest.main()

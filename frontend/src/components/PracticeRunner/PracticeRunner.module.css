@@ -1,0 +1,235 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+  container-type: inline-size;
+}
+
+/*
+  开场白：这一首是几拍子、多快、多长。
+  放在摄像头**上面**而不是按钮旁边 —— 这几个数要在按下「开始」之前读到，
+  按钮那一行是操作区，人扫过去只找按钮。
+*/
+.brief {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--ink-10);
+}
+
+.meterBadge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 19px;
+  line-height: 1;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.briefTitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.briefDim {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-45);
+}
+
+.briefSub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-58);
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 132px);
+  grid-template-areas: "toggle diagram" "mnemonic diagram";
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--ink-16);
+}
+
+.guide canvas {
+  grid-area: diagram;
+  min-width: 0;
+}
+
+.guideToggle {
+  grid-area: toggle;
+  place-self: end start;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-70);
+  background: none;
+  border: 1px solid var(--ink-18);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.guideToggle::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px 9px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.guideToggle[aria-expanded="true"]::after {
+  margin-bottom: 0;
+  transform: rotate(225deg);
+}
+
+.guideToggle:hover {
+  color: var(--ink);
+  border-color: var(--ink-36);
+}
+
+.guideMnemonic {
+  grid-area: mnemonic;
+  align-self: start;
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--accent) 78%, var(--ink));
+}
+
+/* 十分宽时才并排，侧栏或考试卡片内的窄画面仍然占满整行。 */
+@container (min-width: 720px) {
+  .stage {
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+  }
+
+  .guide {
+    width: 152px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "toggle" "diagram" "mnemonic";
+    padding: 8px;
+  }
+
+  .guideMnemonic { text-align: center; }
+}
+
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 数拍与当前拍号要在余光里看得见——跟练时眼睛是看自己的手的 */
+.big {
+  font-size: 15px;
+  padding: 8px 14px;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/*
+  即时偏差指针。放在摄像头画面下面、动作按钮上面 —— 跟练时眼睛盯着自己的手，
+  这条要落在余光里够得着的地方。
+*/
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meterTrack {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--ink-12);
+  overflow: hidden;
+}
+
+/* 「算准」的那一段。指针落在这里面就别再抠了 */
+.meterGood {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.meterCenter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--ink-40);
+}
+
+.meterNeedle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  /* 跟手但不追帧：太快会抖，太慢会让人以为是上一拍 */
+  transition: left 90ms linear;
+}
+
+.meterLabels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ink-40);
+}
+
+.meterValue {
+  font-family: var(--font-mono);
+  color: var(--ink-68);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--ink-42);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--wine);
+}

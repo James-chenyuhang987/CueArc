@@ -1,0 +1,380 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { HandTracker, type HandPoint } from "../../lib/camera/handTracker";
+import { useAppStore } from "../../state/store";
+import { readLatencyMs } from "../../lib/teaching/latency";
+import {
+  createLevel, HAND_LABEL, LEVELS, LEVEL_MAX_FRAME_AGE_MS,
+  type ConductingLevel, type GameMeter, type LevelAction, type LevelMode,
+} from "../../lib/gestureMusic/levelChart";
+import { LevelAudio } from "../../lib/gestureMusic/levelAudio";
+import { JUDGMENT_GRACE_BEATS, LevelJudgment, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
+import { OrchestraScene } from "../../components/OrchestraScene/OrchestraScene";
+import { Button } from "../../components/Button/Button";
+import { LevelMotionDemo } from "./LevelMotionDemo";
+import styles from "./GestureLevelMode.module.css";
+
+type PlayState = "ready" | "starting" | "playing" | "paused" | "finished";
+interface Run {
+  tracker: HandTracker;
+  judge: LevelJudgment;
+  level: ConductingLevel;
+  accepting: number;
+  paused: boolean;
+  switching: boolean;
+  result: LevelResults;
+  buffer?: AudioBuffer;
+}
+
+const grades: Record<LevelGrade, string> = { standard: "标准", close: "较标准", miss: "再练一次" };
+type ScreenHalf = "left" | "right";
+type HandPositions = Record<ScreenHalf, ScreenHalf | null>;
+const NO_HANDS: HandPositions = { left: null, right: null };
+
+function screenHalf(point: HandPoint | null): ScreenHalf | null {
+  return point ? (point.x > 0.5 ? "left" : "right") : null;
+}
+
+const sideNames = { full: "全屏", left: "左半屏", right: "右半屏" } as const;
+
+function CueSymbol({ action, meter }: { action: LevelAction; meter: GameMeter }) {
+  switch (action.kind) {
+    case "pattern": return String(meter) + " 拍";
+    case "entrance": return "↘";
+    case "crescendo":
+    case "diminuendo":
+      return <svg viewBox="0 0 24 12" width="23" height="12">
+        <path d={action.kind === "crescendo" ? "M22 2 2 6l20 4" : "M2 2l20 4-20 4"}
+          stroke="currentColor" strokeWidth="1.3" fill="none" />
+      </svg>;
+    case "cutoff": return "■";
+  }
+}
+
+export function GestureLevelMode({ onExit }: { onExit: () => void }) {
+  const navigate = useAppStore((state) => state.setActivePage);
+  const page = useRef<HTMLElement>(null);
+  const videoMount = useRef<HTMLDivElement>(null);
+  const runRef = useRef<Run | null>(null);
+  const [audio] = useState(() => new LevelAudio());
+  const [latency] = useState(readLatencyMs);
+  const [mode, setMode] = useState<LevelMode>("rehearsal");
+  const [meter, setMeter] = useState<GameMeter>(4);
+  const [bpm, setBpm] = useState(84);
+  const [state, setState] = useState<PlayState>("ready");
+  const [previewId, setPreviewId] = useState("");
+  const [animate, setAnimate] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [beat, setBeat] = useState(0);
+  const [results, setResults] = useState<LevelResults>({});
+  const [last, setLast] = useState<LevelUpdate | null>(null);
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [hands, setHands] = useState(NO_HANDS);
+  const [error, setError] = useState("");
+  const level = useMemo(() => createLevel(mode, meter), [mode, meter]);
+  const ready = state === "ready" || state === "finished";
+  const preview = state === "ready";
+  const steps = level.actions.filter((step, index, all) =>
+    step.kind !== "pattern" || all.findIndex(other => other.kind === "pattern") === index);
+  const active = preview
+    ? steps.find((step) => step.id === previewId) ?? steps[0]
+    : level.actions.find((action) => beat <= action.at + JUDGMENT_GRACE_BEATS) ?? level.actions[level.actions.length - 1];
+  const inCue = !preview && beat >= active.from - 1 && beat <= active.at + JUDGMENT_GRACE_BEATS;
+  const region = preview || inCue ? active.region : "full";
+  const trackedHalf = hands[active.hand];
+  const cameraPrompt = !trackedHalf ? `请让${HAND_LABEL[active.hand]}入镜`
+    : region !== "full" && region !== trackedHalf
+      ? `请把${HAND_LABEL[active.hand]}移到${sideNames[region]}`
+      : `已识别${HAND_LABEL[active.hand]}`;
+  const judged = Object.values(results);
+  const hits = judged.filter(grade => grade !== "miss").length;
+  const total = level.actions.length;
+  const score = judged.reduce((count, grade) => count + (grade === "standard" ? 100 : grade === "close" ? 60 : 0), 0);
+
+  function clearPresentation() {
+    setBeat(0);
+    setResults({});
+    setLast(null);
+    setError("");
+  }
+
+  function stop() {
+    const run = runRef.current;
+    runRef.current = null;
+    run?.tracker.stop();
+    audio.stop();
+    setVideo(null);
+    setHands(NO_HANDS);
+  }
+
+  function cancel() {
+    stop();
+    clearPresentation();
+    setState("ready");
+  }
+
+  function chooseMode(next: typeof LEVELS[number]) {
+    setMode(next.id);
+    setBpm(next.bpm);
+    setPreviewId("");
+    clearPresentation();
+    setState("ready");
+  }
+
+  function applyUpdates(run: Run, updates: LevelUpdate[]) {
+    if (!updates.length) return;
+    const next = { ...run.result };
+    for (const update of updates) {
+      const { action, grade } = update;
+      next[action.id] = grade;
+      if (grade !== "miss") {
+        if (action.voice) audio.enter(action.voice);
+        if (action.kind === "cutoff") audio.release();
+        audio.hit();
+      }
+    }
+    run.result = next;
+    setResults(next);
+    setLast(updates[updates.length - 1]);
+  }
+
+  async function start() {
+    if (runRef.current) return;
+    clearPresentation();
+    const tracker = new HandTracker({ minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.45 });
+    const run: Run = { tracker, judge: new LevelJudgment(level), level, accepting: Infinity, paused: false, switching: false, result: {} };
+    runRef.current = run;
+    setState("starting");
+
+    tracker.onFrame((frame) => {
+      const at = frame.capturedAt ?? frame.t;
+      if (runRef.current !== run || at < run.accepting || run.paused) return;
+      const left = screenHalf(frame.left), right = screenHalf(frame.right);
+      setHands(old => old.left === left && old.right === right ? old : { left, right });
+      const value = audio.beat(latency ?? 0, performance.now() - at);
+      const updates = run.judge.update(frame, value);
+      const dynamics = run.judge.dynamics;
+      if (dynamics) audio.dynamics(dynamics.kind, dynamics.progress);
+      applyUpdates(run, updates);
+    });
+
+    try {
+      const [buffer] = await Promise.all([audio.prepare(level), tracker.start()]);
+      if (runRef.current !== run) return;
+      run.buffer = buffer;
+      audio.start(level, bpm, buffer);
+      run.accepting = performance.now();
+      setBeat(-level.meter);
+      setVideo(tracker.videoElement);
+      setState("playing");
+    } catch (problem) {
+      if (runRef.current !== run) return;
+      stop();
+      setState("ready");
+      setError(problem instanceof Error ? problem.message : "无法启动关卡，请检查摄像头和音频。");
+    }
+  }
+
+  async function togglePause() {
+    const run = runRef.current;
+    if (!run || run.switching) return;
+    run.switching = true;
+    try {
+      if (!run.paused) {
+        run.accepting = Infinity;
+        try {
+          await audio.pause();
+        } catch (error) {
+          run.accepting = performance.now();
+          throw error;
+        }
+        if (runRef.current !== run) return;
+        run.paused = true;
+        run.judge.interrupt();
+        setState("paused");
+      } else {
+        await audio.resume();
+        if (runRef.current !== run) return;
+        run.accepting = performance.now();
+        run.paused = false;
+        setState("playing");
+      }
+      setError("");
+    } finally {
+      run.switching = false;
+    }
+  }
+
+  async function restart() {
+    const run = runRef.current;
+    if (!run?.buffer || run.switching) return;
+    run.switching = true;
+    try {
+      await audio.resume();
+      if (runRef.current !== run) return;
+      run.accepting = Infinity;
+      run.judge = new LevelJudgment(run.level);
+      run.result = {};
+      clearPresentation();
+      audio.start(run.level, bpm, run.buffer);
+      run.accepting = performance.now();
+      run.paused = false;
+      setBeat(-run.level.meter);
+      setState("playing");
+    } finally {
+      run.switching = false;
+    }
+  }
+
+  useLayoutEffect(() => { page.current?.closest("main")?.scrollTo({ top: 0 }); }, []);
+
+  useEffect(() => {
+    if (state !== "playing") return;
+    const timer = window.setInterval(() => {
+      const run = runRef.current;
+      if (!run || run.paused) return;
+      const value = audio.beat(latency ?? 0);
+      setBeat(value);
+      const grace = LEVEL_MAX_FRAME_AGE_MS * bpm / 60000;
+      applyUpdates(run, run.judge.expire(value - grace));
+      if (value >= run.level.totalBeats + grace) {
+        applyUpdates(run, run.judge.expire(Infinity));
+        stop();
+        setState("finished");
+      }
+    }, 32);
+    return () => window.clearInterval(timer);
+  }, [audio, bpm, latency, state]);
+
+  useEffect(() => {
+    const host = videoMount.current;
+    if (!host || !video) return;
+    video.className = styles.cameraVideo;
+    host.prepend(video);
+    return () => video.remove();
+  }, [video]);
+
+  useEffect(() => () => {
+    runRef.current?.tracker.stop();
+    runRef.current = null;
+    audio.close();
+  }, [audio]);
+
+  return (
+    <article ref={page} className={styles.page}>
+      <header className={styles.header}>
+        <h1>指挥关卡</h1>
+        <button type="button" className={styles.link} onClick={onExit}>返回手势作曲</button>
+      </header>
+
+      <nav className={styles.levels} aria-label="选择关卡">
+        {LEVELS.map(item => (
+          <button key={item.id} type="button" aria-pressed={mode === item.id} disabled={!ready}
+            onClick={() => chooseMode(item)}>
+            <strong>{item.title}</strong><span>{item.description}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className={styles.console}>
+        <section className={styles.stage} aria-label="指挥台">
+          <OrchestraScene region={region} cue={hits} />
+          <div className={styles.stageShade} />
+          <div className={styles.stageHeader}>
+            <div>
+              <h2>{level.title}</h2>
+              <p>{level.signature} <span>·</span> {bpm} BPM</p>
+            </div>
+            <span className={styles.stageStatus}>{state === "starting" ? "正在准备…" : state === "paused" ? "已暂停"
+              : state === "finished" ? "已完成" : state === "playing" && beat < 0 ? `预备 · ${Math.min(level.meter, Math.ceil(-beat))}`
+              : state === "playing" ? `第 ${Math.min(Math.ceil(level.totalBeats / level.meter), Math.floor(beat / level.meter) + 1)} 小节` : "动作示范"}</span>
+          </div>
+
+          <div className={styles.demoCard}>
+            <div className={styles.demoHead}>
+              <h3>{active.title}</h3>
+              <span>{HAND_LABEL[active.hand]}{active.region !== "full" && " · " + sideNames[active.region]}</span>
+            </div>
+            <LevelMotionDemo key={active.id} action={active} meter={level.meter} bpm={bpm}
+              beat={beat} preview={preview} animate={preview ? animate : state !== "finished"} />
+            <p>{(active.kind === "entrance" || active.kind === "cutoff") &&
+              <strong className={styles.entryBeat}>第 {active.at % level.meter + 1} 拍 · </strong>}{active.hint}</p>
+          </div>
+
+          <div className={styles.camera} hidden={!video}>
+            <div ref={videoMount} className={styles.cameraMount} data-region={region} aria-label="摄像头预览" />
+            <p>{cameraPrompt}</p>
+          </div>
+
+          {last && last.grade !== "miss" && state === "playing" && (last.action === active || beat - last.action.at < 0.8) &&
+            <div className={styles.hitStamp} key={last.action.id} aria-hidden="true">{grades[last.grade]}</div>}
+          <div className={styles.stageFoot}>
+            {state !== "ready" && (
+              <div className={styles.bar} aria-label="曲目进度" role="progressbar"
+                aria-valuemin={0} aria-valuemax={level.totalBeats} aria-valuenow={Math.max(0, Math.min(beat, level.totalBeats))}>
+                <span style={{ width: Math.max(0, Math.min(100, beat / level.totalBeats * 100)) + "%" }} />
+              </div>
+            )}
+            <div className={styles.beats} aria-label="当前拍位">
+              {Array.from({ length: level.meter }, (_, index) => {
+                const position = ((Math.floor(beat) % level.meter) + level.meter) % level.meter;
+                return <span key={index} data-active={state === "playing" && position === index}>{index + 1}</span>;
+              })}
+            </div>
+          </div>
+        </section>
+
+        <aside className={styles.panel} aria-label="关卡设置与进度">
+          <div className={styles.controls}>
+            {mode === "patterns" && <div className={styles.meters} role="group" aria-label="拍号">
+              {([2, 3, 4] as const).map(value => <button key={value} type="button" aria-pressed={meter === value}
+                disabled={!ready} onClick={() => { setMeter(value); setPreviewId(""); clearPresentation(); setState("ready"); }}>{value}/4</button>)}
+            </div>}
+            <label className={styles.speed}>
+              <span>速度</span>
+              <input type="range" min={60} max={144} step={1} value={bpm} disabled={!ready}
+                aria-label="关卡速度" aria-valuetext={bpm + " BPM"} onChange={(event) => setBpm(Number(event.target.value))} />
+              <output>{bpm} BPM</output>
+            </label>
+            <div className={styles.buttons}>
+              {ready
+                ? <Button variant="primary" onClick={() => void start()}>{state === "finished" ? "再演奏一次" : "开始关卡"}</Button>
+                : state === "starting"
+                  ? <Button onClick={cancel}>取消</Button>
+                  : <Button variant="primary" onClick={() => void togglePause().catch(() => setError("音频状态切换失败，请重新开始。"))}>
+                      {state === "paused" ? "继续" : "暂停"}
+                    </Button>}
+              {preview && <Button onClick={() => setAnimate(value => !value)}>{animate ? "暂停示范" : "播放示范"}</Button>}
+              {(state === "playing" || state === "paused") && <Button onClick={() => void restart().catch(() => setError("音乐无法重新播放。"))}>重新开始</Button>}
+              {state === "finished" && <Button onClick={cancel}>回看动作</Button>}
+            </div>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+          </div>
+
+          <div className={styles.summary}>
+            <div><span>命中</span><strong>{hits} / {total}</strong></div>
+            <div><span>得分</span><strong>{score}</strong></div>
+            <div role="status">{last ? last.action.title + " · " + grades[last.grade] : "跟随乐句，完成本场动作"}</div>
+          </div>
+
+          <ol className={styles.steps} aria-label="关卡动作">
+            {(preview ? steps : level.actions).map(action => {
+              const grade = results[action.id];
+              return <li key={action.id} data-current={active.id === action.id && state !== "finished"} data-grade={grade}>
+                <button type="button" disabled={!preview} onClick={() => setPreviewId(action.id)}>
+                  <span className={styles.symbol} aria-hidden="true"><CueSymbol action={action} meter={level.meter} /></span>
+                  <span>{action.title}{!preview && action.kind === "pattern" && ` · 第 ${action.from / level.meter + 1} 小节`}</span>
+                  <small>{grade ? grades[grade] : HAND_LABEL[action.hand]}</small>
+                </button>
+              </li>;
+            })}
+          </ol>
+          <div className={styles.links}>
+            <button type="button" className={styles.link} onClick={() => navigate("teach")}>教学与真人示范</button>
+            <button type="button" className={styles.link} onClick={() => navigate("settings")}>
+              {latency === null ? "校准延迟" : `补偿 ${latency > 0 ? "+" : ""}${latency} ms`}
+            </button>
+          </div>
+        </aside>
+      </div>
+    </article>
+  );
+}
