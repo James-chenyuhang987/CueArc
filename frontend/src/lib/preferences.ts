@@ -26,14 +26,16 @@ export function readPreference(name: Preference): string | null {
   }
 }
 
-export function savePreference(name: Preference, value: string | null): void {
+export function savePreference(name: Preference, value: string | null): boolean {
   try {
     const key = `cuearc.${name}`;
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
     const oldKey = legacyKey(name);
     if (oldKey) localStorage.removeItem(oldKey);
+    return true;
   } catch {
-    // 浏览器可能禁用存储或配额已满。写入失败时，旧设置仍然可读。
+    // 浏览器可能禁用存储或配额已满。
+    return false;
   }
 }

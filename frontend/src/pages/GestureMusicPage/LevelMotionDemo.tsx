@@ -62,10 +62,11 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
   useEffect(() => {
     if (!preview || !animate) return;
     let id: number;
-    let start: number | null = null;
+    let previous = performance.now();
     const frame = (now: number) => {
-      start ??= now;
-      setPreviewBeat(((now - start) * bpm / 60000) % (duration + 0.6));
+      const elapsed = Math.max(0, now - previous);
+      previous = now;
+      setPreviewBeat(value => (value + elapsed * bpm / 60000) % (duration + 0.6));
       id = requestAnimationFrame(frame);
     };
     id = requestAnimationFrame(frame);
@@ -118,7 +119,7 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
         <path key={i} className={styles.arrow} d="m-5-3 5 3-5 3"
           transform={`translate(${head.x} ${head.y}) rotate(${Math.atan2(head.y - tail.y, head.x - tail.x) * 180 / Math.PI})`} />
       ))}
-      {animate && <circle className={styles.cursor} cx={cursor.x} cy={cursor.y} r="5.5" />}
+      {(preview || animate) && <circle className={styles.cursor} cx={cursor.x} cy={cursor.y} r="5.5" />}
     </svg>
   );
 }

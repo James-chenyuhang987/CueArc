@@ -78,7 +78,31 @@ export function createLevel(mode: LevelMode, meter: GameMeter): ConductingLevel 
     totalBeats: 28.65, actions: REHEARSAL_ACTIONS };
 }
 
+export const JUDGMENT_GRACE_BEATS = 0.36;
 export const LEVEL_MAX_FRAME_AGE_MS = 120;
+
+/** The scoring window extends beyond the last written beat, without adding another bar. */
+export function musicEndBeat(level: ConductingLevel): number {
+  return level.actions[level.actions.length - 1].at;
+}
+
+export function levelBarAt(level: ConductingLevel, beat: number): number {
+  return Math.min(Math.ceil(musicEndBeat(level) / level.meter), Math.max(1, Math.floor(beat / level.meter) + 1));
+}
+
+export function levelActionAt(level: ConductingLevel, beat: number): LevelAction {
+  const actions = level.actions;
+  for (let i = 0; i < actions.length - 1; i++) {
+    const action = actions[i];
+    if (beat < actions[i + 1].from && beat <= action.at + JUDGMENT_GRACE_BEATS) return action;
+  }
+  return actions[actions.length - 1];
+}
+
+/** Some cameras provide no capture timestamp, or a placeholder outside the performance clock. */
+export function cameraFrameTime(received: number, captured?: number): number {
+  return captured !== undefined && captured > 0 && captured <= received ? captured : received;
+}
 
 /** Camera, animation and music use the same beat coordinates, including count-in. */
 export function levelBeatAt(

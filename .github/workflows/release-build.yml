@@ -9,13 +9,6 @@ name: Build & Publish Startup Package
 
 on:
   workflow_dispatch:
-    inputs:
-      tme_inject:
-        description: >-
-          把仓库 Secrets 中的 TME_APP_ID / TME_APP_KEY 注入发布包 config.env
-          （⚠️ 仅限私有仓库且信任下载者；公开仓库勾选会泄露密钥）
-        type: boolean
-        default: false
   # 推到 main 就构建一次。**不加 paths 过滤**：过滤器对 tag 推送同样生效，
   # 万一某次发布 tag 落在一个只改了文档的提交上，发布就会被静默跳过。
   # 并发组已配了 cancel-in-progress，连续推送不会堆积。
@@ -55,6 +48,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ runner.os == 'macOS' && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Check changelog
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.os == 'macOS'
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BEFORE" "$GITHUB_SHA" -- CHANGELOG.md &&
+             ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- backend frontend scripts assets .github '*.command'; then
+            echo "::warning file=CHANGELOG.md::本次更新包含产品或打包改动，请核对是否需要补充更新日志。"
+          fi
 
       # ---------- 前端：vite build ----------
       - name: Setup Node
@@ -123,30 +131,6 @@ jobs:
       # 两个平台均从成品 ZIP 解压并启动，验证网页与随包资源。
       - name: Smoke test (unzip package, launch, check HTTP)
         run: python scripts/package/smoke.py "${{ matrix.artifact }}" "${{ matrix.launcher }}"
-
-      # ---------- 可选：注入 TME 密钥（仅手动勾选且设置了 Secrets） ----------
-      # 注意：secrets 上下文不能出现在 if: 里，所以放到步骤内判断；
-      # 经 env 传入并由 GitHub 自动打码，日志不会泄露密钥。
-      - name: Inject TME secrets into config.env (optional)
-        if: >-
-          github.event_name == 'workflow_dispatch' &&
-          github.event.inputs.tme_inject == 'true'
-        env:
-          TME_APP_ID: ${{ secrets.TME_APP_ID }}
-          TME_APP_KEY: ${{ secrets.TME_APP_KEY }}
-        shell: bash
-        run: |
-          if [ -n "$TME_APP_ID" ] && [ -n "$TME_APP_KEY" ]; then
-            CFG="dist-pkg/${{ matrix.artifact }}/config.env"
-            {
-              echo "GENERATION_BACKEND=tme"
-              echo "TME_APP_ID=$TME_APP_ID"
-              echo "TME_APP_KEY=$TME_APP_KEY"
-            } >> "$CFG"
-            echo "✔ 已注入 TME 密钥到 $CFG"
-          else
-            echo "⚠️  仓库未设置 TME_APP_ID / TME_APP_KEY Secrets，跳过注入"
-          fi
 
       # ---------- 上传 artifact（手动触发时也可在 Actions 页面下载） ----------
       - name: Upload artifact

@@ -2,7 +2,7 @@
 
 **用右手打拍，用左手带领乐团。** CueArc 是一款在浏览器里运行的指挥练习与音乐创作工具。跟着光点学习拍型，挥手让木管、铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
 
-[快速开始](#快速开始) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
+[快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
 
 ![CueArc 乐团排练界面。左半屏亮起，光点示范如何用左手提示木管进入，右侧显示速度与动作列表。](docs/images/orchestra-rehearsal.png)
 
@@ -83,6 +83,6 @@ npm --prefix frontend run build
 
 ## 文档与许可
 
-[使用指南](docs/USER_GUIDE.md) · [开发、测试与打包](docs/DEVELOPMENT.md) · [符号作曲接口](docs/SYMBOLIC_COMPOSER_API.md) · [竞品分析](docs/CONDUCTING_RESEARCH.zh-CN.md) · [试用问卷](docs/CONDUCTING_SURVEY.zh-CN.md) · [历史版本](docs/CHANGELOG.md)
+[使用指南](docs/USER_GUIDE.md) · [开发、测试与打包](docs/DEVELOPMENT.md) · [符号作曲接口](docs/SYMBOLIC_COMPOSER_API.md) · [竞品分析](docs/CONDUCTING_RESEARCH.zh-CN.md) · [试用问卷](docs/CONDUCTING_SURVEY.zh-CN.md) · [更新日志](CHANGELOG.md)
 
-CueArc 基于 [MaestrWave](https://github.com/ChromiteCr/MaestrWave) 开发，保留原作者 Diankun Gao 和 Xingwen Zhao 的 [MIT 许可](LICENSE)。音源、录音和乐谱的来源与许可见 [FluidR3_GM](backend/soundfonts/README.md) 和[曲目素材](assets/repertoire/README.md)。
+CueArc 以 [MIT 许可](LICENSE) 发布。音源、录音、字体、模型和乐谱等第三方素材的来源与许可见 [FluidR3_GM](backend/soundfonts/README.md) 和[曲目素材](assets/repertoire/README.md)。

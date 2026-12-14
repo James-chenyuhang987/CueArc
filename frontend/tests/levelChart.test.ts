@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HandFrame, HandPoint } from "../src/lib/camera/handTracker";
-import { createLevel, levelBeatAt, type ConductingLevel, type LevelAction } from "../src/lib/gestureMusic/levelChart";
+import {
+  cameraFrameTime, createLevel, levelActionAt, levelBarAt, levelBeatAt, musicEndBeat,
+  type ConductingLevel, type LevelAction,
+} from "../src/lib/gestureMusic/levelChart";
 import { LevelJudgment, type LevelUpdate } from "../src/lib/gestureMusic/levelJudgment";
 import { motionPattern } from "../src/lib/teaching/motionTemplate";
 import { PATTERNS, patternPointAt, type Point } from "../src/lib/teaching/patterns";
@@ -18,6 +21,24 @@ test("all three games are playable and the Sousa cue chart uses two large beats"
   }
   assert.deepEqual(createLevel("rehearsal", 4).actions.map((action) => action.kind),
     ["pattern", "pattern", "entrance", "entrance", "crescendo", "diminuendo", "cutoff"]);
+});
+
+test("scoring grace does not delay the next cue or create an extra bar", () => {
+  for (const [mode, count] of [["patterns", 4], ["concert", 8], ["rehearsal", 7]] as const) {
+    const level = createLevel(mode, 3);
+    assert.equal(musicEndBeat(level), count * level.meter);
+    assert.equal(levelBarAt(level, level.totalBeats), count);
+    assert.equal(levelActionAt(level, level.meter - 0.01).id, "bar-1");
+    assert.equal(levelActionAt(level, level.meter).id, "bar-2");
+    assert.equal(levelActionAt(level, level.totalBeats), level.actions.at(-1));
+  }
+});
+
+test("camera timestamps fall back to receipt time when unavailable or invalid", () => {
+  assert.equal(cameraFrameTime(500, 465), 465);
+  for (const missing of [undefined, 0, -1, NaN, Infinity, 1000]) {
+    assert.equal(cameraFrameTime(500, missing), 500);
+  }
 });
 
 test("beat clock accounts for signed audio offset and caps camera delay compensation", () => {
@@ -59,6 +80,49 @@ test("timed pattern accepts both textbook and physical forms for every meter", (
       assert.notEqual(trial(level, level.actions[0], follow).grade, "miss");
     }
   }
+});
+
+test("precise loops stay standard across a mid-bar pause at different speeds and frame rates", () => {
+  for (const meter of [2, 3, 4] as const) {
+    const level = createLevel("patterns", meter);
+    for (const template of [PATTERNS[meter], motionPattern(meter)]) {
+      for (const bpm of [60, 76, 84, 119, 144]) {
+        for (const fps of [12, 15, 24, 30, 60]) {
+          const judge = new LevelJudgment(level);
+          const results: LevelUpdate[] = [];
+          let paused = false;
+          for (let beat = -0.21; beat < level.totalBeats; beat += bpm / 60 / fps) {
+            if (!paused && beat > meter / 2) {
+              judge.interrupt();
+              paused = true;
+            }
+            const p = patternPointAt(template, beat);
+            const right = { x: 0.35 + p.x * 0.35, y: 0.35 + p.y * 0.35 };
+            results.push(...judge.update(input({ right }, beat), beat), ...judge.expire(beat));
+          }
+          results.push(...judge.expire(Infinity));
+          assert.deepEqual(results.map(r => r.grade), Array(4).fill("standard"), `${meter}/4 ${bpm} BPM ${fps} fps`);
+        }
+      }
+    }
+  }
+});
+
+test("repositioning the hand during a pause cannot supply a missing entrance landing", () => {
+  const level = createLevel("rehearsal", 4);
+  const action = level.actions.find(a => a.id === "woodwind")!;
+  const judge = new LevelJudgment({ ...level, actions: [action] });
+  const emit = (phase: number, y: number) => {
+    const beat = action.from + phase;
+    return judge.update(input({ left: { x: 0.25, y } }, beat), beat);
+  };
+  emit(0, 0.3);
+  emit(0.30, 0.5);
+  emit(0.6, 0.75);
+  emit(0.85, 0.72);
+  judge.interrupt();
+  assert.deepEqual(emit(0.91, 0.3), []);
+  assert.deepEqual(judge.expire(Infinity), [{ action, grade: "miss" }]);
 });
 
 test("static poses, a wrong meter, and matching movement on the wrong hand miss", () => {

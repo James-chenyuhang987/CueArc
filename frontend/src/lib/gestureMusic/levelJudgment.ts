@@ -2,13 +2,12 @@ import { isInRegion } from "../camera/recognitionRegion";
 import type { HandFrame } from "../camera/handTracker";
 import { motionPattern } from "../teaching/motionTemplate";
 import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
-import type { ConductingLevel, GameMeter, LevelAction } from "./levelChart";
+import { JUDGMENT_GRACE_BEATS, type ConductingLevel, type GameMeter, type LevelAction } from "./levelChart";
 
 export type LevelGrade = "standard" | "close" | "miss";
 export type LevelResults = Readonly<Record<string, LevelGrade>>;
 type Sample = Point & { beat: number };
 
-export const JUDGMENT_GRACE_BEATS = 0.36;
 const TRACE_SAMPLES = 24;
 const PHASES = [0, -0.1, 0.1, -0.22, 0.22];
 
@@ -48,6 +47,7 @@ function traceAt(samples: Sample[], from: number, to: number): Point[] | null {
 
 function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter): LevelGrade | null {
   if (samples.length < 10) return null;
+  let match: LevelGrade | null = null;
   for (const shift of PHASES) {
     const points = traceAt(samples, action.from + shift, action.at + shift);
     if (!points) continue;
@@ -62,9 +62,12 @@ function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter):
     }));
     const best = Math.min(...ranked.filter(entry => entry.meter === meter).map(entry => entry.error));
     const other = Math.min(...ranked.filter(entry => entry.meter !== meter).map(entry => entry.error));
-    if (best < 0.25 && best < other * 0.96) return best < 0.15 && Math.abs(shift) <= 0.1 ? "standard" : "close";
+    if (best < 0.25 && best < other * 0.96) {
+      if (best < 0.15 && Math.abs(shift) <= 0.1) return "standard";
+      match = "close";
+    }
   }
-  return null;
+  return match;
 }
 
 /** Preparatory lift followed by a timed landing. The cutoff closes toward the centre. */
@@ -101,15 +104,15 @@ export interface LevelUpdate {
 export class LevelJudgment {
   private readonly history = new Map<string, Sample[]>();
   private lastBeat = -Infinity;
+  private readonly resuming = new Set<string>();
   private state: LevelResults = {};
   dynamics: { kind: "crescendo" | "diminuendo"; progress: number } | null = null;
 
   constructor(private readonly level: ConductingLevel) {}
 
-  /** Discard partial motions across a pause or recentering. Keep completed marks. */
+  /** The audio clock freezes on pause. Check continuity on the first new sample of each hand. */
   interrupt(): void {
-    this.history.clear();
-    this.lastBeat = -Infinity;
+    for (const id of this.history.keys()) this.resuming.add(id);
     this.dynamics = null;
   }
 
@@ -123,16 +126,26 @@ export class LevelJudgment {
       if (this.state[action.id] || beat < action.from - 0.24 || beat > action.at + JUDGMENT_GRACE_BEATS) continue;
       const hand = frame[action.hand];
       const samples = this.history.get(action.id) ?? [];
-      if (!hand) {
+      if (!hand || !Number.isFinite(hand.x) || !Number.isFinite(hand.y)) {
         if (samples.length && beat - samples[samples.length - 1].beat > 0.30) this.history.delete(action.id);
         continue;
       }
-      samples.push({ x: 1 - hand.x, y: 1 - hand.y, beat });
+      const point = { x: 1 - hand.x, y: 1 - hand.y, beat };
+      const previous = samples[samples.length - 1];
+      if (this.resuming.delete(action.id) && previous) {
+        // A hand repositioned while paused must not count as a lift, landing or change of dynamics.
+        const gap = beat - previous.beat;
+        const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
+        if (gap > 0.30 || distance > 0.04 + gap * 1.2) samples.length = 0;
+      }
+      samples.push(point);
       this.history.set(action.id, samples);
       let grade: LevelGrade | null;
       switch (action.kind) {
         case "pattern":
           grade = beat >= action.at - 0.12 ? patternGrade(samples, action, this.level.meter) : null;
+          // An early partial trace can look "close" even on an exact two-beat loop.
+          if (grade === "close" && beat < action.at) grade = null;
           break;
         case "crescendo":
         case "diminuendo": {
@@ -162,6 +175,7 @@ export class LevelJudgment {
   private commit(action: LevelAction, grade: LevelGrade): LevelUpdate {
     this.state = { ...this.state, [action.id]: grade };
     this.history.delete(action.id);
+    this.resuming.delete(action.id);
     return { action, grade };
   }
 }

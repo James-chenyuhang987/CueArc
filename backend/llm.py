@@ -23,7 +23,7 @@ import json
 import logging
 import os
 import re
-import stat
+import tempfile
 import time
 from collections import deque
 from pathlib import Path
@@ -96,19 +96,25 @@ def load_config() -> dict:
         logger.warning("LLM 配置读取失败（%s），按未配置处理", type(e).__name__)
         return _default_config()
     merged = _default_config()
-    merged.update({k: v for k, v in cfg.items() if k in merged})
+    if not isinstance(cfg, dict):
+        return merged
+    for name in ("base_url", "model", "api_key"):
+        if isinstance(cfg.get(name), str):
+            merged[name] = cfg[name]
+    hosts = cfg.get("extra_allowed_hosts")
+    if isinstance(hosts, list):
+        merged["extra_allowed_hosts"] = [h.strip().lower() for h in hosts if isinstance(h, str) and h.strip()]
     return merged
 
 
 def save_config(**fields) -> dict:
-    """空 key 保留原值，切换到或离开 TrueMaaS 时必须提供对应服务的 key。"""
+    """只有同一协议、主机和端口可以沿用密钥。显式传入 None 可清除密钥。"""
     cfg = load_config()
-    old_host = _provider_host(cfg["base_url"])
+    old_origin = _service_origin(cfg["base_url"])
     for k in ("base_url", "model"):
         if fields.get(k) is not None:
             cfg[k] = str(fields[k]).strip()
-    new_host = _provider_host(cfg["base_url"])
-    if old_host != new_host and TRUEMAAS_HOST in (old_host, new_host):
+    if old_origin is None or old_origin != _service_origin(cfg["base_url"]):
         cfg["api_key"] = ""
     if "api_key" in fields:
         v = fields["api_key"]
@@ -116,17 +122,19 @@ def save_config(**fields) -> dict:
             cfg["api_key"] = ""
         elif str(v).strip():
             cfg["api_key"] = str(v).strip()
-        # 空字符串 = 保持原值不动，这样前端可以只改 base_url 而不必重填 key
     if fields.get("extra_allowed_hosts") is not None:
         cfg["extra_allowed_hosts"] = [str(h).strip().lower() for h in fields["extra_allowed_hosts"]]
 
     p = Path(LLM_CONFIG_PATH)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 同目录下创建仅当前用户可读写的临时文件，写完再替换，避免中途失败损坏旧配置。
+    temp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=p.parent, delete=False)
     try:
-        os.chmod(p, stat.S_IRUSR | stat.S_IWUSR)  # 0600
-    except OSError as e:
-        logger.warning("无法设置 LLM 配置文件权限：%s", e)
+        with temp:
+            json.dump(cfg, temp, ensure_ascii=False, indent=2)
+        os.replace(temp.name, p)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
     return cfg
 
 
@@ -156,25 +164,27 @@ def public_status() -> dict:
 
 # ---------------- 安全校验 ----------------
 
-def _provider_host(url: str) -> str:
+def _service_origin(url: str) -> tuple[str, str, int] | None:
     try:
-        return urlparse(url if "://" in url else f"https://{url}").hostname or ""
+        parsed = urlparse(url)
+        host = parsed.hostname
+        port = parsed.port
     except ValueError:
-        return ""
+        return None
+    if (parsed.scheme not in ("http", "https") or not host or parsed.username is not None
+            or port == 0 or parsed.netloc.endswith(":") or any(ch.isspace() for ch in url)):
+        return None
+    return parsed.scheme, host, port or (443 if parsed.scheme == "https" else 80)
 
 
 def _check_host(base_url: str) -> tuple[bool, str]:
     """严格主机名匹配。绝不用 `in` / startswith 之类的子串判断。"""
-    try:
-        parsed = urlparse(base_url if "://" in base_url else f"https://{base_url}")
-    except Exception:
-        return False, "服务地址格式有误，请检查后重试。"
-    host = (parsed.hostname or "").lower()
-    if not host:
-        return False, "请填写完整的服务地址，包括主机名。"
-    if parsed.scheme not in ("http", "https"):
-        return False, "服务地址请使用 http:// 或 https://。"
+    origin = _service_origin(base_url)
+    if origin is None:
+        return False, "请填写完整的 http:// 或 https:// 服务地址，检查主机名和端口，并移除登录信息。"
+    _, host, _ = origin
     if host == TRUEMAAS_HOST:
+        parsed = urlparse(base_url)
         if (base_url.lower().startswith("https://")
                 and parsed.netloc.lower() in (TRUEMAAS_HOST, f"{TRUEMAAS_HOST}:443")
                 and parsed.path.rstrip("/") in ("/v1", "/v1/responses")
@@ -245,7 +255,7 @@ def _prepare_call() -> tuple[dict, str]:
         raise LLMError(reason)
     _check_rate_limit()
 
-    if _provider_host(cfg["base_url"]) == TRUEMAAS_HOST:
+    if urlparse(cfg["base_url"]).hostname == TRUEMAAS_HOST:
         return cfg, TRUEMAAS_RESPONSES_URL
     url = cfg["base_url"].rstrip("/")
     if not url.endswith("/chat/completions"):

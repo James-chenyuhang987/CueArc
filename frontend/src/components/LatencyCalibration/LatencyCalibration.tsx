@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CALIBRATION_TAPS, MAX_LATENCY_MS, LatencyCalibrator, clearLatency, readLatencyMs, setLatencyMs,
-  type CalibrationResult,
+  tapTime, type CalibrationResult,
 } from "../../lib/teaching/latency";
 import { Button } from "../Button/Button";
 import styles from "./LatencyCalibration.module.css";
@@ -40,12 +40,10 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
     if (!r) setError("有效拍点不足。请跟着节拍声再测一次。");
   }, []);
 
-  const tap = useCallback(() => {
+  const tap = useCallback((timeStamp: number) => {
     const c = ref.current;
     if (!c?.running) return;
-    // 时刻要在这里立刻取：等 React 重渲染完再取就晚了十几毫秒，
-    // 而这个组件量的正是十几毫秒级的东西
-    const off = c.tap(performance.now());
+    const off = c.tap(tapTime(timeStamp));
     if (off !== null) setLast(off);
     setTaps(c.taps);
     if (c.done) finish();
@@ -57,7 +55,7 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
       if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
         (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]"))) return;
       e.preventDefault(); // 空格默认会滚动页面
-      tap();
+      tap(e.timeStamp);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -92,14 +90,22 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
   };
 
   const apply = (offset: number) => {
-    setLatencyMs(offset);
+    if (!setLatencyMs(offset)) {
+      setError("校准值未保存，请允许浏览器保存网站数据后重试。");
+      return;
+    }
+    setError("");
     setSaved(offset);
     setManual(String(offset));
     setResult(null);
   };
 
   const reset = () => {
-    clearLatency();
+    if (!clearLatency()) {
+      setError("未能清除校准值，请检查浏览器的网站数据权限。");
+      return;
+    }
+    setError("");
     setSaved(null);
     setManual("0");
     setResult(null);
@@ -128,7 +134,14 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
 
       {running ? (
         <>
-          <button type="button" className={styles.tapPad} onClick={tap}>
+          <button type="button" className={styles.tapPad}
+            onPointerDown={(event) => {
+              if (event.isPrimary && event.button === 0) tap(event.timeStamp);
+            }}
+            onClick={(event) => {
+              // 键盘与辅助设备触发的点击通常没有对应的 pointerdown。
+              if (event.detail === 0) tap(event.timeStamp);
+            }}>
             <span className={styles.tapBig}>{taps} / {CALIBRATION_TAPS}</span>
             <span className={styles.tapHint}>听到节拍声就点这里，或按空格键</span>
             {last !== null && (

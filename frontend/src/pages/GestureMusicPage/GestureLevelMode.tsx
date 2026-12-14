@@ -3,11 +3,12 @@ import { HandTracker, type HandPoint } from "../../lib/camera/handTracker";
 import { useAppStore } from "../../state/store";
 import { readLatencyMs } from "../../lib/teaching/latency";
 import {
-  createLevel, HAND_LABEL, LEVELS, LEVEL_MAX_FRAME_AGE_MS,
+  cameraFrameTime, createLevel, HAND_LABEL, JUDGMENT_GRACE_BEATS, levelActionAt, levelBarAt,
+  LEVELS, LEVEL_MAX_FRAME_AGE_MS, musicEndBeat,
   type ConductingLevel, type GameMeter, type LevelAction, type LevelMode,
 } from "../../lib/gestureMusic/levelChart";
 import { LevelAudio } from "../../lib/gestureMusic/levelAudio";
-import { JUDGMENT_GRACE_BEATS, LevelJudgment, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
+import { LevelJudgment, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
 import { OrchestraScene } from "../../components/OrchestraScene/OrchestraScene";
 import { Button } from "../../components/Button/Button";
 import { LevelMotionDemo } from "./LevelMotionDemo";
@@ -16,6 +17,8 @@ import styles from "./GestureLevelMode.module.css";
 type PlayState = "ready" | "starting" | "playing" | "paused" | "finished";
 interface Run {
   tracker: HandTracker;
+  events: AbortController;
+  track?: MediaStreamTrack;
   judge: LevelJudgment;
   level: ConductingLevel;
   accepting: number;
@@ -68,6 +71,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   const [last, setLast] = useState<LevelUpdate | null>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [hands, setHands] = useState(NO_HANDS);
+  const [muted, setMuted] = useState(false);
   const [error, setError] = useState("");
   const level = useMemo(() => createLevel(mode, meter), [mode, meter]);
   const ready = state === "ready" || state === "finished";
@@ -76,11 +80,12 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     step.kind !== "pattern" || all.findIndex(other => other.kind === "pattern") === index);
   const active = preview
     ? steps.find((step) => step.id === previewId) ?? steps[0]
-    : level.actions.find((action) => beat <= action.at + JUDGMENT_GRACE_BEATS) ?? level.actions[level.actions.length - 1];
+    : levelActionAt(level, beat);
+  const endBeat = musicEndBeat(level);
   const inCue = !preview && beat >= active.from - 1 && beat <= active.at + JUDGMENT_GRACE_BEATS;
   const region = preview || inCue ? active.region : "full";
   const trackedHalf = hands[active.hand];
-  const cameraPrompt = !trackedHalf ? `请让${HAND_LABEL[active.hand]}入镜`
+  const cameraPrompt = muted ? "摄像头画面已暂停" : !trackedHalf ? `请让${HAND_LABEL[active.hand]}入镜`
     : region !== "full" && region !== trackedHalf
       ? `请把${HAND_LABEL[active.hand]}移到${sideNames[region]}`
       : `已识别${HAND_LABEL[active.hand]}`;
@@ -99,9 +104,12 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   function stop() {
     const run = runRef.current;
     runRef.current = null;
+    run?.events.abort();
     run?.tracker.stop();
-    audio.stop();
+    if (run?.buffer) audio.stop();
+    else audio.close();
     setVideo(null);
+    setMuted(false);
     setHands(NO_HANDS);
   }
 
@@ -136,19 +144,42 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     setLast(updates[updates.length - 1]);
   }
 
+  function interruptPlayback(run: Run) {
+    if (runRef.current !== run) return;
+    if (!run.buffer) {
+      cancel();
+      setError("准备已中断，请重新开始关卡。");
+    } else if (!run.paused && !run.switching) {
+      void togglePause().catch(() => {
+        if (runRef.current !== run) return;
+        cancel();
+        setError("无法暂停音乐，请重新开始关卡。");
+      });
+    }
+  }
+
   async function start() {
     if (runRef.current) return;
     clearPresentation();
     const tracker = new HandTracker({ minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.45 });
-    const run: Run = { tracker, judge: new LevelJudgment(level), level, accepting: Infinity, paused: false, switching: false, result: {} };
+    const events = new AbortController();
+    const { signal } = events;
+    const run: Run = { tracker, events, judge: new LevelJudgment(level), level, accepting: Infinity,
+      paused: false, switching: false, result: {} };
     runRef.current = run;
     setState("starting");
 
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) interruptPlayback(run);
+    }, { signal });
+    window.addEventListener("pagehide", cancel, { signal });
+
     tracker.onFrame((frame) => {
-      const at = frame.capturedAt ?? frame.t;
-      if (runRef.current !== run || at < run.accepting || run.paused) return;
+      if (runRef.current !== run || !run.buffer) return;
       const left = screenHalf(frame.left), right = screenHalf(frame.right);
       setHands(old => old.left === left && old.right === right ? old : { left, right });
+      const at = cameraFrameTime(frame.t, frame.capturedAt);
+      if (at < run.accepting || run.paused || run.switching) return;
       const value = audio.beat(latency ?? 0, performance.now() - at);
       const updates = run.judge.update(frame, value);
       const dynamics = run.judge.dynamics;
@@ -159,12 +190,38 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     try {
       const [buffer] = await Promise.all([audio.prepare(level), tracker.start()]);
       if (runRef.current !== run) return;
+      const video = tracker.videoElement;
+      const stream = video?.srcObject;
+      const track = stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined;
+      const disconnected = () => {
+        if (runRef.current !== run) return;
+        cancel();
+        setError("摄像头已断开。请重新连接后开始关卡。");
+      };
+      if (!video || !track || track.readyState === "ended") {
+        disconnected();
+        return;
+      }
+      if (document.hidden) {
+        interruptPlayback(run);
+        return;
+      }
+      track.addEventListener("ended", disconnected, { signal });
+      video.addEventListener("error", disconnected, { signal });
+      const updateCamera = () => {
+        setMuted(track.muted);
+        if (track.muted) interruptPlayback(run);
+      };
+      track.addEventListener("mute", updateCamera, { signal });
+      track.addEventListener("unmute", updateCamera, { signal });
+      run.track = track;
       run.buffer = buffer;
       audio.start(level, bpm, buffer);
       run.accepting = performance.now();
       setBeat(-level.meter);
-      setVideo(tracker.videoElement);
+      setVideo(video);
       setState("playing");
+      updateCamera();
     } catch (problem) {
       if (runRef.current !== run) return;
       stop();
@@ -175,7 +232,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
 
   async function togglePause() {
     const run = runRef.current;
-    if (!run || run.switching) return;
+    if (!run || run.switching || (run.paused && (document.hidden || run.track?.muted))) return;
     run.switching = true;
     try {
       if (!run.paused) {
@@ -189,6 +246,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
         if (runRef.current !== run) return;
         run.paused = true;
         run.judge.interrupt();
+        setBeat(audio.beat(latency ?? 0));
         setState("paused");
       } else {
         await audio.resume();
@@ -201,11 +259,12 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     } finally {
       run.switching = false;
     }
+    if (document.hidden || run.track?.muted) interruptPlayback(run);
   }
 
   async function restart() {
     const run = runRef.current;
-    if (!run?.buffer || run.switching) return;
+    if (!run?.buffer || run.switching || document.hidden || run.track?.muted) return;
     run.switching = true;
     try {
       await audio.resume();
@@ -222,6 +281,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     } finally {
       run.switching = false;
     }
+    if (document.hidden || run.track?.muted) interruptPlayback(run);
   }
 
   useLayoutEffect(() => { page.current?.closest("main")?.scrollTo({ top: 0 }); }, []);
@@ -230,7 +290,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     if (state !== "playing") return;
     const timer = window.setInterval(() => {
       const run = runRef.current;
-      if (!run || run.paused) return;
+      if (!run || run.paused || run.switching) return;
       const value = audio.beat(latency ?? 0);
       setBeat(value);
       const grace = LEVEL_MAX_FRAME_AGE_MS * bpm / 60000;
@@ -253,6 +313,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   }, [video]);
 
   useEffect(() => () => {
+    runRef.current?.events.abort();
     runRef.current?.tracker.stop();
     runRef.current = null;
     audio.close();
@@ -285,7 +346,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
             </div>
             <span className={styles.stageStatus}>{state === "starting" ? "正在准备…" : state === "paused" ? "已暂停"
               : state === "finished" ? "已完成" : state === "playing" && beat < 0 ? `预备 · ${Math.min(level.meter, Math.ceil(-beat))}`
-              : state === "playing" ? `第 ${Math.min(Math.ceil(level.totalBeats / level.meter), Math.floor(beat / level.meter) + 1)} 小节` : "动作示范"}</span>
+              : state === "playing" ? `第 ${levelBarAt(level, beat)} 小节` : "动作示范"}</span>
           </div>
 
           <div className={styles.demoCard}>
@@ -293,7 +354,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
               <h3>{active.title}</h3>
               <span>{HAND_LABEL[active.hand]}{active.region !== "full" && " · " + sideNames[active.region]}</span>
             </div>
-            <LevelMotionDemo key={active.id} action={active} meter={level.meter} bpm={bpm}
+            <LevelMotionDemo key={`${mode}-${level.meter}-${active.id}-${preview}`} action={active} meter={level.meter} bpm={bpm}
               beat={beat} preview={preview} animate={preview ? animate : state !== "finished"} />
             <p>{(active.kind === "entrance" || active.kind === "cutoff") &&
               <strong className={styles.entryBeat}>第 {active.at % level.meter + 1} 拍 · </strong>}{active.hint}</p>
@@ -309,8 +370,8 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
           <div className={styles.stageFoot}>
             {state !== "ready" && (
               <div className={styles.bar} aria-label="曲目进度" role="progressbar"
-                aria-valuemin={0} aria-valuemax={level.totalBeats} aria-valuenow={Math.max(0, Math.min(beat, level.totalBeats))}>
-                <span style={{ width: Math.max(0, Math.min(100, beat / level.totalBeats * 100)) + "%" }} />
+                aria-valuemin={0} aria-valuemax={endBeat} aria-valuenow={Math.max(0, Math.min(beat, endBeat))}>
+                <span style={{ width: Math.max(0, Math.min(100, beat / endBeat * 100)) + "%" }} />
               </div>
             )}
             <div className={styles.beats} aria-label="当前拍位">
@@ -339,13 +400,14 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
                 ? <Button variant="primary" onClick={() => void start()}>{state === "finished" ? "再演奏一次" : "开始关卡"}</Button>
                 : state === "starting"
                   ? <Button onClick={cancel}>取消</Button>
-                  : <Button variant="primary" onClick={() => void togglePause().catch(() => setError("音频状态切换失败，请重新开始。"))}>
+                  : <Button variant="primary" disabled={muted} onClick={() => void togglePause().catch(() => setError("音频状态切换失败，请重新开始。"))}>
                       {state === "paused" ? "继续" : "暂停"}
                     </Button>}
               {preview && <Button onClick={() => setAnimate(value => !value)}>{animate ? "暂停示范" : "播放示范"}</Button>}
-              {(state === "playing" || state === "paused") && <Button onClick={() => void restart().catch(() => setError("音乐无法重新播放。"))}>重新开始</Button>}
+              {(state === "playing" || state === "paused") && <Button disabled={muted} onClick={() => void restart().catch(() => setError("音乐无法重新播放。"))}>重新开始</Button>}
               {state === "finished" && <Button onClick={cancel}>回看动作</Button>}
             </div>
+            {muted && <p className={styles.error} role="status">画面恢复后，点「继续」接着演奏。</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
           </div>
 

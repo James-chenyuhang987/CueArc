@@ -591,7 +591,7 @@ async def get_instrument_library():
 class LLMConfigRequest(BaseModel):
     base_url: Optional[str] = None
     model: Optional[str] = None
-    # 空字符串 = 保持原 key 不动（这样可以只改 base_url 而不必重填 key）
+    # 同一服务内，空字符串沿用已保存的密钥。显式传 null 清除。
     api_key: Optional[str] = None
 
 

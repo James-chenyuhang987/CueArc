@@ -51,13 +51,18 @@ export function getLatencyMs(): number {
   return readLatencyMs() ?? 0;
 }
 
-export function setLatencyMs(ms: number): void {
-  if (!Number.isFinite(ms) || Math.abs(ms) > MAX_LATENCY_MS) return;
-  savePreference("audioLatencyMs", String(Math.round(ms)));
+export function setLatencyMs(ms: number): boolean {
+  if (!Number.isFinite(ms) || Math.abs(ms) > MAX_LATENCY_MS) return false;
+  return savePreference("audioLatencyMs", String(Math.round(ms)));
 }
 
-export function clearLatency(): void {
-  savePreference("audioLatencyMs", null);
+export function clearLatency(): boolean {
+  return savePreference("audioLatencyMs", null);
+}
+
+/** 使用按下时刻，排除松手时间及主线程处理事件前的等待。 */
+export function tapTime(timeStamp: number, now = performance.now()): number {
+  return timeStamp > 0 && timeStamp <= now ? timeStamp : now;
 }
 
 /**
@@ -115,7 +120,7 @@ export class LatencyCalibrator {
 
   /** 敲一下。返回这一下离最近的咔哒差多少毫秒（正=晚）。 */
   tap(at = performance.now()): number | null {
-    if (!this.grid) return null;
+    if (!this.grid || !Number.isFinite(at)) return null;
     const beat = beatIndexAt(this.grid, at);
     const nearest = Math.round(beat);
     const offset = ((beat - nearest) * 60000) / this.grid.bpm;

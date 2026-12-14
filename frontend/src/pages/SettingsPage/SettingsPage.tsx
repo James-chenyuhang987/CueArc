@@ -54,6 +54,16 @@ function Card({ title, note, children, wide }: {
   );
 }
 
+function serviceOrigin(address: string) {
+  try {
+    const url = new URL(address);
+    if (!/^https?:\/\//i.test(address.trim()) || url.username || url.password || url.port === "0") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function SettingsPage() {
   const health = useAppStore((s) => s.health);
   const refreshHealth = useAppStore((s) => s.refreshHealth);
@@ -102,23 +112,40 @@ export function SettingsPage() {
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [llmLoading, setLlmLoading] = useState(true);
   const [llmSaving, setLlmSaving] = useState(false);
+  const llmBusy = llmLoading || llmSaving;
+  const origin = serviceOrigin(baseUrl);
+  const canReuseKey = llm?.has_key && origin && origin === serviceOrigin(llm.base_url);
+  const llmEdited = llm && (baseUrl.trim() !== llm.base_url || model.trim() !== llm.model || !!apiKey.trim());
   const [llmError, setLlmError] = useState<string | null>(null);
   const [llmNotice, setLlmNotice] = useState<string | null>(null);
   const llmSaveInFlight = useRef(false);
 
   useEffect(() => {
-    refreshHealth();
-    api.lokrOptions().then((r) => setLokrOptions(r.options));
+    let active = true;
+    void refreshHealth();
+    api.lokrOptions().then((r) => { if (active) setLokrOptions(r.options); }).catch(() => {});
     api.llmConfig().then((s) => {
+      if (!active) return;
       setLlm(s);
       setBaseUrl(s.base_url);
       setModel(s.model);
-    }).catch(() => {});
+      if (!s.host_allowed) setLlmError(s.host_reason);
+    }).catch(() => {
+      if (active) setLlmError("未能读取配置，请检查本地服务。");
+    }).finally(() => {
+      if (active) setLlmLoading(false);
+    });
+    return () => { active = false; };
   }, [refreshHealth]);
 
   const saveLlm = async (automatic = false) => {
-    if (llmSaveInFlight.current) return;
+    if (llmLoading || llmSaveInFlight.current) return;
+    if (!origin && (apiKey.trim() || baseUrl.trim())) {
+      setLlmError("请先填写完整的 http:// 或 https:// 服务地址。");
+      return;
+    }
     llmSaveInFlight.current = true;
     setLlmSaving(true);
     setLlmError(null);
@@ -127,12 +154,15 @@ export function SettingsPage() {
       // 在同一服务上切换模型时，可以留空沿用已保存的 key。
       const s = await api.saveLlmConfig({ base_url: baseUrl, model, api_key: apiKey });
       setLlm(s);
+      setBaseUrl(s.base_url);
+      setModel(s.model);
       setApiKey("");
-      if (automatic) setLlmNotice("已自动保存");
+      if (!s.host_allowed) setLlmError(s.host_reason);
+      else if (llm?.has_key && !s.has_key) setLlmNotice("已更换服务，请填写新密钥");
+      else setLlmNotice(automatic ? "已自动保存" : "已保存");
       // 告诉常驻的助手面板重新查一次 —— 它那句「还没配 key」只在收到这个信号时才更新
       bumpLlmConfig();
-      await refreshHealth();
-      if (!s.host_allowed) setLlmError(s.host_reason);
+      void refreshHealth();
     } catch (e) {
       setLlmError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -209,38 +239,47 @@ export function SettingsPage() {
           >
             <label className={styles.field}>
               <span className={styles.fieldLabel}>服务地址</span>
-              <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)}
+              <input value={baseUrl} disabled={llmBusy} onChange={(e) => {
+                setBaseUrl(e.target.value);
+                setLlmNotice(null);
+                setLlmError(null);
+              }}
                 placeholder="https://truemaas.com/v1" />
             </label>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>模型名称</span>
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="填写服务商提供的模型名称" />
+              <input value={model} disabled={llmBusy} onChange={(e) => {
+                setModel(e.target.value);
+                setLlmNotice(null);
+              }} placeholder="填写服务商提供的模型名称" />
             </label>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>
-                API 密钥 {llm?.has_key && <span className={styles.masked}>已保存 · {llm.key_masked}</span>}
+                API 密钥 {canReuseKey && llm && <span className={styles.masked}>已保存 · {llm.key_masked}</span>}
               </span>
-              <input type="password" value={apiKey}
+              <input type="password" disabled={llmBusy} value={apiKey}
                 onBlur={() => { if (apiKey.trim()) void saveLlm(true); }}
                 onChange={(e) => {
                   setApiKey(e.target.value);
                   setLlmNotice(null);
                   setLlmError(null);
                 }}
-                placeholder={llm?.has_key ? "同一服务可留空沿用密钥" : "粘贴服务商提供的 API 密钥"} />
+                placeholder={canReuseKey ? "同一服务可留空沿用密钥" : "粘贴服务商提供的 API 密钥"} />
             </label>
 
             {llmError && <p className={styles.errorNote}>{llmError}</p>}
 
-            <p className={styles.fineprint}>密钥保存在这台电脑上。输入完成后移开光标会自动保存。</p>
+            <p className={styles.fineprint}>{llm?.has_key && !canReuseKey
+              ? "更换服务后，保存配置会清除旧密钥。请填写新服务的密钥。"
+              : "输入密钥后移开光标，会自动保存到这台电脑。"}</p>
 
             <div className={styles.cardFoot}>
               <span className={styles.statLabel}>
-                <span className={`${styles.dot} ${llm?.ready ? styles.dotOk : styles.dotErr}`} />
-                {llm ? (llm.ready ? "配置完整" : "待配置") : "配置状态未知"}
+                <span className={`${styles.dot} ${llm?.ready && !llmEdited ? styles.dotOk : styles.dotErr}`} />
+                {llmLoading ? "正在读取…" : llmEdited ? "尚未保存" : llm ? (llm.ready ? "配置完整" : "待配置") : "配置状态未知"}
               </span>
               {llmNotice && <span className={styles.statValue} role="status">{llmNotice}</span>}
-              <Button onClick={() => void saveLlm()} disabled={llmSaving}>{llmSaving ? "保存中…" : "保存配置"}</Button>
+              <Button onClick={() => void saveLlm()} disabled={llmBusy}>{llmSaving ? "保存中…" : "保存配置"}</Button>
             </div>
           </Card>
 

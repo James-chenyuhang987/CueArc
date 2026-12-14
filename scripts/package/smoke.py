@@ -38,6 +38,10 @@ def test_server(package: Path) -> None:
 
     process = subprocess.Popen([str(server)], cwd=package, env=env)
     try:
+        if WINDOWS:
+            # Exercise the exact startup readiness check without opening a browser in CI.
+            subprocess.run(["cmd.exe", "/d", "/c", "Start-CueArc.bat", "--wait-only"],
+                           env=env, cwd=package, check=True, timeout=100)
         deadline = time.monotonic() + 90
         while True:
             if process.poll() is not None:
@@ -87,6 +91,9 @@ def main(artifact: str, launcher: str) -> None:
         else:
             subprocess.run(["unzip", "-q", str(archive), "-d", tmp], check=True)
         package = Path(tmp) / artifact
+        settings = (package / "config.env").read_text(encoding="utf-8")
+        if any(line.strip() and not line.lstrip().startswith("#") for line in settings.splitlines()):
+            raise ValueError("The distributed config.env must be a comment-only template")
         start = package / launcher
         if not start.is_file() or (not WINDOWS and not os.access(start, os.X_OK)):
             raise ValueError(f"Unusable launcher: {launcher}")

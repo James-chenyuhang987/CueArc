@@ -1,5 +1,5 @@
 import { outputLatency } from "../teaching/metronome";
-import { levelBeatAt, type ConductingLevel, type LevelVoice } from "./levelChart";
+import { levelBeatAt, musicEndBeat, type ConductingLevel, type LevelVoice } from "./levelChart";
 
 const sampleUrl = new URL("./forest-instruments.wav", import.meta.url);
 const chords = [[50, 57], [47, 54], [43, 50], [45, 52]];
@@ -68,7 +68,8 @@ export class LevelAudio {
     }
 
     this.samples = buffer;
-    for (let b = 0; b < level.totalBeats; b++) {
+    const phraseEnd = musicEndBeat(level);
+    for (let b = 0; b < phraseEnd; b++) {
       const [root, fifth] = chords[Math.floor(b / level.meter) % chords.length];
       const down = b % level.meter === 0;
       if (level.id === "patterns") this.click(this.at(b), down, 0.085);

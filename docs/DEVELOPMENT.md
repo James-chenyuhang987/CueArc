@@ -1,6 +1,6 @@
 # CueArc 开发与配置
 
-[返回首页](../README.md) · [使用指南](USER_GUIDE.md) · [符号作曲服务契约](SYMBOLIC_COMPOSER_API.md)
+[返回首页](../README.md) · [更新日志](../CHANGELOG.md) · [使用指南](USER_GUIDE.md) · [符号作曲服务契约](SYMBOLIC_COMPOSER_API.md)
 
 下文命令从项目根目录执行。先按[快速开始](../README.md#快速开始)创建 Python 虚拟环境并安装依赖。
 
@@ -82,6 +82,8 @@ npm --prefix frontend run build
 | [scripts/package](../scripts/package) | macOS 和 Windows 启动包 |
 
 ## GitHub 构建
+
+修改功能、交互、配置、安装或打包流程时，请在同一次提交中更新 [CHANGELOG.md](../CHANGELOG.md)。按日期倒序写明用户能感受到的变化，同一天的内容合并记录。推送到 `main` 时，如果产品代码有改动而更新日志没有变化，构建任务会给出提醒。
 
 [打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。两个平台均先运行前后端测试，再从成品 ZIP 解压并启动服务，检查网页、项目接口、模型、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
 
