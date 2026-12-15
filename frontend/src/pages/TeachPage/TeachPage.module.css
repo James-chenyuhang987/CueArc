@@ -198,3 +198,13 @@
     margin-bottom: 6px;
   }
 }
+
+.start {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: clamp(16px, 2.5cqi, 26px); margin-bottom: 20px; border-radius: 14px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 13%, var(--surface)), var(--surface));
+  border: 1px solid var(--line-strong);
+}
+.start h2 { margin: 0; font: 500 23px/1.4 var(--font-display); }
+.start p { margin: 6px 0 0; color: var(--ink-76); font-size: 14px; }
+.start button { padding: 11px 16px; border: 0; border-radius: 7px; color: var(--bg); background: var(--accent); font: 500 14px var(--font-body); cursor: pointer; }

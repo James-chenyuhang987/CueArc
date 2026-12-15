@@ -101,7 +101,7 @@ export function ExamPage() {
     if (sourceRef.current) return;
     setCamError("");
     setCam("starting");
-    const src = new CameraIntentSource({ mirrored: true });
+    const src = new CameraIntentSource();
     sourceRef.current = src;
     try {
       await src.start();

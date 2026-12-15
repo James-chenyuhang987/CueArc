@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
+import { TrailPicker } from "../../components/MeteorTrail/MeteorTrail";
 import { LatencyCalibration } from "../../components/LatencyCalibration/LatencyCalibration";
 import { api, type LokrOption, type LLMStatus, type ScoreStatus } from "../../lib/api";
 import { CONDUCT_MODES } from "../../lib/conductMode";
@@ -191,6 +192,9 @@ export function SettingsPage() {
                 </button>
               ))}
             </div>
+          </Card>
+          <Card title="挥拍尾焰" note="教学、游戏和演奏使用同一款尾焰。">
+            <TrailPicker />
           </Card>
         </Section>
 

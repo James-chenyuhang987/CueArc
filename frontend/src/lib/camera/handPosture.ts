@@ -19,3 +19,8 @@ export function handPosture(points: readonly Landmark[] | undefined): HandPostur
   if (curled >= 3) return "握拳";
   return "半握";
 }
+
+/** Describe the visible fingers without inferring musical intent from a static pose. */
+export function poseLabel(pose: HandPosture) {
+  return { 张掌: "手指舒展", 半握: "手指微曲", 握拳: "五指收拢" }[pose];
+}

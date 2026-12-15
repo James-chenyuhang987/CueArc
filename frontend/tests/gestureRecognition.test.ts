@@ -254,7 +254,7 @@ test("the camera recognizes small wrist patterns that finish a little to the sid
       for (const pattern of [PATTERNS[meter], motionPattern(meter)]) {
         const matches = cameraLoop(pattern, fps, 0.085, "camera");
         assert.deepEqual(matches.map((hit) => hit.meter), [meter], `${meter} at ${fps} fps`);
-        assert.ok(matches[0].latency <= 410, "respond during the brief hold after a complete phrase");
+        assert.ok(matches[0].latency <= 195 + 2000 / fps, "allow one settling interval and two camera frames");
       }
     }
   }

@@ -24,8 +24,8 @@ const INPUTS = {
     firstClosure: 0.075, nextClosure: 0.095, heldClosure: 0.24, compensateDrift: false,
   },
   camera: {
-    minSize: 0.055, moveStep: 0.0035, holdRadius: 0.009, holdMs: 300,
-    firstClosure: 0.15, nextClosure: 0.15, heldClosure: 0.32, compensateDrift: true,
+    minSize: 0.048, moveStep: 0.0035, holdRadius: 0.010, holdMs: 195,
+    firstClosure: 0.18, nextClosure: 0.18, heldClosure: 0.36, compensateDrift: true,
   },
 };
 type InputProfile = typeof INPUTS.camera;
@@ -129,7 +129,8 @@ function matchBar(points: Sample[], closure: number, profile: InputProfile): Ges
   const margin = ranked[1].score - best.score;
   // A less precise outline is still playable when it clearly identifies one
   // meter. Keep similar two- and three-beat outlines out of this wider range.
-  if (best.score > 0.18 || margin < (best.score > 0.155 ? 0.04 : 0.014)) return null;
+  const limit = profile === INPUTS.camera ? .21 : .19;
+  if (best.score > limit || margin < (best.score > .155 ? .035 : .014)) return null;
   // Use the moving frames of this bar, excluding idle or preparatory motion.
   // A briefly occluded or changing pose can still play a recognizable pattern.
   let posture: HandPosture | undefined;

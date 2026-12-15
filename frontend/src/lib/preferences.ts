@@ -6,10 +6,10 @@ const legacyKeys = {
   audioLatencyMs: "mw.audioLatencyMs",
 };
 
-type Preference = keyof typeof legacyKeys | "disabledPlugins";
+type Preference = keyof typeof legacyKeys | "disabledPlugins" | "trailStyle";
 
 function legacyKey(name: Preference): string | undefined {
-  return name === "disabledPlugins" ? undefined : legacyKeys[name];
+  return name === "disabledPlugins" || name === "trailStyle" ? undefined : legacyKeys[name];
 }
 
 export function readPreference(name: Preference): string | null {

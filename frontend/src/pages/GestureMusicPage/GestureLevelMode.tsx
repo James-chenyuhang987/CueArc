@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { HandTracker, type HandPoint } from "../../lib/camera/handTracker";
+import { MeteorTrail, type TrailHandle } from "../../components/MeteorTrail/MeteorTrail";
+import { poseLabel } from "../../lib/camera/handPosture";
+import { HandTracker, STALE_FRAME_MS, type HandPoint } from "../../lib/camera/handTracker";
 import { useAppStore } from "../../state/store";
 import { readLatencyMs } from "../../lib/teaching/latency";
 import {
@@ -8,7 +10,7 @@ import {
   type ConductingLevel, type GameMeter, type LevelAction, type LevelMode,
 } from "../../lib/gestureMusic/levelChart";
 import { LevelAudio } from "../../lib/gestureMusic/levelAudio";
-import { LevelJudgment, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
+import { GAME_POINTS, LevelJudgment, levelProgress, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
 import { OrchestraScene } from "../../components/OrchestraScene/OrchestraScene";
 import { Button } from "../../components/Button/Button";
 import { LevelMotionDemo } from "./LevelMotionDemo";
@@ -28,7 +30,7 @@ interface Run {
   buffer?: AudioBuffer;
 }
 
-const grades: Record<LevelGrade, string> = { standard: "标准", close: "较标准", miss: "再练一次" };
+const grades: Record<LevelGrade, string> = { standard: "精准", close: "跟上了", miss: "错过" };
 type ScreenHalf = "left" | "right";
 type HandPositions = Record<ScreenHalf, ScreenHalf | null>;
 const NO_HANDS: HandPositions = { left: null, right: null };
@@ -56,6 +58,9 @@ function CueSymbol({ action, meter }: { action: LevelAction; meter: GameMeter })
 export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   const navigate = useAppStore((state) => state.setActivePage);
   const page = useRef<HTMLElement>(null);
+  const trail = useRef<TrailHandle>(null);
+  const lastFrame = useRef(-Infinity);
+  const [posture, setPosture] = useState({ left: "", right: "" });
   const videoMount = useRef<HTMLDivElement>(null);
   const runRef = useRef<Run | null>(null);
   const [audio] = useState(() => new LevelAudio());
@@ -88,13 +93,19 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   const cameraPrompt = muted ? "摄像头画面已暂停" : !trackedHalf ? `请让${HAND_LABEL[active.hand]}入镜`
     : region !== "full" && region !== trackedHalf
       ? `请把${HAND_LABEL[active.hand]}移到${sideNames[region]}`
-      : `已识别${HAND_LABEL[active.hand]}`;
-  const judged = Object.values(results);
-  const hits = judged.filter(grade => grade !== "miss").length;
+      : posture[active.hand] ? `${HAND_LABEL[active.hand]} · ${posture[active.hand]}` : `已识别${HAND_LABEL[active.hand]}`;
+  const next = level.actions[level.actions.indexOf(active) + 1];
+  const { hits, combo, bestCombo, points: score, stars } = levelProgress(level, results);
   const total = level.actions.length;
-  const score = judged.reduce((count, grade) => count + (grade === "standard" ? 100 : grade === "close" ? 60 : 0), 0);
+  function resetDisplay() {
+    trail.current?.clear();
+    lastFrame.current = -Infinity;
+    setHands(NO_HANDS);
+    setPosture({ left: "", right: "" });
+  }
 
   function clearPresentation() {
+    resetDisplay();
     setBeat(0);
     setResults({});
     setLast(null);
@@ -110,7 +121,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     else audio.close();
     setVideo(null);
     setMuted(false);
-    setHands(NO_HANDS);
+    resetDisplay();
   }
 
   function cancel() {
@@ -176,11 +187,21 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
 
     tracker.onFrame((frame) => {
       if (runRef.current !== run || !run.buffer) return;
-      const left = screenHalf(frame.left), right = screenHalf(frame.right);
-      setHands(old => old.left === left && old.right === right ? old : { left, right });
       const at = cameraFrameTime(frame.t, frame.capturedAt);
       if (at < run.accepting || run.paused || run.switching) return;
-      const value = audio.beat(latency ?? 0, performance.now() - at);
+      const now = performance.now();
+      if (now - at > STALE_FRAME_MS) return;
+      const value = audio.beat(latency ?? 0, now - at);
+      const left = screenHalf(frame.left), right = screenHalf(frame.right);
+      lastFrame.current = now;
+      setHands(old => old.left === left && old.right === right ? old : { left, right });
+      const side = levelActionAt(run.level, value).hand;
+      const hand = frame[side];
+      if (hand) trail.current?.move({ x: 1 - hand.x, y: hand.y, t: now }, side);
+      else trail.current?.clear();
+      const leftPose = frame.left?.posture ? poseLabel(frame.left.posture) : "";
+      const rightPose = frame.right?.posture ? poseLabel(frame.right.posture) : "";
+      setPosture(old => old.left === leftPose && old.right === rightPose ? old : { left: leftPose, right: rightPose });
       const updates = run.judge.update(frame, value);
       const dynamics = run.judge.dynamics;
       if (dynamics) audio.dynamics(dynamics.kind, dynamics.progress);
@@ -246,6 +267,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
         if (runRef.current !== run) return;
         run.paused = true;
         run.judge.interrupt();
+        resetDisplay();
         setBeat(audio.beat(latency ?? 0));
         setState("paused");
       } else {
@@ -292,6 +314,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
       const run = runRef.current;
       if (!run || run.paused || run.switching) return;
       const value = audio.beat(latency ?? 0);
+      if (Number.isFinite(lastFrame.current) && performance.now() - lastFrame.current > STALE_FRAME_MS) resetDisplay();
       setBeat(value);
       const grace = LEVEL_MAX_FRAME_AGE_MS * bpm / 60000;
       applyUpdates(run, run.judge.expire(value - grace));
@@ -308,8 +331,16 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     const host = videoMount.current;
     if (!host || !video) return;
     video.className = styles.cameraVideo;
+    const resize = () => {
+      if (video.videoWidth && video.videoHeight) host.style.aspectRatio = String(video.videoWidth / video.videoHeight);
+    };
+    video.addEventListener("resize", resize);
     host.prepend(video);
-    return () => video.remove();
+    resize();
+    return () => {
+      video.removeEventListener("resize", resize);
+      video.remove();
+    };
   }, [video]);
 
   useEffect(() => () => {
@@ -326,19 +357,18 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
         <button type="button" className={styles.link} onClick={onExit}>返回手势作曲</button>
       </header>
 
-      <nav className={styles.levels} aria-label="选择关卡">
-        {LEVELS.map(item => (
+      {ready && <nav className={styles.levels} aria-label="选择关卡">
+        {LEVELS.map((item, index) => (
           <button key={item.id} type="button" aria-pressed={mode === item.id} disabled={!ready}
             onClick={() => chooseMode(item)}>
+            <b aria-hidden="true">0{index + 1}</b>
             <strong>{item.title}</strong><span>{item.description}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
 
       <div className={styles.console}>
-        <section className={styles.stage} aria-label="指挥台">
-          <OrchestraScene region={region} cue={hits} />
-          <div className={styles.stageShade} />
+        <section className={styles.playArea} aria-label="指挥台">
           <div className={styles.stageHeader}>
             <div>
               <h2>{level.title}</h2>
@@ -346,29 +376,24 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
             </div>
             <span className={styles.stageStatus}>{state === "starting" ? "正在准备…" : state === "paused" ? "已暂停"
               : state === "finished" ? "已完成" : state === "playing" && beat < 0 ? `预备 · ${Math.min(level.meter, Math.ceil(-beat))}`
-              : state === "playing" ? `第 ${levelBarAt(level, beat)} 小节` : "动作示范"}</span>
+              : state === "playing" ? `第 ${levelBarAt(level, beat)} 小节` : "准备就绪"}</span>
           </div>
 
-          <div className={styles.demoCard}>
-            <div className={styles.demoHead}>
-              <h3>{active.title}</h3>
-              <span>{HAND_LABEL[active.hand]}{active.region !== "full" && " · " + sideNames[active.region]}</span>
+          <div className={styles.stage}>
+            <OrchestraScene region={region} cue={hits} />
+            <MeteorTrail ref={trail} />
+            <div className={styles.camera} hidden={!video}>
+              <div ref={videoMount} className={styles.cameraMount} data-region={region} aria-label="摄像头预览" />
+              <p>{state === "paused" ? "识别暂停" : cameraPrompt}</p>
             </div>
-            <LevelMotionDemo key={`${mode}-${level.meter}-${active.id}-${preview}`} action={active} meter={level.meter} bpm={bpm}
-              beat={beat} preview={preview} animate={preview ? animate : state !== "finished"} />
-            <p>{(active.kind === "entrance" || active.kind === "cutoff") &&
-              <strong className={styles.entryBeat}>第 {active.at % level.meter + 1} 拍 · </strong>}{active.hint}</p>
-          </div>
 
-          <div className={styles.camera} hidden={!video}>
-            <div ref={videoMount} className={styles.cameraMount} data-region={region} aria-label="摄像头预览" />
-            <p>{cameraPrompt}</p>
+            {last && state === "playing" && beat - last.action.at < 1.3 &&
+              <div className={styles.hitStamp} key={last.action.id} data-grade={last.grade} aria-hidden="true">
+                {grades[last.grade]}{last.grade !== "miss" && ` +${GAME_POINTS[last.grade]}`}
+              </div>}
           </div>
-
-          {last && last.grade !== "miss" && state === "playing" && (last.action === active || beat - last.action.at < 0.8) &&
-            <div className={styles.hitStamp} key={last.action.id} aria-hidden="true">{grades[last.grade]}</div>}
           <div className={styles.stageFoot}>
-            {state !== "ready" && (
+            {preview ? <span className={styles.objective}>{total} 个动作 · 满分 {total * GAME_POINTS.standard}</span> : (
               <div className={styles.bar} aria-label="曲目进度" role="progressbar"
                 aria-valuemin={0} aria-valuemax={endBeat} aria-valuenow={Math.max(0, Math.min(beat, endBeat))}>
                 <span style={{ width: Math.max(0, Math.min(100, beat / endBeat * 100)) + "%" }} />
@@ -381,20 +406,39 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
               })}
             </div>
           </div>
+          {state !== "finished" ? <div className={styles.demoCard}>
+            <LevelMotionDemo key={`${mode}-${level.meter}-${active.id}-${preview}`} action={active} meter={level.meter} bpm={bpm}
+              beat={beat} preview={preview} animate={preview ? animate : state === "playing"} />
+            <div className={styles.demoText}>
+              <div className={styles.demoHead}>
+                <h3>{active.title}</h3>
+                <span>{HAND_LABEL[active.hand]}{active.region !== "full" && " · " + sideNames[active.region]}</span>
+              </div>
+              <p>{(active.kind === "entrance" || active.kind === "cutoff") &&
+                <strong className={styles.entryBeat}>第 {active.at % level.meter + 1} 拍 · </strong>}{active.hint}</p>
+              {!preview && next && <small>接下来　{HAND_LABEL[next.hand]} · {next.title}</small>}
+            </div>
+          </div> : <div className={styles.outcome} role="status">
+            <div>
+              <strong>{["再试一次", "完成演奏", "合奏默契", "精彩演出"][stars]}</strong>
+              <p>命中 {hits} / {total} · 最高连击 {bestCombo}</p>
+            </div>
+            <span aria-label={`${stars} 星`}>{"★".repeat(stars)}{"☆".repeat(3 - stars)}</span>
+          </div>}
         </section>
 
         <aside className={styles.panel} aria-label="关卡设置与进度">
           <div className={styles.controls}>
-            {mode === "patterns" && <div className={styles.meters} role="group" aria-label="拍号">
+            {ready && mode === "patterns" && <div className={styles.meters} role="group" aria-label="拍号">
               {([2, 3, 4] as const).map(value => <button key={value} type="button" aria-pressed={meter === value}
                 disabled={!ready} onClick={() => { setMeter(value); setPreviewId(""); clearPresentation(); setState("ready"); }}>{value}/4</button>)}
             </div>}
-            <label className={styles.speed}>
+            {ready && <label className={styles.speed}>
               <span>速度</span>
               <input type="range" min={60} max={144} step={1} value={bpm} disabled={!ready}
                 aria-label="关卡速度" aria-valuetext={bpm + " BPM"} onChange={(event) => setBpm(Number(event.target.value))} />
               <output>{bpm} BPM</output>
-            </label>
+            </label>}
             <div className={styles.buttons}>
               {ready
                 ? <Button variant="primary" onClick={() => void start()}>{state === "finished" ? "再演奏一次" : "开始关卡"}</Button>
@@ -411,11 +455,14 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
             {error && <p className={styles.error} role="alert">{error}</p>}
           </div>
 
-          <div className={styles.summary}>
-            <div><span>命中</span><strong>{hits} / {total}</strong></div>
+          {preview ? <div className={styles.rules}>
+            <strong>动作预览</strong><span>精准 +{GAME_POINTS.standard}　跟上 +{GAME_POINTS.close}</span>
+          </div> : <div className={styles.summary}>
             <div><span>得分</span><strong>{score}</strong></div>
-            <div role="status">{last ? last.action.title + " · " + grades[last.grade] : "跟随乐句，完成本场动作"}</div>
-          </div>
+            <div><span>命中</span><strong>{hits}/{total}</strong></div>
+            <div><span>连击</span><strong>×{combo}</strong></div>
+            <div role="status">{last ? last.action.title + " · " + grades[last.grade] : "听完预备拍再落手"}</div>
+          </div>}
 
           <ol className={styles.steps} aria-label="关卡动作">
             {(preview ? steps : level.actions).map(action => {
@@ -429,12 +476,12 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
               </li>;
             })}
           </ol>
-          <div className={styles.links}>
+          {ready && <div className={styles.links}>
             <button type="button" className={styles.link} onClick={() => navigate("teach")}>教学与真人示范</button>
             <button type="button" className={styles.link} onClick={() => navigate("settings")}>
               {latency === null ? "校准延迟" : `补偿 ${latency > 0 ? "+" : ""}${latency} ms`}
             </button>
-          </div>
+          </div>}
         </aside>
       </div>
     </article>

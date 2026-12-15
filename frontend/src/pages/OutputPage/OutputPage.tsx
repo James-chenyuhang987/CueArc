@@ -193,8 +193,7 @@ export function OutputPage() {
     setError(null);
     let source: IntentSource;
     if (mode === "camera") {
-      // HandLandmarker receives raw camera pixels. Convert to the mirrored stage in the model.
-      const cam = new CameraIntentSource({ swapHands, mirrored: false });
+      const cam = new CameraIntentSource({ swapHands });
       cam.setRegion(region);
       cameraRef.current = cam;
       source = cam;

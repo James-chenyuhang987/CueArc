@@ -1,12 +1,12 @@
 .page {
-  width: min(100%, 1080px);
+  width: min(100%, 1260px);
   min-width: 0;
   margin: 0 auto;
-  padding: 26px clamp(18px, 4vw, 54px) 64px;
+  padding: 18px clamp(18px, 3.2vw, 44px) 46px;
   container-type: inline-size;
 }
 
-.header { margin-bottom: 24px; }
+.header { margin-bottom: 20px; }
 
 .navigation,
 .pager {
@@ -16,7 +16,7 @@
   gap: 20px;
 }
 
-.navigation { justify-content: flex-start; gap: 8px; margin-bottom: 16px; }
+.navigation { justify-content: flex-start; gap: 8px; margin-bottom: 10px; }
 
 .navigation button,
 .pager button,
@@ -59,25 +59,45 @@
   text-wrap: balance;
 }
 
-.title { font-size: clamp(30px, 5cqw, 50px); }
+.title { font-size: clamp(27px, 4.3cqw, 42px); }
 
-.stage { min-width: 0; }
-
-.controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-  padding: 17px 0 0;
+.top, .demoHead, .lessonActions, .actions, .modes, .stepList {
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
 }
-
-.play,
-.practiceLink {
-  min-height: 42px;
-  padding-inline: 16px;
+.top, .demoHead { justify-content: space-between; }
+.modes { gap: 3px; padding: 4px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; }
+.modes button, .stepList button, .repeat, .mirror button {
+  font: 500 14px var(--font-body); color: var(--ink-76); min-height: 36px;
+  border-radius: 7px; background: transparent; padding: 6px 16px; border: 0; cursor: pointer;
 }
-
-.play { width: 42px; padding: 0; }
+.modes button[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
+.stage { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.stage[data-split="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.diagram, .mirror { min-width: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.diagram { display: flex; flex-direction: column; }
+.mirror {
+  display: grid; grid-template-rows: auto minmax(220px, 1fr); min-height: 308px;
+}
+.mirror p { margin: 6px 12px; font-size: 13px; color: var(--ink-80); }
+.mirror button { color: var(--accent); padding: 4px; font-size: 13px; }
+.demoHead { min-height: 46px; padding: 5px 16px; border-bottom: 1px solid var(--line); }
+.demoHead h2, .why h2 { margin: 0; font: 500 17px/1.4 var(--font-display); }
+.controls { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--line); }
+.repeat { font-size: 13px; padding: 5px; white-space: nowrap; }
+.play { width: 36px; min-height: 36px; padding: 0; flex: none; }
+.steps { padding: 14px 16px; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.stepList { gap: 6px; margin-bottom: 10px; }
+.stepList button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 13px; }
+.stepList span { border-radius: 50%; background: var(--ink-10); width: 21px; text-align: center; font: 12px/21px var(--font-mono); }
+.stepList button[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, var(--surface)); }
+.stepList button[aria-pressed="true"] span { background: var(--accent); color: var(--bg); }
+.stepList button:hover, .repeat:hover { color: var(--accent); }
+.steps p { margin: 0; font-size: 14px; line-height: 1.8; }
+.steps strong { font: 500 13px var(--font-mono); color: var(--accent); margin-right: 10px; }
+.lessonActions { margin-top: 16px; }
+.why { margin: 22px 0; padding-inline-start: 15px; border-inline-start: 3px solid var(--accent); }
+.why h2 { color: var(--accent); }
+.why p { margin: 5px 0 0; font-size: 15px; line-height: 1.8; color: var(--ink-80); }
 
 .pauseIcon {
   width: 10px;
@@ -96,7 +116,8 @@
 
 .meters button {
   min-width: 36px;
-  min-height: 36px;
+  min-height: 30px;
+  cursor: pointer;
   padding-inline: 6px;
   border: none;
   border-radius: 6px;
@@ -114,6 +135,7 @@
 
 .speed {
   display: inline-flex;
+  flex: 1; min-width: 0;
   align-items: center;
   gap: 8px;
   color: var(--ink-68);
@@ -122,7 +144,7 @@
 }
 
 .speed input {
-  width: clamp(60px, 12cqw, 125px);
+  flex: 1; width: 100%; min-width: 45px;
   min-height: 36px;
   padding: 0;
   background: transparent;
@@ -132,8 +154,6 @@
 }
 
 .speed output { color: var(--ink); font-variant-numeric: tabular-nums; }
-
-.practiceLink { margin-left: auto; }
 
 .practice {
   margin-top: 32px;
@@ -167,7 +187,7 @@
 .clear { padding: 4px 0; color: var(--accent); }
 
 .references {
-  margin-top: clamp(28px, 5cqw, 48px);
+  margin-top: 12px;
   border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line);
 }
@@ -251,24 +271,23 @@
 
 .pager .next { margin-left: auto; text-align: right; }
 
-@container (max-width: 600px) {
-  .header { margin-bottom: 16px; }
-  .navigation { margin-bottom: 12px; }
-  .controls { gap: 10px 12px; }
-  .speed { flex: 1 1 165px; }
-  .speed input { flex: 1; }
+@container (max-width: 685px) {
+  .stage[data-split="true"] { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .header { margin-bottom: 14px; }
+  .navigation { margin-bottom: 6px; }
+  .actions { margin-inline-start: auto; }
 }
-
-@container (max-width: 380px) {
-  .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .speed, .practiceLink { grid-column: 1 / -1; }
-  .practiceLink { width: 100%; }
-  .speed input { min-width: 30px; }
-  .play, .practiceLink { padding-inline: 8px; }
-  .meters { justify-self: end; }
-  .meters button { min-width: 28px; padding-inline: 2px; }
+@container (max-width: 420px) {
+  .modes { width: 100%; }
+  .modes button { flex: 1; padding: 6px 4px; }
+  .controls { gap: 4px; padding-inline: 8px; }
+  .demoHead, .steps { padding-inline: 10px; }
+  .demoHead h2 { font-size: 16px; }
+  .stepList button { flex: 1 0 auto; padding-inline: 6px; }
+  .lessonActions { gap: 6px; }
+  .lessonActions button { padding-inline: 10px; }
+  .meters button { min-width: 30px; padding-inline: 3px; }
 }
-
 @media (max-width: 600px) {
-  .page { padding: 10px 16px 40px; }
+  .page { padding: 10px 12px 40px; }
 }

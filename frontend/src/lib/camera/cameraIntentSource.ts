@@ -7,7 +7,7 @@
 import type { ConductIntent } from "../gesture";
 import type { IntentSource, IntentSourceKind } from "../intentSource";
 import type { Point } from "../teaching/patterns";
-import { ConductingModel, type CameraModelOptions } from "./conductingModel";
+import { ConductingModel } from "./conductingModel";
 import { HandTracker, type HandFrame } from "./handTracker";
 import { visibleHands, type RecognitionRegion } from "./recognitionRegion";
 
@@ -54,17 +54,18 @@ export class CameraIntentSource implements IntentSource {
   /** 最近一帧的手部数据，供 UI 画骨架/状态用。 */
   lastFrame: HandFrame | null = null;
 
-  constructor(opts: CameraModelOptions = {}) {
-    this.model = new ConductingModel(opts);
+  constructor(opts: { swapHands?: boolean } = {}) {
+    // Only the video preview is CSS-mirrored. Every live camera supplies raw pixels.
+    this.model = new ConductingModel({ swapHands: opts.swapHands, mirrored: false });
     this.swapHands = !!opts.swapHands;
   }
 
-  setOptions(opts: CameraModelOptions): void {
+  setOptions(opts: { swapHands: boolean }): void {
     if (opts.swapHands !== undefined && this.swapHands !== opts.swapHands) {
       this.swapHands = opts.swapHands;
       this.resetMotion();
     }
-    this.model.setOptions(opts);
+    this.model.setOptions({ swapHands: opts.swapHands });
   }
 
   setRegion(region: RecognitionRegion): void {

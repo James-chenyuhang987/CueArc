@@ -140,7 +140,7 @@ export function PracticeRunner({
     setIctusCount(0);
     setPhase("arming");
 
-    const src = new CameraIntentSource({ mirrored: true });
+    const src = new CameraIntentSource();
     sourceRef.current = src;
     src.setBaseBpm(useBpm);
 

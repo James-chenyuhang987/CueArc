@@ -31,3 +31,20 @@ test("a hand outside a selected half is ignored even when the other hand is visi
   assert.equal(visibleHands(leftSelected, "right").left, leftSelected.left);
   assert.equal(visibleHands(leftSelected, "right").right, null);
 });
+
+test("raw camera frames, the mirrored preview and the grading template use the same horizontal direction", async () => {
+  const { CameraIntentSource } = await import("../src/lib/camera/cameraIntentSource");
+  const { shapeDistance } = await import("../src/lib/camera/beatPattern");
+  const { motionPattern } = await import("../src/lib/teaching/motionTemplate");
+  const { samplePattern } = await import("../src/lib/teaching/patterns");
+  for (const meter of [2, 3, 4] as const) {
+    const camera = new CameraIntentSource();
+    const expected = samplePattern(motionPattern(meter), 25);
+    const view = expected.map(({ x, y }, i) => {
+      camera.model.read({ t: 1000 + 24 * i, left: null, right: { x: 1 - x, y: 1 - y, spread: .6, score: 1 } });
+      return camera.model.lastView.beat!;
+    });
+    assert.ok(shapeDistance(view, meter) < .01);
+    assert.ok(shapeDistance(view.map(({ x, y }) => ({ x: 1 - x, y })), meter) > .1);
+  }
+});

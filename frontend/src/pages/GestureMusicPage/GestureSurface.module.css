@@ -1,9 +1,6 @@
 .surface {
   min-width: 0;
-  padding: clamp(12px, 2vw, 20px);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
+  margin-top: 6px;
 }
 
 .toolbar, .under {
@@ -73,15 +70,10 @@
 :fullscreen .stage[data-orchestra] { flex: 1; min-height: 100px; }
 :fullscreen .stage[data-orchestra] .frame { height: 100%; aspect-ratio: auto; }
 .stage[data-orchestra] .videoMount {
-  inset: 8px auto auto 8px; width: 17%; height: auto; aspect-ratio: var(--frame-ratio);
+  inset: 10px auto auto 10px; width: clamp(76px, 17%, 156px); height: auto; max-height: 33%; aspect-ratio: var(--video-ratio);
   border-radius: 4px; overflow: hidden; pointer-events: none;
 }
-.stage[data-orchestra] .plot { color: #fce4a4; }
-.stage[data-orchestra] .pattern { stroke: #ffdf92; opacity: .88; filter: drop-shadow(0 1px 2px #19110c); }
-.stage[data-orchestra] .waypoint, .stage[data-orchestra] .demoDot { stroke: #211a1a; fill: #ffdf92; }
-.stage[data-orchestra] .beatLabel { fill: #fff6da; stroke: #211a1a; }
-
-.pattern, .trail {
+.pattern {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -96,16 +88,13 @@
   font: 15px var(--font-body);
 }
 .demoDot { fill: var(--accent); stroke: var(--bg); stroke-width: 1; }
-.trail { stroke: var(--expr); stroke-width: 3; }
 .harmonyHand { fill: var(--wave-4); stroke: var(--bg); stroke-width: 1.5; }
-.hand { fill: var(--expr); stroke: var(--bg); stroke-width: 2; }
 .stage[data-camera] .pattern { stroke: #b5deff; opacity: 1; filter: drop-shadow(0 1px 1px #172328); }
 .stage[data-camera] .waypoint { stroke: #b5deff; fill: #182129; }
 .stage[data-camera] .beatLabel { fill: #fff; stroke: #182129; }
 .stage[data-camera] .demoDot { fill: #b5deff; }
-.stage[data-camera] .hand, .stage[data-camera] .trail { filter: drop-shadow(0 1px 1px #172328); }
 
-.under { margin-top: 6px; }
+.under { margin-top: 10px; }
 .under p, .harmony, .error { font-size: 13px; line-height: 1.5; }
 .under p { margin: 0; color: var(--ink-76); }
 .pause { padding: 2px 0; border: 0; color: var(--accent); background: transparent; }

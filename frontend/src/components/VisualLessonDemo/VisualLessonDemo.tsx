@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import { PATTERNS, patternPointAt, samplePattern, type Meter, type Point } from "../../lib/teaching/patterns";
+import { demoCount, demoFingers, demoPosition, demoTempo, type LessonStep } from "../../lib/teaching/lessonGuide";
+import { HandShapePractice } from "../HandShapePractice/HandShapePractice";
 import styles from "./VisualLessonDemo.module.css";
 
 interface Props {
@@ -8,43 +10,30 @@ interface Props {
   meter: Meter;
   bpm: number;
   playing: boolean;
-  onBeat?: (beat: number) => void;
+  step?: LessonStep;
 }
 
-function tempoAt(beat: number, meter: Meter, bpm: number) {
-  const phrase = (beat / (2 * meter)) % 2;
-  return bpm * (1 - 0.35 * (1 - Math.abs(phrase - 1)));
-}
-
-function useDemoBeat({ lesson, meter, bpm, playing, onBeat }: Props) {
-  const [beat, setBeat] = useState(() => {
-    if (lesson.id === "upbeat-start") return meter - 2;
-    if (lesson.id === "posture") return 0.25;
-    return 0;
-  });
+function useDemoBeat({ lesson, meter, bpm, playing, step }: Props) {
+  const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!playing) return;
     let frame: number;
-    let previous: number | null = null;
+    let previous = performance.now();
     function tick(now: number) {
-      if (previous === null) previous = now;
-      const minutes = Math.min(now - previous, 100) / 60000;
+      const minutes = Math.min(Math.max(now - previous, 0), 100) / 60000;
       previous = now;
-      if (minutes > 0) {
-        setBeat((current) => current + minutes * (
-          lesson.id === "tempo-change" ? tempoAt(current, meter, bpm) : bpm
-        ));
-      }
+      setElapsed(current => {
+        const { beat } = demoPosition(current, lesson.id, meter, step);
+        return current + minutes * demoTempo(beat, lesson.id, meter, bpm, step);
+      });
       frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [bpm, lesson.id, meter, playing]);
-  const whole = Math.floor(beat);
-  const onBeatRef = useRef(onBeat);
-  onBeatRef.current = onBeat;
-  useEffect(() => { onBeatRef.current?.((whole % meter) + 1); }, [whole, meter]);
-  return beat;
+  }, [bpm, lesson.id, meter, playing, step]);
+  // A still step shows the target pose, while a manual mid-motion pause freezes in place.
+  if (step && !playing && elapsed === 0) return { beat: step.to, progress: 1 };
+  return demoPosition(elapsed, lesson.id, meter, step);
 }
 
 function plot({ x, y }: Point) {
@@ -71,23 +60,32 @@ function CueTrace({ beat }: { beat: number }) {
   );
 }
 
-function Trace({ meter, beat, scale, cue, plane }: {
-  meter: Meter; beat: number; scale: number; cue: boolean; plane: boolean;
+function Trace({ meter, beat, scale, cue, plane, step }: {
+  meter: Meter; beat: number; scale: number; cue: boolean; plane: boolean; step?: LessonStep;
 }) {
   const pattern = PATTERNS[meter];
   const points = useMemo(() => samplePattern(pattern).map(plot)
     .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" "), [pattern]);
+  const segment = useMemo(() => {
+    if (!step || step.from === step.to) return "";
+    const count = Math.ceil((step.to - step.from) * 32);
+    return Array.from({ length: count + 1 }, (_, index) => {
+      const p = plot(patternPointAt(pattern, step.from + (step.to - step.from) * index / count));
+      return p.x.toFixed(2) + "," + p.y.toFixed(2);
+    }).join(" ");
+  }, [step, pattern]);
   const downbeat = plot(pattern.ictus[0]);
   const tip = plot(patternPointAt(pattern, beat));
   return (
-    <svg viewBox="0 0 320 186" role="img" className={styles.plot}
+    <svg viewBox={meter === 1 ? "82 9 186 168" : "12 0 296 186"} role="img" className={styles.plot}
       aria-label={cue ? "左手提示声部进入，右手继续打四拍" : `${meter} 拍轨迹，光点沿线移动，蓝点为拍点`}>
       {cue && <CueTrace beat={beat} />}
       <g transform={cue ? "translate(123 26) scale(.62 .76)" : undefined}>
-        <path d="M160 16 V168" className={styles.guide} />
-        {plane && <path d={`M${downbeat.x - 17} ${downbeat.y} h34`} className={styles.guide} />}
+        {!plane && <path d="M160 16 V168" className={styles.guide} />}
+        {plane && <path d={`M${downbeat.x - 78} ${downbeat.y} h83`} className={styles.guide} />}
         <g transform={`translate(${downbeat.x} ${downbeat.y}) scale(${scale}) translate(${-downbeat.x} ${-downbeat.y})`}>
-          <polyline points={points} className={styles.route} />
+          <polyline points={points} className={styles.route} opacity={step ? .35 : .8} />
+          {segment && <polyline points={segment} className={styles.segment} />}
           {pattern.ictus.map((p, index) => {
             const pos = plot(p);
             return (
@@ -98,11 +96,7 @@ function Trace({ meter, beat, scale, cue, plane }: {
               </g>
             );
           })}
-          {meter === 1 && [4, 3, 2, 1].map((step) => {
-            const past = plot(patternPointAt(pattern, beat - step * 0.018));
-            return <circle key={step} cx={past.x} cy={past.y} r="1.4"
-              className={styles.mark} opacity={(5 - step) / 10} />;
-          })}
+          <circle cx={tip.x} cy={tip.y} r="10" className={styles.mark} opacity=".22" />
           <circle cx={tip.x} cy={tip.y} r="3.8" className={styles.tip} />
           {plane && <text x={downbeat.x + 9} y={downbeat.y + 3} className={styles.ictusLabel}>拍点</text>}
         </g>
@@ -112,8 +106,8 @@ function Trace({ meter, beat, scale, cue, plane }: {
 }
 
 const hints: Record<string, string> = {
-  posture: "松肩抬手，落回同一拍点。",
-  patterns: "沿光点的路线挥手，经过蓝点时落拍。",
+  posture: "肩膀放松，手腕落到拍点就回弹。",
+  patterns: "跟随编号，图上错开的拍点实际落在同一高度。",
   "one-beat": "心里数三拍，只在第一拍落手。",
   "left-hand": "右手保持拍速，左手提示声部进入。",
   dynamics: "拍速不变，逐渐放大或收小弧线。",
@@ -122,12 +116,17 @@ const hints: Record<string, string> = {
 
 function Demo(props: Props) {
   const { lesson, meter, bpm } = props;
-  const beat = useDemoBeat(props);
-  const current = Math.floor(beat) % meter;
+  const { beat, progress } = useDemoBeat(props);
+  const { step } = props;
+  const { count: current, length } = demoCount(beat, lesson.id, meter, step);
   let scale = 1;
+  let level = .5;
   let reading = "";
   let hint = hints[lesson.id];
   switch (lesson.id) {
+    case "posture":
+      reading = beat % 1 < .08 ? "落拍" : beat % 1 < .62 ? "回弹" : "下落";
+      break;
     case "patterns":
       reading = PATTERNS[meter].mnemonic[current];
       break;
@@ -146,29 +145,33 @@ function Demo(props: Props) {
       const from = Math.floor(bar);
       const start = levels[from];
       const end = levels[(from + 1) % levels.length];
-      const level = start + (end - start) * (bar - from);
+      level = start + (end - start) * (bar - from);
       scale = 0.35 + 0.65 * level;
       reading = end >= start ? "渐强" : "渐弱";
       break;
     }
     case "tempo-change":
-      reading = `${Math.round(tempoAt(beat, meter, bpm))} BPM`;
+      reading = `${Math.round(demoTempo(beat, lesson.id, meter, bpm, step))} BPM`;
       break;
   }
 
+  const left = lesson.id === "left-hand";
+  const lift = left ? Math.max(0, 1 - Math.abs(beat % 8 - 4) / 1.6) : patternPointAt(PATTERNS[meter], beat).y * scale;
+  const curl = demoFingers(lesson.id, beat, level, progress, step);
+  const oneBar = lesson.id === "one-beat";
+  const preparing = !!step && step.from === step.to;
   return (
     <figure className={styles.figure}>
-      <Trace meter={meter} beat={beat} scale={scale} cue={lesson.id === "left-hand"} plane={lesson.id === "posture"} />
+      <div className={styles.duet}>
+        <HandShapePractice left={left} lift={lift} curl={curl} still={preparing} />
+        <Trace meter={meter} beat={beat} scale={scale} cue={left} plane={meter === 1} step={step} />
+      </div>
       <figcaption className={styles.caption}>
-        <span>{hint}</span>
-        {reading && <span className={styles.reading}>{reading}</span>}
-        {lesson.id === "one-beat" && (
-          <span className={styles.counts} aria-label="小节内的三拍">
-            {[0, 1, 2].map((i) => (
-              <span key={i} aria-current={Math.floor((beat % 1) * 3) === i ? "step" : undefined}>{i + 1}</span>
-            ))}
-          </span>
-        )}
+        {length > 1 && <span className={styles.counts} aria-label={oneBar ? "小节内的三拍" : "小节拍位"}>
+          {Array.from({ length }, (_, i) => <span key={i} aria-current={!preparing && current === i ? "step" : undefined}>{i + 1}</span>)}
+        </span>}
+        {preparing ? "手型预备" : oneBar ? ["落手", "回弹", "预备"][current] : reading}
+        {!step && <span className={styles.hint}>{hint}</span>}
       </figcaption>
     </figure>
   );
@@ -176,5 +179,5 @@ function Demo(props: Props) {
 
 export function VisualLessonDemo(props: Props) {
   const meter = props.lesson.id === "posture" ? 1 : props.meter;
-  return <Demo key={`${props.lesson.id}-${meter}`} {...props} meter={meter} />;
+  return <Demo key={`${props.lesson.id}-${meter}-${props.step?.title ?? "full"}`} {...props} meter={meter} />;
 }

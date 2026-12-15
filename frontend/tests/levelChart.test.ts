@@ -5,7 +5,7 @@ import {
   cameraFrameTime, createLevel, levelActionAt, levelBarAt, levelBeatAt, musicEndBeat,
   type ConductingLevel, type LevelAction,
 } from "../src/lib/gestureMusic/levelChart";
-import { LevelJudgment, type LevelUpdate } from "../src/lib/gestureMusic/levelJudgment";
+import { LevelJudgment, levelProgress, type LevelGrade, type LevelUpdate } from "../src/lib/gestureMusic/levelJudgment";
 import { motionPattern } from "../src/lib/teaching/motionTemplate";
 import { PATTERNS, patternPointAt, type Point } from "../src/lib/teaching/patterns";
 
@@ -177,4 +177,84 @@ test("a distinct four-frame prep and landing can still score at a low frame rate
     judge.update(input({ left: { x: 0.32, y } }, action.from + phase), action.from + phase),
   );
   assert.deepEqual(grades, [{ action, grade: "standard" }]);
+});
+
+test("game timing accepts modest phase shifts and small loops but rejects another meter, reversal or a partial stroke", () => {
+  const meters = [2, 3, 4] as const;
+  for (const meter of meters) {
+    const level = createLevel("patterns", meter);
+    const action = level.actions[0];
+    for (const samples of [6, 11, 20, 30]) {
+      for (const shift of [-.30, -.15, 0, .15, .30]) {
+        const run = (path: (beat: number) => Point, scale = .32) => {
+          const judge = new LevelJudgment({ ...level, actions: [action] });
+          const results: LevelUpdate[] = [];
+          for (let beat = -.98; beat < meter + .36; beat += 1 / samples) {
+            const p = path(beat - shift);
+            const point = {
+              x: .23 + scale * p.x + Math.cos(beat * 88) * .001,
+              y: .37 + scale * p.y + Math.sin(beat * 15) * .001,
+            };
+            results.push(...judge.update(input({ right: point }, beat), beat));
+          }
+          results.push(...judge.expire(Infinity));
+          assert.equal(results.length, 1);
+          return results[0].grade;
+        };
+        const context = `meter ${meter}, samples per beat ${samples}, offset ${shift}`;
+        for (const other of meters) {
+          for (const template of [PATTERNS[other], motionPattern(other)]) {
+            const movement = (beat: number) => patternPointAt(template, beat * other / meter);
+            if (other === meter) {
+              assert.notEqual(run(movement), "miss", context);
+              assert.notEqual(run(movement, .069), "miss", context + " small");
+              assert.equal(run(b => movement(-b)), "miss", context + " reversed");
+            } else {
+              assert.equal(run(movement), "miss", context + " played " + other);
+            }
+          }
+        }
+        for (const direction of [-1, 1]) {
+          assert.equal(run(b => ({
+            x: .5 + .42 * Math.sin(2 * Math.PI * b / meter),
+            y: .5 + direction * .42 * Math.cos(2 * Math.PI * b / meter),
+          })), "miss", context + " circle");
+        }
+        assert.equal(run(b => {
+          const d = Math.sin(Math.PI * 2 * b / meter);
+          return { x: .55 + .3 * d, y: .45 + .29 * d };
+        }), "miss", context + " line");
+        assert.equal(run(b => patternPointAt(PATTERNS[meter], Math.max(0, Math.min(b, meter * .65)))),
+          "miss", context + " unfinished");
+      }
+    }
+  }
+});
+
+test("small expressive gestures earn partial credit only in the intended direction", () => {
+  const level = createLevel("rehearsal", 4);
+  for (const action of level.actions.filter(a => a.kind === "crescendo" || a.kind === "diminuendo")) {
+    const sign = action.kind === "crescendo" ? 1 : -1;
+    const path = (direction: number) => (beat: number) => ({
+      x: .32, y: .45 + direction * (beat - action.from) * .025,
+    });
+    assert.equal(trial(level, action, path(sign)).grade, "close");
+    assert.equal(trial(level, action, path(-sign)).grade, "miss");
+  }
+  const entry = level.actions.find(a => a.id === "woodwind")!;
+  const small = (beat: number) => ({ x: .3, y: .4 + .052 * Math.max(0, 1 - Math.abs(beat - entry.from - .5) / .45) });
+  assert.equal(trial(level, entry, small).grade, "close");
+  assert.equal(trial(level, entry, b => ({ ...small(b), x: .8 })).grade, "miss");
+});
+
+test("chart order determines score and streak, partial hits keep the streak and misses break it", () => {
+  const level = createLevel("patterns", 4);
+  const progress = (...grades: LevelGrade[]) =>
+    levelProgress(level, Object.fromEntries(grades.map((grade, i) => [level.actions[i].id, grade]).reverse()));
+  assert.deepEqual(progress(), { points: 0, hits: 0, combo: 0, bestCombo: 0, stars: 0 });
+  assert.deepEqual(progress("standard", "close", "miss", "close"),
+    { points: 240, hits: 3, combo: 1, bestCombo: 2, stars: 1 });
+  assert.equal(progress("standard", "standard", "miss", "miss").stars, 1);
+  assert.equal(progress("close", "close", "close", "close").stars, 2);
+  assert.equal(progress("standard", "standard", "standard", "close").stars, 3);
 });

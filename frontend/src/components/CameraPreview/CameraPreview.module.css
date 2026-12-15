@@ -35,19 +35,11 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  /* 人对着摄像头时镜像才符合直觉：抬左手，画面里的手也在左边。
-     ConductingModel 的 mirrored 选项必须与此一致。 */
+  /* 只翻转预览。HandTracker 读取的原始像素不受 CSS 影响。 */
   transform: scaleX(-1);
 }
 
-/*
-  必须显式压在视频上面。
-
-  视频元素在启动时插到 canvas 后面；
-  两者都 `position: absolute` 且都没有 z-index 时，绘制顺序就是 DOM 顺序 ——
-  视频会把整层标记严严实实地盖住。表现是「摄像头一开，光迹、光点、席位分区线
-  全部消失」，而且完全不报错，只有真的开着摄像头才看得出来。
-*/
+/* 视频在启动时插到 canvas 后面，标记需要独立的上层。 */
 .overlay {
   position: absolute;
   inset: 0;

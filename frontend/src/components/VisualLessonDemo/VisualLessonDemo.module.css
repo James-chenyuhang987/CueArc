@@ -1,52 +1,32 @@
-.figure {
-  margin: 0;
+.figure { margin: 0; display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.duet {
+  display: grid; grid-template-columns: minmax(86px, 31%) minmax(0, 1fr); align-items: center; flex: 1;
+  min-height: 170px; background: radial-gradient(ellipse at 35% 48%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 72%);
 }
-
-.plot {
-  display: block;
-  width: 100%;
-  height: clamp(212px, 30vw, 300px);
-  color: var(--ink);
-  font-family: var(--font-body);
+.plot { display: block; width: 100%; height: 100%; min-height: 152px; max-height: 275px; color: var(--ink); font-family: var(--font-body); }
+.guide { fill: none; stroke: var(--ink-25); stroke-width: 1; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke; }
+.route, .cuePath, .segment {
+  fill: none; stroke: var(--ink-65); stroke-width: 1.5; stroke-linecap: round;
+  stroke-linejoin: round; vector-effect: non-scaling-stroke;
 }
-
-.guide {
-  fill: none;
-  stroke: var(--ink-17);
-  stroke-width: 1;
-  stroke-dasharray: 2 5;
-  vector-effect: non-scaling-stroke;
-}
-
-.route, .cuePath {
-  fill: none;
-  stroke: var(--ink-65);
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
+.segment { stroke: var(--accent); stroke-width: 2.6; }
 .mark { fill: var(--accent); }
-.tip { fill: var(--ink); }
-.ictusLabel { fill: var(--accent); font-size: 9px; }
-.label { fill: var(--ink-65); font-size: 9px; }
-
+.tip { fill: var(--ink); stroke: var(--bg); stroke-width: 1; }
+.ictusLabel { fill: var(--accent); font-size: 14px; }
+.label { fill: var(--ink-80); font-size: 16px; }
+.caption, .counts { display: flex; align-items: center; gap: 6px; }
 .caption {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: center;
-  gap: 4px 15px;
-  padding: 0 10px 12px;
-  color: var(--ink-68);
-  font-size: 13px;
-  line-height: 1.6;
+  justify-content: center; flex-wrap: wrap; min-height: 42px; padding: 9px 12px;
+  color: var(--accent); font-size: 13px; line-height: 1.55; gap: 5px 12px;
 }
-
-.reading, .counts {
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
+.hint { color: var(--ink-80); text-align: center; }
+.counts span {
+  text-align: center; min-width: 23px; padding: 2px 3px; border-radius: 50%;
+  color: var(--ink-68); font: 500 13px/19px var(--font-mono); background: var(--ink-10);
 }
-.counts { display: inline-flex; gap: 8px; color: var(--ink-55); }
-.counts [aria-current] { color: var(--accent); font-weight: 600; }
+.counts [aria-current] { color: var(--bg); background: var(--accent); }
+@container (max-width: 420px) {
+  .label { font-size: 18px; }
+  .duet { grid-template-columns: minmax(86px, 33%) minmax(0, 1fr); }
+  .plot { max-height: 188px; }
+}

@@ -9,7 +9,27 @@ export type LevelResults = Readonly<Record<string, LevelGrade>>;
 type Sample = Point & { beat: number };
 
 const TRACE_SAMPLES = 24;
-const PHASES = [0, -0.1, 0.1, -0.22, 0.22];
+const PHASES = [0, -0.1, 0.1, -0.22, 0.22, -0.30, 0.30];
+export const GAME_POINTS = { standard: 100, close: 70, miss: 0 } as const;
+
+/** Score chart actions in order, even if a delayed frame resolved two at once. */
+export function levelProgress(level: ConductingLevel, results: LevelResults) {
+  let combo = 0, bestCombo = 0, points = 0, hits = 0;
+  for (const action of level.actions) {
+    const grade = results[action.id];
+    if (!grade) continue;
+    points += GAME_POINTS[grade];
+    if (grade === "miss") combo = 0;
+    else {
+      hits++;
+      combo++;
+      bestCombo = Math.max(bestCombo, combo);
+    }
+  }
+  const ratio = points / (level.actions.length * GAME_POINTS.standard);
+  const stars = ratio >= .90 ? 3 : ratio >= .70 ? 2 : ratio >= .50 ? 1 : 0;
+  return { points, hits, combo, bestCombo, stars };
+}
 
 function normalize(points: readonly Point[]): Point[] {
   const left = Math.min(...points.map((p) => p.x));
@@ -47,27 +67,40 @@ function traceAt(samples: Sample[], from: number, to: number): Point[] | null {
 
 function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter): LevelGrade | null {
   if (samples.length < 10) return null;
-  let match: LevelGrade | null = null;
+  // Compare meters across the same set of phase offsets. A shifted approximation
+  // must never beat a clearer performance of a different meter at another offset.
+  let targetError = Infinity, otherError = Infinity, precise = false;
   for (const shift of PHASES) {
     const points = traceAt(samples, action.from + shift, action.at + shift);
     if (!points) continue;
     const width = Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x));
     const height = Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y));
     const ends = Math.hypot(points[0].x - points[TRACE_SAMPLES].x, points[0].y - points[TRACE_SAMPLES].y);
-    if (width < 0.033 || height < 0.045 || ends > Math.hypot(width, height) * 0.52) continue;
+    const span = Math.hypot(width, height);
+    if (width < .026 || height < .034 || span < .055 || ends > span * .62) continue;
     const normalized = normalize(points);
+    // A bar ends with the return downstroke. Reject an abandoned loop or
+    // an ellipse even if stretching it to the bounding box resembles a three.
+    const finish = normalized[TRACE_SAMPLES];
+    const peak = Math.max(...normalized.slice(-1 - TRACE_SAMPLES / meter).map(p => p.y));
+    if (peak - finish.y < .39 || finish.y > .53) continue;
+    const radial = normalized.reduce((sum, p) =>
+      sum + Math.abs(Math.hypot(p.x - .5, p.y - .5) - .5), 0) / normalized.length;
+    if (radial < .037) continue;
     const ranked = TEMPLATES.map(({ meter, points: target }) => ({
       meter,
       error: normalized.reduce((sum, p, i) => sum + Math.hypot(p.x - target[i].x, p.y - target[i].y), 0) / points.length,
     }));
     const best = Math.min(...ranked.filter(entry => entry.meter === meter).map(entry => entry.error));
     const other = Math.min(...ranked.filter(entry => entry.meter !== meter).map(entry => entry.error));
-    if (best < 0.25 && best < other * 0.96) {
-      if (best < 0.15 && Math.abs(shift) <= 0.1) return "standard";
-      match = "close";
+    targetError = Math.min(targetError, best);
+    otherError = Math.min(otherError, other);
+    if (best < .15 && Math.abs(shift) <= .10 && ends <= span * .52 && width >= .033 && height >= .045) {
+      precise = true;
     }
   }
-  return match;
+  if (targetError >= .29 || targetError >= otherError * .96) return null;
+  return precise ? "standard" : "close";
 }
 
 /** Preparatory lift followed by a timed landing. The cutoff closes toward the centre. */
@@ -84,9 +117,14 @@ function accentGrade(samples: Sample[], action: LevelAction): LevelGrade | null 
   const landing = apex.y - point.y;
   const closing = action.kind === "cutoff";
   const requiredLanding = closing ? Math.max(0.04, raised * 0.55) : Math.max(0.06, raised * 0.62);
-  if (raised < 0.06 || landing < requiredLanding) return null;
-  if (closing && apex.x - point.x < 0.065) return null;
-  return Math.abs(point.beat - action.at) <= 0.22 ? "standard" : "close";
+  const inward = apex.x - point.x;
+  const precise = raised >= .06 && landing >= requiredLanding && (!closing || inward >= .065);
+  const offset = point.beat - action.at;
+  if (precise) return Math.abs(offset) <= .22 ? "standard" : "close";
+  // Do not award a partial descent before there is time to finish a precise landing.
+  if (offset < 0 || raised < .042 || landing < Math.max(.035, raised * .46)) return null;
+  if (closing && inward < .044) return null;
+  return "close";
 }
 
 function dynamicsMotion(samples: Sample[], sign: number): number | null {
@@ -123,7 +161,7 @@ export class LevelJudgment {
     this.dynamics = null;
     const results: LevelUpdate[] = [];
     for (const action of this.level.actions) {
-      if (this.state[action.id] || beat < action.from - 0.24 || beat > action.at + JUDGMENT_GRACE_BEATS) continue;
+      if (this.state[action.id] || beat < action.from - JUDGMENT_GRACE_BEATS || beat > action.at + JUDGMENT_GRACE_BEATS) continue;
       const hand = frame[action.hand];
       const samples = this.history.get(action.id) ?? [];
       if (!hand || !Number.isFinite(hand.x) || !Number.isFinite(hand.y)) {
@@ -152,7 +190,9 @@ export class LevelJudgment {
           const rising = action.kind === "crescendo";
           const motion = dynamicsMotion(samples, rising ? 1 : -1);
           if (motion !== null) this.dynamics = { kind: action.kind, progress: Math.min(1, motion) };
-          grade = beat >= action.at - 0.26 && motion !== null && motion >= 0.43 ? (motion >= 0.73 ? "standard" : "close") : null;
+          const complete = beat >= action.at - .26 && motion !== null;
+          grade = complete && motion >= .73 ? "standard"
+            : complete && beat >= action.at && motion >= .30 ? "close" : null;
           break;
         }
         default:

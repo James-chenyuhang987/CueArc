@@ -1,6 +1,4 @@
 import { useLayoutEffect, useRef } from "react";
-import { ConductingVideo } from "../../components/ConductingVideo/ConductingVideo";
-import { HandShapePractice } from "../../components/HandShapePractice/HandShapePractice";
 import { LESSONS, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
 import { PATTERNS, samplePattern } from "../../lib/teaching/patterns";
 import { useAppStore } from "../../state/store";
@@ -89,8 +87,13 @@ export function TeachPage() {
         <span className={styles.count}>{UNITS.length} 个单元 · {LESSONS.length} 节课</span>
       </header>
 
-      <HandShapePractice />
-      <ConductingVideo />
+      <div className={styles.start}>
+        <div>
+          <h2>从第一拍开始</h2>
+          <p>先看完整动作，再一拍一拍练手型。</p>
+        </div>
+        <button type="button" onClick={() => openLesson(LESSONS[0].id)}>进入第一课 →</button>
+      </div>
       <div className={styles.units}>
         {UNITS.map((unit) => (
           <section key={unit.unit} className={styles.unit} aria-labelledby={`unit-${unit.unit}`}>

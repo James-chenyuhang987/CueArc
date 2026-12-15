@@ -1,48 +1,7 @@
-.practice {
-  display: grid;
-  gap: 12px;
-  margin: 0 0 20px;
-  padding: clamp(16px, 3vw, 24px);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-}
-.practice h2 { margin: 0; font: 500 24px/1.25 var(--font-display); }
-.practice p { margin: 4px 0 0; color: var(--ink-62); font-size: 13px; }
-.steps, .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.steps button {
-  padding: 7px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.steps button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
-.example {
-  display: flex;
-  align-items: center;
-  gap: clamp(10px, 3vw, 24px);
-  min-height: 108px;
-  padding: 4px 12px;
-  background: var(--surface-2);
-  border-radius: 9px;
-}
-.diagram {
-  display: grid; place-items: center; width: 76px; height: 86px;
-  color: var(--accent);
-  animation: land 1s ease infinite paused;
-}
-.diagram[data-playing="true"] { animation-play-state: running; }
-.diagram svg { width: 55px; height: 60px; }
-.instruction strong { font: 500 21px/1.2 var(--font-display); }
-.speed { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.speed input { width: clamp(76px, 15vw, 130px); accent-color: var(--accent); }
-.speed output { min-width: 60px; font: 12px var(--font-mono); }
-@keyframes land { 0%, 100% { transform: translateY(8px); } 48% { transform: translateY(-7px); } }
+.hand { min-width: 0; color: var(--accent); display: grid; justify-items: center; align-content: center; gap: 12px; height: 100%; }
+.hand span { font: 500 12px/1.5 var(--font-body); color: var(--ink-80); text-align: center; }
+.diagram { width: min(91%, 132px); }
+.diagram svg { display: block; width: 100%; height: auto; }
 @media (prefers-reduced-motion: reduce) {
-  .diagram { animation-name: beat; }
-  @keyframes beat { 0%, 100% { opacity: 1; } 48% { opacity: .65; } }
+  .diagram { transform: none !important; }
 }

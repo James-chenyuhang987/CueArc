@@ -2,6 +2,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { Button } from "../../components/Button/Button";
 import { PlayIcon, StopIcon } from "../../components/icons";
 import type { MusicBar } from "../../lib/gestureMusic/music";
+import { poseLabel } from "../../lib/camera/handPosture";
 import type { GestureMatch } from "../../lib/gestureMusic/recognition";
 import { usePluginEnabled } from "../../lib/plugins";
 import { PATTERNS, samplePattern } from "../../lib/teaching/patterns";
@@ -100,7 +101,8 @@ export function GestureMusicPage() {
   const onGesture = (bar: MusicBar, match: GestureMatch) => {
     if (audio.replaying) return;
     setRecognized(bar.meter);
-    const verdict = match.posture ? `${match.grade} · ${match.posture}` : match.grade;
+    const timing = match.grade === "标准" ? "漂亮" : "跟上了";
+    const verdict = match.posture && match.posture !== "手型待确认" ? `${timing} · ${poseLabel(match.posture)}` : timing;
     if (guided) {
       if (!guideHit && bar.meter === target) saveGuide({ ...guide, hit: true });
       setFeedback(bar.meter === target
@@ -173,7 +175,7 @@ export function GestureMusicPage() {
             onActivate={audio.activate} onGesture={onGesture}
             onMiss={() => {
               setRecognized(null);
-              setFeedback("不标准 · 请按拍点顺序挥一圈，回到起点。");
+              setFeedback("差一点，按拍型挥一圈再回到起点。");
             }} />
           <div className={styles.feedback}>
             <span role="status">{status}</span>
@@ -190,13 +192,16 @@ export function GestureMusicPage() {
         </section>
         <aside className={styles.palette} aria-label="旋律卡">
           <div className={styles.paletteHead}><div><p className="eyebrow">旋律卡</p><h2>林间清晨</h2></div>
-            <span>{guided ? "点卡试听" : "点卡试听并切换示范"}</span></div>
+            <span>{guided ? "点卡试听" : "选一张试听"}</span></div>
           {meters.map((meter, i) => {
             const sounding = audio.sounding?.bar.meter === meter ? audio.sounding : null;
             return <button key={meter} type="button" className={styles.card} data-meter={meter} data-reference={target === meter}
-              data-recognized={recognized === meter} aria-label={`试听${names[meter]} · ${instruments[meter]}${guided ? "" : "，切换拍型示范"}`} onClick={() => audition(meter)}>
+              data-recognized={recognized === meter} aria-label={`试听${names[meter]} · ${instruments[meter]}${guided ? "" : "，查看挥拍方向"}`} onClick={() => audition(meter)}>
               <svg viewBox="0 0 64 50" aria-hidden="true">
                 <path d={paths[i]} fill="none" stroke="currentColor" strokeWidth="1.7" />
+                {!guided && !sounding && target === meter && <circle r="3.4" fill="currentColor" className={styles.travel}>
+                  <animateMotion path={paths[i]} dur={`${.72 * meter}s`} repeatCount="indefinite" />
+                </circle>}
                 {sounding && <circle key={sounding.id} r="3.6" fill="currentColor" className={styles.travel}>
                   <animateMotion ref={beginTravel} begin="indefinite" path={paths[i]} dur={`${60 * meter / sounding.bar.bpm}s`} fill="freeze" />
                 </circle>}

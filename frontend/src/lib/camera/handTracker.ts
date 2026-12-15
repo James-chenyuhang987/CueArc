@@ -18,6 +18,9 @@ import { handPosture, type HandPosture } from "./handPosture";
 const WASM_PATH = "/mediapipe/wasm";
 const MODEL_PATH = "/mediapipe/models/hand_landmarker.task";
 
+/** An interrupted camera can stop calling onFrame without sending an empty result. */
+export const STALE_FRAME_MS = 350;
+
 /** 手部关键点里我们真正要用的两个。 */
 // 手腕。抖动较大，只用来兜底。
 const WRIST = 0;
