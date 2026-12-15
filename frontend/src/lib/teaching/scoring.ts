@@ -161,9 +161,9 @@ const COVERAGE_FREE = 0.92;
  * 只是幅度缩到 12% 的人，拍点准确度 46、平面 50、清晰度 67 —— 三个维度一起塌，
  * 每一条的评语都在说别的事，用户照着改一辈子也改不对。
  *
- * 而且这本来就是教材上的第一课：手贴在身前打拍，后排乐手根本看不见。
+ * 桌前练习时只提示接近抖动范围的小动作，不改变评分。
  */
-const PATTERN_SMALL = 0.22;
+const PATTERN_SMALL = 0.12;
 
 /** 匹配拍点时的搜索半径，超过半拍就不算「对应同一拍」了。 */
 const MATCH_WINDOW_RATIO = 0.5;
@@ -698,7 +698,7 @@ export function scoreSession(recording: Recording, opts: ScoreOptions): SessionS
             ? "挥拍幅度与音乐强弱一致。"
             : r > 0.2
               ? "听到渐强时，每小节把轨迹放大一些。"
-              : "音乐变强时，同时放大拍型的高度和宽度。",
+              : "音乐变强时，在胸前把弧线稍微放宽一点。",
       });
     }
   } else {

@@ -95,7 +95,7 @@ export function ScoreReport({ score, beatMs }: { score: SessionScore; beatMs?: n
       )}
       {score.tooSmall && (
         <p className={styles.banner}>
-          挥拍幅度约占画面的 {(score.patternSize * 100).toFixed(0)}%。请把手抬到胸前，放大动作再试。
+          挥拍幅度约占画面的 {(score.patternSize * 100).toFixed(0)}%。可以靠近镜头一点，让手腕的转向更清楚。
         </p>
       )}
 

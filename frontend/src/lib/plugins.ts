@@ -3,7 +3,7 @@ import { readPreference, savePreference } from "./preferences";
 
 export const BUILT_IN_PLUGINS = [
   { id: "gesture-level", label: "指挥关卡", description: "在「手势作曲」练拍型、提示声部和指挥乐曲。" },
-  { id: "conducting-videos", label: "真实指挥视频", description: "在指挥教学中显示真人示范和演出参考。" },
+  { id: "conducting-videos", label: "真实指挥视频", description: "随拍号和示范速度播放徒手教学片段，也可选本地视频。" },
 ] as const;
 
 type PluginId = typeof BUILT_IN_PLUGINS[number]["id"];

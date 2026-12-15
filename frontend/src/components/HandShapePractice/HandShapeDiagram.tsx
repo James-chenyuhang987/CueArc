@@ -1,8 +1,7 @@
-/** The thumb approaches the index finger as the four fingers bend towards the palm. */
+/** Finger spacing follows a relaxed hand. The wrist dot marks the reference point. */
 export function HandShapeDiagram({ curl, left, tilt }: { curl: number; left: boolean; tilt: number }) {
   const c = Math.max(0, Math.min(1, curl));
-  const pinch = Math.min(1, c / .65);
-  const tx = 11 + 22 * pinch, ty = 60 - 16 * pinch + Math.max(0, c - .65) * 20;
+  const tx = 12 + 21 * c, ty = 60 - 17 * c;
   const index = 29 + 11 * c, middle = 52 + 3 * c, ring = 75 - 5 * c, little = 96 - 13 * c;
   const iy = 20 + 29 * c, my = 11 + 27 * c, ry = 18 + 26 * c, ly = 34 + 20 * c;
   return (
@@ -29,8 +28,6 @@ export function HandShapeDiagram({ curl, left, tilt }: { curl: number; left: boo
               M${ring - 3} ${ry + 11} l5 1 M${little - 3} ${ly + 10} l4 1`} />
           </g>
           <g fill="currentColor" stroke="none">
-            <circle cx={index} cy={iy + 3.5} r="2.6" opacity={pinch} />
-            <circle cx={tx} cy={ty + 4} r="2.6" opacity={pinch} />
             <circle cx="58" cy="107" r="3.6" />
           </g>
         </g>

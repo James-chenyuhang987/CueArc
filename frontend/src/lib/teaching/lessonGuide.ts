@@ -16,27 +16,27 @@ interface Guide {
 }
 
 const prepare = (beat: number): LessonStep => ({
-  title: "摆好手型", instruction: "手腕放松，拇指靠近食指，另外三指轻轻弯起。",
-  from: beat, to: beat, fingers: [.04, .62],
+  title: "摆好手型", instruction: "肘部自然下垂，手放在胸前，手指微曲就好。",
+  from: beat, to: beat, fingers: [.20, .45],
 });
 const directions: Record<Meter, LessonStep[]> = {
   1: [],
   2: [
-    { title: "第一拍", instruction: "从高处落下，手腕轻弹，给出清晰的强拍。", from: 1.55, to: 2 },
+    { title: "第一拍", instruction: "在胸前轻点一下，手腕回弹，给出强拍。", from: 1.55, to: 2 },
     { title: "第二拍", instruction: "手向右兜起，指尖放松，第二拍比第一拍轻。", from: 0, to: 1 },
-    { title: "回到一", instruction: "收回手臂，提腕再落下，接住下一小节。", from: 1, to: 2 },
+    { title: "回到一", instruction: "手腕往回带一点，再落回起点。", from: 1, to: 2 },
   ],
   3: [
     { title: "第一拍", instruction: "指尖微曲，向下给出这一小节的重心。", from: 2.55, to: 3 },
     { title: "第二拍", instruction: "顺着回弹向右带出，动作轻一点。", from: 0, to: 1 },
     { title: "第三拍", instruction: "向中间收回，手腕顺势上提。", from: 1, to: 2 },
-    { title: "回到一", instruction: "让手从上方自然落下，三拍连成一个起伏。", from: 2, to: 3 },
+    { title: "回到一", instruction: "手腕轻轻弹起再落下，三拍连成一个起伏。", from: 2, to: 3 },
   ],
   4: [
-    { title: "第一拍", instruction: "手从高处落下，在拍点轻弹，立住强拍。", from: 3.55, to: 4 },
-    { title: "第二拍", instruction: "四指保持微曲，手向左收，轻轻带过弱拍。", from: 0, to: 1 },
-    { title: "第三拍", instruction: "向右展开前臂，给次强拍多一点分量。", from: 1, to: 2 },
-    { title: "第四拍", instruction: "手腕带动指尖回中、上提，留出呼吸。", from: 2, to: 3 },
+    { title: "第一拍", instruction: "胸前向下轻点，清楚地给出强拍。", from: 3.55, to: 4 },
+    { title: "第二拍", instruction: "放松手指，手腕向左收一点，轻轻带过弱拍。", from: 0, to: 1 },
+    { title: "第三拍", instruction: "手腕向右带出小弧线，给次强拍多一点分量。", from: 1, to: 2 },
+    { title: "第四拍", instruction: "手腕回中，顺势提一点，留出呼吸。", from: 2, to: 3 },
     { title: "回到一", instruction: "从预备位置落回第一拍，让下一小节稳稳开始。", from: 3, to: 4 },
   ],
 };
@@ -46,8 +46,8 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
     case "posture": return {
       why: "乐手从手腕转向的瞬间判断何时发声。手指微曲、手腕放松，落点就容易看清，回弹也能把下一拍连起来。",
       steps: [
-        { title: "放松手指", instruction: "抬手到胸前，拇指和食指轻靠，其他手指自然弯曲。", from: 0, to: 0, fingers: [.02, .62] },
-        { title: "提腕预备", instruction: "手腕带动手指上提，肘部留出空间，像吸一口气。", from: 0, to: .62 },
+        { title: "放松手指", instruction: "坐着或站着都可以。手放在胸前，指间留点空隙，自然弯曲。", from: 0, to: 0, fingers: [.18, .45] },
+        { title: "提腕预备", instruction: "随呼吸轻提手腕，肩和肘保持放松。", from: 0, to: .62 },
         { title: "落到拍点", instruction: "手指保持微曲，向下落到蓝点，手腕别锁紧。", from: .62, to: 1 },
         { title: "轻轻回弹", instruction: "碰到拍点就弹起，再落回同一高度。", from: 0, to: 1 },
       ],
@@ -67,16 +67,16 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
         prepare(.62),
         { title: "落在一", instruction: "心里数「一」，用手腕给出唯一的落点。", from: .62, to: 1 },
         { title: "带过二", instruction: "手腕向上回弹，数到「二」时继续走。", from: 0, to: 1 / 3 },
-        { title: "接住三", instruction: "数到「三」时手到高处，准备落向下一小节。", from: 1 / 3, to: 2 / 3 },
+        { title: "接住三", instruction: "数到「三」时手腕轻轻转向，准备落到下一小节。", from: 1 / 3, to: 2 / 3 },
       ],
     };
     case "left-hand": return {
       why: "右手守住节拍，左手朝要进入的声部展开，乐手就能分清谁该发声。提前抬手给他们呼吸时间，柔和的掌形适合引出连贯的旋律。",
       steps: [
-        { title: "双手分工", instruction: "右手继续打拍，左手松弛，指尖自然弯曲。", from: 0, to: 2, fingers: [.12, .68] },
-        { title: "左手预备", instruction: "看向要加入的声部，左手随呼吸抬起。", from: 2, to: 3 },
-        { title: "示意进入", instruction: "左手掌心朝向乐手，手指舒展，和右手的第一拍一起到位。", from: 3, to: 4, fingers: [.54, .08] },
-        { title: "收回左手", instruction: "左手放低，手指放松弯回，右手照常打拍。", from: 4, to: 5.5, fingers: [.08, .68] },
+        { title: "双手分工", instruction: "右手继续打拍，左手放松，指尖自然弯曲。", from: 0, to: 2, fingers: [.25, .49] },
+        { title: "左手预备", instruction: "看向要加入的声部，左手随呼吸轻提。", from: 2, to: 3 },
+        { title: "示意进入", instruction: "左手朝乐手轻轻展开，和右手的第一拍一起到位。", from: 3, to: 4, fingers: [.4, .17] },
+        { title: "收回左手", instruction: "左手放低，手指放松弯回，右手照常打拍。", from: 4, to: 5.5, fingers: [.17, .49] },
       ],
     };
     case "upbeat-start": return {
@@ -84,16 +84,16 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
       steps: [
         prepare(meter - 2.6),
         { title: "给预备拍", instruction: `随吸气走向第 ${meter - 1} 拍，提前给出速度。`, from: meter - 2.6, to: meter - 2 },
-        { title: "弱拍起奏", instruction: `腕部放松，轻轻带出第 ${meter} 拍，第一声从这里开始。`, from: meter - 2, to: meter - 1, fingers: [.62, .36] },
-        { title: "落在强拍", instruction: "手从高处落回第一拍，让乐句站稳。", from: meter - 1, to: meter },
+        { title: "弱拍起奏", instruction: `腕部放松，轻轻带出第 ${meter} 拍，第一声从这里开始。`, from: meter - 2, to: meter - 1, fingers: [.45, .32] },
+        { title: "落在强拍", instruction: "手腕轻提，落回第一拍，让乐句站稳。", from: meter - 1, to: meter },
       ],
     };
     case "dynamics": return {
       why: "同样的拍速下，逐渐展开手掌、放大弧线，能邀请乐团把声音推向高潮。把手慢慢收拢、缩小动作，旋律就能轻柔地退回去。",
       steps: [
-        { title: "轻声起拍", instruction: "手指微曲，用小弧线打四拍，拍点仍要清楚。", from: 0, to: 4, fingers: [.84, .67] },
-        { title: "逐渐展开", instruction: "手掌渐渐展开，增大挥拍幅度，四拍仍然等长。", from: 12, to: 20, fingers: [.49, .08] },
-        { title: "慢慢收小", instruction: "指尖逐渐弯回，收小拍型，最后一拍也要落稳。", from: 20, to: 28, fingers: [.08, .66] },
+        { title: "轻声起拍", instruction: "手指微曲，用小弧线打四拍，拍点仍要清楚。", from: 0, to: 4 },
+        { title: "逐渐展开", instruction: "手掌渐渐展开，弧线稍宽一点，拍速保持不变。", from: 12, to: 20 },
+        { title: "慢慢收小", instruction: "指尖逐渐弯回，收小拍型，最后一拍也要落稳。", from: 20, to: 28 },
       ],
     };
     case "tempo-change": return {
@@ -140,7 +140,15 @@ export function demoFingers(id: string, beat: number, level: number, progress: n
     const t = progress * progress * (3 - 2 * progress);
     return a + (b - a) * t;
   }
-  if (id === "left-hand") return .68 - Math.max(0, 1 - Math.abs(beat % 8 - 4) / 1.6) * .60;
-  if (id === "dynamics") return .84 - .82 * level;
-  return .62;
+  if (id === "left-hand") return .49 - Math.max(0, 1 - Math.abs(beat % 8 - 4) / 1.6) * .32;
+  if (id === "dynamics") return .60 - .46 * level;
+  return .45;
+}
+
+export function demoDynamics(levels: readonly number[], beat: number, meter: Meter) {
+  const bar = (beat / meter) % levels.length;
+  const from = Math.floor(bar);
+  const start = levels[from];
+  const end = levels[(from + 1) % levels.length];
+  return { level: start + (end - start) * (bar - from), rising: end >= start };
 }

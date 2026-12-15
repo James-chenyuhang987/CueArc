@@ -1,6 +1,7 @@
 import { resample } from "../camera/beatPattern";
 import type { HandPosture } from "../camera/handPosture";
 import { motionPattern } from "../teaching/motionTemplate";
+import { WRIST_PATTERNS } from "../teaching/wristPatterns";
 import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
 
 type GameMeter = 2 | 3 | 4;
@@ -73,7 +74,7 @@ function makeTemplate(pattern: BeatPattern, startBeat: number): Signature {
   })));
 }
 
-const templates = METERS.map((meter) => [PATTERNS[meter], motionPattern(meter)].flatMap((p) =>
+const templates = METERS.map((meter) => [PATTERNS[meter], motionPattern(meter), WRIST_PATTERNS[meter]].flatMap((p) =>
   // Both the first landing and the preparatory lift are natural places to start.
   [0, meter - 0.5].map((phase) => makeTemplate(p, phase)),
 ));
@@ -139,13 +140,16 @@ function matchBar(points: Sample[], closure: number, profile: InputProfile): Ges
     for (const p of points) {
       if (!p.posture) continue;
       votes[p.posture]++;
-      if (votes[p.posture] >= points.length * 0.67) {
+      if (votes[p.posture] >= points.length * 0.55) {
         posture = p.posture;
         break;
       }
     }
   }
-  const clear = best.score <= 0.08 && margin >= 0.035 && (profile === INPUTS.pointer || !!posture);
+  // Changing naturally between an open palm and curved fingers needn't cost a clear beat.
+  const relaxed = profile === INPUTS.camera &&
+    points.filter(p => p.posture === "张掌" || p.posture === "半握").length >= points.length * .80;
+  const clear = best.score <= 0.08 && margin >= 0.035 && (profile === INPUTS.pointer || !!posture || relaxed);
   return {
     meter: best.meter,
     grade: clear ? "标准" : "较标准",
@@ -169,6 +173,11 @@ function matchStroke(points: Sample[], closure: number, profile: InputProfile): 
   for (let i = 3; i < points.length / 2; i++) {
     const p = points[i];
     if (distance(p, end) > 0.045 * scale || p.t - start.t < 140) continue;
+    // A short rebound can cross the final downstroke. Starting there trims
+    // the first beat and makes the measured tempo jump. An actual start is
+    // near the landing plane or the top of a preparatory lift.
+    if (profile === INPUTS.camera && p.y > box.bottom + .23 * box.height &&
+      p.y < box.bottom + .77 * box.height) continue;
     const prev = points[i - 3], next = points[i + 3];
     const entryLength = distance(prev, p), exitLength = distance(p, next);
     const dot = (p.x - prev.x) * (next.x - p.x) + (p.y - prev.y) * (next.y - p.y);

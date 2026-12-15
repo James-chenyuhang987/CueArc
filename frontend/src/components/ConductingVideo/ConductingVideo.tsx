@@ -1,15 +1,26 @@
-import { useEffect, useRef, useState } from "react";
-import { classroomUrl, concertClipIndex, CONCERT_CLIPS, lessonFilm, observationTip } from "../../lib/teaching/lessonVideos";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { filmCue, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
+import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
+import type { LessonStep } from "../../lib/teaching/lessonGuide";
+import { TechniqueDetail } from "./TechniqueDetail";
 import styles from "./ConductingVideo.module.css";
 
-interface Props { lessonId: string; meter: Meter }
+interface Props {
+  lesson: Lesson;
+  meter: Meter;
+  frame: DemoFrame;
+  bpm: number;
+  step?: LessonStep;
+}
 
-function LocalPlayer({ file, onError }: { file: File; onError: () => void }) {
+function LocalPlayer({ file }: { file: File }) {
   const local = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     const player = local.current;
     if (!player) return;
+    setFailed(false);
     const url = URL.createObjectURL(file);
     player.src = url;
     return () => {
@@ -18,57 +29,99 @@ function LocalPlayer({ file, onError }: { file: File; onError: () => void }) {
       URL.revokeObjectURL(url);
     };
   }, [file]);
-  return <video ref={local} controls playsInline preload="metadata" aria-label="本地教学视频" onError={onError} />;
+  return <>
+    <video ref={local} controls playsInline preload="metadata" aria-label="本地教学视频" onError={() => setFailed(true)} />
+    {failed && <p role="status">这个视频无法播放，请更换文件。</p>}
+  </>;
 }
 
-export function ConductingVideo({ lessonId, meter }: Props) {
-  const film = lessonFilm(lessonId, meter);
+type PlayerStatus = "loading" | "slow" | "ready" | "blocked" | "error";
+
+function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; retry: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [status, setStatus] = useState<PlayerStatus>("loading");
+  const failed = status === "error" || status === "blocked";
+
+  // Let the browser decode normally between landings. Seek only for a change of
+  // segment, a loop, a held pose, or when playback has drifted by several frames.
+  function follow() {
+    const player = ref.current;
+    if (!player || failed) return;
+    if (!cue.rate && !player.paused) player.pause();
+    if (player.readyState < 2 || player.seeking) return;
+    try {
+      if (cue.rate && Math.abs(player.playbackRate - cue.rate) > .008) player.playbackRate = cue.rate;
+      if (Math.abs(player.currentTime - cue.time) > (cue.rate ? .075 : .018)) {
+        player.currentTime = cue.time;
+      } else if (status !== "ready") {
+        setStatus("ready");
+      }
+      if (cue.rate && player.paused) {
+        player.play().catch(error => {
+          if (ref.current !== player || error.name === "AbortError") return;
+          setStatus(error.name === "NotAllowedError" ? "blocked" : "error");
+        });
+      }
+    } catch {
+      player.pause();
+      setStatus("error");
+    }
+  }
+  useLayoutEffect(follow, [cue.time, cue.rate, status]);
+  useEffect(() => {
+    if (status !== "loading") return;
+    const id = window.setTimeout(() => setStatus("slow"), 12000);
+    return () => window.clearTimeout(id);
+  }, [status]);
+  useEffect(() => {
+    const player = ref.current;
+    return () => { player?.pause(); };
+  }, []);
+  return <>
+    <video ref={ref} src={film.src} aria-label={film.focus + " · 右手徒手示范（镜像）"}
+      className={styles.mirrored} data-ready={status === "ready"} playsInline muted preload="auto"
+      onLoadedData={follow} onCanPlay={follow} onSeeked={follow}
+      onWaiting={() => {
+        const player = ref.current;
+        if (player && !player.seeking && player.readyState < 2 && !failed) setStatus("loading");
+      }}
+      onError={() => setStatus("error")} />
+    {status !== "ready" && <div className={styles.message} role="status">
+      <p>{status === "loading" ? "正在加载徒手示范…" : status === "slow" ? "加载较慢，可以先跟着动画练习。"
+        : status === "blocked" ? "浏览器已暂停自动播放。" : "暂时无法播放，仍可跟着动画练习。"}</p>
+      {status === "blocked" ? <button type="button" onClick={() => {
+        const player = ref.current;
+        if (!player) return;
+        setStatus("loading");
+        player.play().then(() => { if (!cue.rate) player.pause(); }).catch(() => setStatus("error"));
+      }}>播放视频</button> : status !== "loading" && <button type="button" onClick={retry}>重试</button>}
+    </div>}
+  </>;
+}
+
+export function ConductingVideo({ lesson, meter, frame, bpm, step }: Props) {
+  const film = lessonFilm(lesson.id, meter);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
-  const [clip, setClip] = useState(() => concertClipIndex(lessonId));
-  const [talk, setTalk] = useState(false);
   const [retry, setRetry] = useState(0);
   const [file, setFile] = useState<File | null>(null);
-  const [notice, setNotice] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const resource = talk ? classroomUrl(film) : CONCERT_CLIPS[clip];
-  const loaded = useRef(false);
-  const ready = () => { loaded.current = true; setNotice(""); };
-  const select = (next: boolean) => { setTalk(next); setFile(null); setNotice(""); };
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const stop = () => { if (reduced.matches || document.hidden) video.current?.pause(); };
-    reduced.addEventListener("change", stop);
-    document.addEventListener("visibilitychange", stop);
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
-      document.removeEventListener("visibilitychange", stop);
-      reduced.removeEventListener("change", stop);
     };
   }, []);
-
-  useEffect(() => {
-    setNotice("");
-    if (offline || file) return;
-    loaded.current = false;
-    const id = window.setTimeout(() => {
-      if (!loaded.current) setNotice("加载较慢，可重试或切换视频。");
-    }, 12000);
-    return () => window.clearTimeout(id);
-  }, [file, resource, offline, retry]);
-
+  const title = film ? "真人示范" : lesson.id === "left-hand" ? "双手分工" : "力度变化";
   return (
-    <section className={styles.video} aria-label="真实指挥视频">
+    <section className={styles.video} aria-label={file ? "本地对照" : title}>
       <header>
-        <h2>真人示范</h2>
-        <div className={styles.tabs} role="group" aria-label="视频来源">
-          <button type="button" aria-pressed={!file && !talk} onClick={() => select(false)}>实演</button>
-          <button type="button" aria-pressed={!file && talk} onClick={() => select(true)}>讲解</button>
-          <button type="button" aria-pressed={!!file} onClick={() => input.current?.click()}>本地视频</button>
+        <h2>{file ? "本地对照" : title}</h2>
+        <div className={styles.tabs}>
+          {file && <button type="button" onClick={() => setFile(null)}>返回示范</button>}
+          <button type="button" onClick={() => input.current?.click()}>{file ? "更换视频" : "本地视频"}</button>
         </div>
         <input type="file" accept="video/*" ref={input} hidden aria-label="选择本地教学视频" onChange={(e) => {
           const selected = e.currentTarget.files?.[0];
@@ -76,35 +129,20 @@ export function ConductingVideo({ lessonId, meter }: Props) {
           if (selected) setFile(selected);
         }} />
       </header>
-      <div className={styles.player}>
-        {file ? (
-          <LocalPlayer file={file} onError={() => setNotice("这个视频无法播放，请更换文件。")} />
-        ) : offline ? (
-          <p role="status">当前离线，可用本地视频对照练习。</p>
-        ) : talk ? (
-          <iframe key={resource + retry} title={film.teacher + " · " + film.focus}
-            src={resource} referrerPolicy="strict-origin-when-cross-origin"
-            allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
-            onLoad={ready} onError={() => setNotice("讲解未能加载，请重试或切换到实演。")} />
-        ) : (
-          <video key={resource + retry} ref={video} src={resource} aria-label="Gabriella Teychenné 指挥实演"
-            playsInline loop muted controls preload="auto" autoPlay={!window.matchMedia("(prefers-reduced-motion: reduce)").matches}
-            onLoadedData={ready} onError={() => {
-              loaded.current = true;
-              setNotice("实演暂时无法播放，可切换到讲解或本地视频。");
-            }} />
-        )}
+      <div className={styles.player} data-diagram={!film && !file}>
+        {file ? <LocalPlayer file={file} />
+          : !film ? <TechniqueDetail lesson={lesson} frame={frame} step={step} />
+          : offline ? <p role="status">当前离线，可看动画或选择本地视频。</p>
+          : <SyncedPlayer key={film.src + retry} film={film}
+            cue={filmCue(film, frame, lesson.id, meter, bpm, step)} retry={() => setRetry(n => n + 1)} />}
       </div>
       <footer>
-        {file ? <span>{file.name}</span> : talk ? <span>{film.teacher} · {film.focus}</span> :
-          <div>
-            <span>{observationTip(lessonId)}</span>
-            <small>Gabriella Teychenné · Docuracy / CC BY-SA 4.0</small>
-          </div>}
-        {!file && !talk && <button type="button" onClick={() => setClip(n => (n + 1) % CONCERT_CLIPS.length)}>换片段</button>}
-        {!file && (notice || talk) && <button type="button" onClick={() => setRetry(n => n + 1)}>重试</button>}
+        {file ? <span>{file.name} · 独立播放</span>
+          : film ? <>
+            <span>{film.focus} · {step && step.from === step.to ? "手型定格" : "镜像跟练"}</span>
+            <small>Organists Online</small>
+          </> : <span>{lesson.id === "left-hand" ? "右手稳拍，左手轻提示。" : "手腕画的弧线越宽，力度越强。"}</span>}
       </footer>
-      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

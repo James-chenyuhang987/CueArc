@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LESSONS } from "../src/lib/teaching/curriculum";
 import { demoCount, demoFingers, demoPosition, demoTempo, lessonGuide } from "../src/lib/teaching/lessonGuide";
-import { classroomUrl, CONCERT_CLIPS, concertClipIndex, lessonFilm, observationTip } from "../src/lib/teaching/lessonVideos";
-import { patternPointAt, PATTERNS, type Meter } from "../src/lib/teaching/patterns";
+import { filmCue, lessonFilm } from "../src/lib/teaching/lessonVideos";
+import { patternPointAt, type Meter } from "../src/lib/teaching/patterns";
+import { WRIST_PATTERNS } from "../src/lib/teaching/wristPatterns";
 
-test("every lesson and meter has a music explanation, embedded reference and independently repeatable steps", () => {
+test("all lessons have relaxed hand shapes, a music explanation and independently repeatable steps", () => {
   assert.equal(LESSONS.length, 7);
-  const films = new Set<string>();
   for (const lesson of LESSONS) {
     const meters: Meter[] = lesson.meters.length ? lesson.meters : [1];
     for (const meter of meters) {
@@ -15,15 +15,9 @@ test("every lesson and meter has a music explanation, embedded reference and ind
       assert.match(why, /指|掌|手型/);
       assert.ok(steps.length >= 3);
       assert.equal(new Set(steps.map(s => s.title)).size, steps.length);
-      assert.ok(observationTip(lesson.id));
-      assert.match(CONCERT_CLIPS[concertClipIndex(lesson.id)], /^https:\/\/upload\.wikimedia\.org\/.*\.webm$/);
-      const film = lessonFilm(lesson.id, meter);
-      films.add(film.id);
-      const player = new URL(classroomUrl(film));
-      assert.equal(player.origin, "https://www.youtube-nocookie.com");
-      assert.equal(player.pathname, "/embed/" + film.id);
       for (const step of steps) {
         assert.ok(step.instruction && step.from >= 0 && step.to >= step.from);
+        assert.doesNotMatch(step.instruction, /从高处|到高处|手抬高|指挥棒|捏紧/);
         const duration = Math.max(.85, step.to - step.from);
         const at = (elapsed: number) => demoPosition(elapsed, lesson.id, meter, step);
         assert.equal(at(0).beat, step.from);
@@ -31,13 +25,12 @@ test("every lesson and meter has a music explanation, embedded reference and ind
         assert.equal(at(duration + .65).progress, 0);
         for (let i = 0; i <= 12; i++) {
           const { beat, progress } = at(i * duration / 12);
-          const { x, y } = patternPointAt(PATTERNS[meter], beat);
+          const { x, y } = patternPointAt(WRIST_PATTERNS[meter], beat);
           const curl = demoFingers(lesson.id, beat, .5, progress, step);
-          // The last rebound arcs above y=1. Verify the rendered point, including the 10px halo.
-          const px = 30 + x * 260, py = 171 - y * 150;
+          const px = 30 + x * 260, py = 160 - y * 142;
           assert.ok(meter === 1 ? px >= 92 && px <= 258 && py >= 19 && py <= 167
             : px >= 22 && px <= 298 && py >= 10 && py <= 176);
-          assert.ok([curl, progress].every(v => v >= 0 && v <= 1));
+          assert.ok(curl >= .15 && curl <= .61 && progress >= 0 && progress <= 1);
           const { count, length } = demoCount(beat, lesson.id, meter, step);
           assert.ok(count >= 0 && count < length);
           const tempo = demoTempo(beat, lesson.id, meter, 120, step);
@@ -46,8 +39,75 @@ test("every lesson and meter has a music explanation, embedded reference and ind
       }
     }
   }
-  assert.equal(films.size, 8);
-  assert.equal(new Set(CONCERT_CLIPS).size, 3);
+});
+
+test("the batonless recordings follow the selected meter and pick-up with no unrelated default clip", () => {
+  for (const meter of [2, 3, 4] as const) {
+    const normal = lessonFilm("patterns", meter)!;
+    assert.equal(normal.src, `https://organistsonline.org/choir-trainers-toolkit/videos/${meter}-4-noupbeat.mp4`);
+    assert.equal(normal.start, 0);
+    assert.equal((normal.marks.length - 1) % meter, 0);
+    if (meter === 2) continue;
+    const pickup = lessonFilm("upbeat-start", meter)!;
+    assert.equal(pickup.src, normal.src.replace("-noupbeat", "withupbeat"));
+    assert.equal(pickup.start, meter - 2);
+    assert.equal(pickup.marks.at(-1)![0] - pickup.start, meter);
+    assert.equal(lessonFilm("tempo-change", meter)?.src, normal.src);
+  }
+  for (const id of ["dynamics", "left-hand", "unknown"]) assert.equal(lessonFilm(id, 4), null);
+  assert.equal(lessonFilm("patterns", 1), null);
+  assert.equal(lessonFilm("upbeat-start", 2), null);
+  for (const id of ["posture", "one-beat"]) {
+    const clip = lessonFilm(id, 1)!;
+    assert.equal(clip.focus, "单次回弹");
+    assert.deepEqual(clip.marks.map(([beat]) => beat), [0, .62, 1]);
+  }
+});
+
+test("the video lands on each marked beat, loops at a bar line and freezes on pause", () => {
+  for (const lesson of LESSONS) for (const meter of lesson.meters.length ? lesson.meters : [1] as const) {
+    const film = lessonFilm(lesson.id, meter);
+    if (!film) continue;
+    const at = (beat: number, bpm = 88, playing = true) =>
+      filmCue(film, { beat, progress: 0, playing }, lesson.id, meter, bpm);
+    const end = film.marks.at(-1)![0];
+    for (const [i, [beat, time]] of film.marks.entries()) {
+      if (beat < film.start || beat === end) continue;
+      const [next, seconds] = film.marks[i + 1];
+      assert.ok(Math.abs(at(beat).time - time) < 1e-6);
+      const midpoint = (beat + next) / 2;
+      const slow = at(midpoint, 48), fast = at(midpoint, 144);
+      assert.ok(Math.abs(slow.time - (time + seconds) / 2) < 1e-6);
+      assert.ok(Math.abs(fast.rate - 3 * slow.rate) < 1e-6);
+      assert.deepEqual(at(midpoint, 88, false), { time: slow.time, rate: 0 });
+    }
+    assert.equal(at(end).time, at(film.start).time);
+    for (const step of lessonGuide(lesson, meter).steps) {
+      const position = (elapsed: number) => filmCue(film,
+        { ...demoPosition(elapsed, lesson.id, meter, step), playing: true }, lesson.id, meter, 88, step);
+      const duration = Math.max(.85, step.to - step.from);
+      assert.equal(position(duration + .1).rate, 0);
+      assert.equal(position(duration + .65).time, position(0).time);
+      if (step.from === step.to) assert.equal(position(.32).rate, 0);
+      for (let i = 0; i <= 30; i++) {
+        const cue = position(duration * i / 30);
+        assert.ok(cue.time >= film.marks[0][1] - 1e-8 && cue.time <= film.marks.at(-1)![1] + 1e-8);
+      }
+    }
+  }
+});
+
+test("four beats, preparatory and weak entries line up with the measured right-hand landings", () => {
+  const film = lessonFilm("patterns", 4)!;
+  const at = (beat: number) => filmCue(film, { beat, playing: true, progress: 0 }, "patterns", 4, 88).time;
+  assert.deepEqual([0, 1, 2, 3, 4].map(at), [2.43, 3.07, 3.64, 4.30, 5.03]);
+  for (const meter of [3, 4] as const) {
+    const pickup = lessonFilm("upbeat-start", meter)!;
+    const times = [0, 1, 2].map(elapsed => filmCue(pickup, {
+      ...demoPosition(elapsed, "upbeat-start", meter), playing: true,
+    }, "upbeat-start", meter, 88).time);
+    assert.deepEqual(times, meter === 3 ? [1.56, 2.20, 2.90] : [1.38, 2.02, 2.73]);
+  }
 });
 
 test("meter changes and pickup count-ins point to the intended landing, including the first downstroke", () => {

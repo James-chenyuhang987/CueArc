@@ -1,6 +1,7 @@
 import { isInRegion } from "../camera/recognitionRegion";
 import type { HandFrame } from "../camera/handTracker";
 import { motionPattern } from "../teaching/motionTemplate";
+import { WRIST_PATTERNS } from "../teaching/wristPatterns";
 import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
 import { JUDGMENT_GRACE_BEATS, type ConductingLevel, type GameMeter, type LevelAction } from "./levelChart";
 
@@ -45,7 +46,7 @@ function template(pattern: BeatPattern) {
 }
 
 const METERS = [2, 3, 4] as const;
-const TEMPLATES = METERS.flatMap(meter => [PATTERNS[meter], motionPattern(meter)].map(pattern => ({
+const TEMPLATES = METERS.flatMap(meter => [PATTERNS[meter], motionPattern(meter), WRIST_PATTERNS[meter]].map(pattern => ({
   meter, points: template(pattern),
 })));
 
@@ -131,7 +132,8 @@ function dynamicsMotion(samples: Sample[], sign: number): number | null {
   if (samples.length < 8) return null;
   const mean = (points: Sample[]) => points.reduce((sum, p) => sum + p.y, 0) / points.length;
   const change = mean(samples.slice(-4)) - mean(samples.slice(0, 4));
-  return Math.max(0, (change * sign - 0.018) / 0.20);
+  // Average across four frames at each end. A wrist lift of about 11% is enough.
+  return Math.max(0, (change * sign - 0.018) / 0.125);
 }
 
 export interface LevelUpdate {

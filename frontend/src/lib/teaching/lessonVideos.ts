@@ -1,58 +1,67 @@
+import { demoTempo, type LessonStep } from "./lessonGuide";
 import type { Meter } from "./patterns";
 
 export interface LessonFilm {
-  id: string;
-  teacher: string;
+  src: string;
   focus: string;
+  /** Measured [lesson beat, seconds in the original]. The last marker is the loop boundary. */
+  marks: readonly (readonly [number, number])[];
+  start: number;
 }
 
-// Public classroom players only. Keep the clip chosen by the meter, not by the animation step.
-const slatkin = (id: string, focus: string): LessonFilm => ({ id, teacher: "Leonard Slatkin", focus });
-const films: Record<string, LessonFilm> = {
-  posture: slatkin("Zch3QCwcoKY", "持棒与手位"),
-  patterns: slatkin("p6gJEyy0OrA", "四拍的走向"),
-  "short-patterns": slatkin("m5i9nH4v308", "二拍和三拍"),
-  "one-beat": { id: "Nkj2wn58g-A", teacher: "Schott Music", focus: "圆舞曲中的合拍" },
-  "left-hand": slatkin("yjHenYgkd5w", "左手的用法"),
-  "upbeat-start": { id: "vE8qqsHwIE4", teacher: "Samuel Yawson", focus: "预备拍与弱起" },
-  dynamics: { id: "bZ6ZYsqV3QY", teacher: "Francisco Navarro Lara", focus: "用动作表现渐强" },
-  "tempo-change": { id: "LekKfGSBWj8", teacher: "よしたく先生", focus: "控制挥拍速度" },
+const base = "https://organistsonline.org/choir-trainers-toolkit/videos/";
+function bar(name: string, focus: string, seconds: number[], first = 0, start = first): LessonFilm {
+  return { src: base + name + ".mp4", focus, start, marks: seconds.map((time, i) => [first + i, time]) };
+}
+
+// Source is filmed from the choir's side. Mirror only the image in the player.
+// Keep the silent lead-in and the conductor's release out of the loop.
+const patterns = {
+  2: bar("2-4-noupbeat", "二拍", [1.43, 2.06, 2.72, 3.43, 4.12, 4.80, 5.54, 6.15, 6.82]),
+  3: bar("3-4-noupbeat", "三拍", [3.23, 3.82, 4.48, 5.30, 5.88, 6.44, 7.27]),
+  4: bar("4-4-noupbeat", "四拍", [2.43, 3.07, 3.64, 4.30, 5.03, 5.66, 6.32, 6.96, 7.68, 8.40, 9.03, 9.64, 10.32]),
+};
+const pickups = {
+  3: bar("3-4withupbeat", "三拍弱起", [.94, 1.56, 2.20, 2.90, 3.47], 0, 1),
+  4: bar("4-4withupbeat", "四拍弱起", [.76, 1.38, 2.02, 2.73, 3.34, 3.94], 1, 2),
+};
+// Only a single rebound is shown. The right diagram subdivides it in the one-beat lesson.
+const rebound: LessonFilm = {
+  src: patterns[3].src, focus: "单次回弹", start: 0,
+  marks: [[0, 4.48], [.62, 4.84], [1, 5.30]],
 };
 
-export function lessonFilm(lessonId: string, meter: Meter): LessonFilm {
-  return films[lessonId === "patterns" && meter !== 4 ? "short-patterns" : lessonId] ?? films.posture;
+export function lessonFilm(id: string, meter: Meter): LessonFilm | null {
+  if (id === "posture" || id === "one-beat") return meter === 1 ? rebound : null;
+  if (id === "upbeat-start") return meter === 3 || meter === 4 ? pickups[meter] : null;
+  if (id === "patterns" && meter !== 1) return patterns[meter];
+  if (id === "tempo-change" && (meter === 3 || meter === 4)) return patterns[meter];
+  return null;
 }
 
-export function classroomUrl(film: LessonFilm) {
-  return `https://www.youtube-nocookie.com/embed/${film.id}?playsinline=1&rel=0&hl=zh-CN`;
+export interface DemoFrame {
+  beat: number;
+  progress: number;
+  playing: boolean;
 }
 
-// Unedited real performance excerpts by Docuracy (CC BY-SA 4.0).
-// Source URLs and attribution are recorded in THIRD_PARTY_NOTICES.md.
-export const CONCERT_CLIPS = [
-  "https://upload.wikimedia.org/wikipedia/commons/7/77/Gabriella_Teychenn%C3%A9_microclip-004.webm",
-  "https://upload.wikimedia.org/wikipedia/commons/b/bc/Gabriella_Teychenn%C3%A9_microclip-006.webm",
-  "https://upload.wikimedia.org/wikipedia/commons/0/04/Gabriella_Teychenn%C3%A9_microclip-008.webm",
-] as const;
+export interface FilmCue { time: number; rate: number }
 
-export function concertClipIndex(lessonId: string) {
-  if (lessonId === "left-hand" || lessonId === "dynamics") return 1;
-  if (lessonId === "upbeat-start" || lessonId === "tempo-change") return 2;
-  return 0;
-}
-
-// Concert excerpts are examples of real motion. Only the classroom player
-// and the diagram are specific to the selected lesson and meter.
-const observation: Record<string, string> = {
-  posture: "留意手腕怎样从下落转为回弹。",
-  patterns: "跟着右手看，转向时数一拍。",
-  "one-beat": "看一次落手能带过多长的乐句。",
-  "left-hand": "比较两只手的动作和时机。",
-  "upbeat-start": "先看抬腕，再看落手。",
-  dynamics: "看手指开合和挥拍幅度。",
-  "tempo-change": "注意两次落手之间的间隔。",
-};
-
-export function observationTip(id: string) {
-  return observation[id] ?? observation.posture;
+/** Piecewise timing preserves the teacher's actual landings, including unequal beat intervals. */
+export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: Meter, bpm: number,
+  step?: LessonStep): FilmCue {
+  const { marks, start } = film;
+  const end = marks[marks.length - 1][0];
+  const { beat, progress, playing } = frame;
+  // A step holds on its destination. Never wrap the held last frame to a different pose.
+  const position = step && beat <= end ? beat : start + (beat - start) % (end - start);
+  let i = 1;
+  while (i < marks.length - 1 && marks[i][0] < position) i++;
+  const [a, t1] = marks[i - 1], [b, t2] = marks[i];
+  const secondsPerBeat = (t2 - t1) / (b - a);
+  const time = t1 + (Math.max(a, Math.min(position, b)) - a) * secondsPerBeat;
+  const span = step ? step.to - step.from : 1;
+  const speed = span / Math.max(.85, span);
+  const rate = playing && progress < 1 ? secondsPerBeat * speed * demoTempo(beat, id, meter, bpm, step) / 60 : 0;
+  return { time, rate };
 }

@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
 import { LESSONS, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
-import { PATTERNS, samplePattern } from "../../lib/teaching/patterns";
+import { samplePattern } from "../../lib/teaching/patterns";
+import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
 import { useAppStore } from "../../state/store";
 import styles from "./TeachPage.module.css";
 
 function makeTrace(meter: 1 | 4, width: number) {
-  const pattern = PATTERNS[meter];
+  const pattern = WRIST_PATTERNS[meter];
   const points = samplePattern(pattern, 40)
     .map(({ x, y }) => `${(width * x).toFixed(1)},${(100 * (1 - y)).toFixed(1)}`);
   return {

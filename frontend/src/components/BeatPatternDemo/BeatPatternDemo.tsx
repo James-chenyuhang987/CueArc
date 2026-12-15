@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { canvasFont } from "../../lib/canvasFont";
-import { PATTERNS, patternPointAt, samplePattern, type Meter } from "../../lib/teaching/patterns";
+import { patternPointAt, samplePattern, type Meter } from "../../lib/teaching/patterns";
+import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
 import styles from "./BeatPatternDemo.module.css";
 
 /**
@@ -9,8 +10,7 @@ import styles from "./BeatPatternDemo.module.css";
  * 静态的拍型图（教材里那种箭头图）说不清最要紧的两件事：拍点在时间上落在哪一刻，
  * 以及拍与拍之间是加速再减速的。这两件事只有动起来才看得见，所以示范必须是动画。
  *
- * 轨迹数据来自 lib/teaching/patterns.ts —— 和之后跟练时的参考叠加、评分时的 DTW
- * 模板是同一份，示范给你看的就是评分照着比的。
+ * 跟练小窗使用胸前小幅挥拍的路线，拍点落在相近的高度。
  */
 
 interface Props {
@@ -88,10 +88,9 @@ export function BeatPatternDemo({
       bg: cssVar("--bg", "#15130f"),
     });
 
-    const pattern = PATTERNS[meter];
+    const pattern = WRIST_PATTERNS[meter];
     const path = samplePattern(pattern, 40);
-    // 拍点编号往「远离图形重心」的方向让开。拍点逐拍升高之后，四拍的第 2→3 拍
-    // 横扫会从第 4 拍落下的那一笔上穿过去，编号固定标在点正下方就会压在线上。
+    // 让拍点编号避开相邻落点和轨迹。
     const centroid = {
       x: pattern.ictus.reduce((s, p) => s + p.x, 0) / pattern.ictus.length,
       y: pattern.ictus.reduce((s, p) => s + p.y, 0) / pattern.ictus.length,
@@ -162,10 +161,6 @@ export function BeatPatternDemo({
       const ih = h - padTop - padBottom;
       const px = (x: number) => padX + x * iw;
       const py = (y: number) => padTop + (1 - y) * ih;
-
-      // 这里**不画**「拍点平面」那条横线：图式的拍点是逐拍升高的（见 patterns.ts
-      // 文件头），一条横线只穿得过第 1 拍，标上「拍点平面」四个字反而是在教错。
-      // 平面是**手**该守的，不是图该守的，那件事由课程文字和「平面一致性」评分讲。
 
       // 身体中线。二拍与三拍只在中线右侧活动，四拍才跨到左边 —— 不画这条线的话，
       // 三拍图看起来像是「整个挤到右边去了」的排版事故，其实那正是它该在的位置。

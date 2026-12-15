@@ -56,7 +56,7 @@ const REHEARSAL_ACTIONS: readonly LevelAction[] = [
   { id: "brass", kind: "entrance", from: 13, at: 14, hand: "left", region: "right",
     voice: "brass", title: "铜管进入", hint: "左手抬起预备，在右半屏落拍。" },
   { id: "crescendo", kind: "crescendo", from: 16, at: 20, hand: "left", region: "full",
-    title: "渐强", hint: "左手稳稳抬高，把声音逐拍带起来。" },
+    title: "渐强", hint: "左手在胸前慢慢上移，让声音逐拍变强。" },
   { id: "diminuendo", kind: "diminuendo", from: 20.5, at: 24, hand: "left", region: "full",
     title: "渐弱", hint: "左手缓缓下压，让声音逐拍变轻。" },
   { id: "cutoff", kind: "cutoff", from: 27, at: 28, hand: "right", region: "full",

@@ -9,6 +9,7 @@ import { PlayIcon } from "../../components/icons";
 import { PracticeRunner } from "../../components/PracticeRunner/PracticeRunner";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
 import { VisualLessonDemo } from "../../components/VisualLessonDemo/VisualLessonDemo";
+import { DemoClock } from "../../components/VisualLessonDemo/DemoClock";
 import { DIMENSIONS, findLesson, lessonIndex, LESSONS, type Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
 import { buildSpec } from "../../lib/teaching/piece";
@@ -115,13 +116,15 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
 
       {!practiceOpen && <>
         <section className={styles.stage} aria-label="动作示范" data-split={mirror || videosEnabled}>
+          <DemoClock lessonId={lesson.id} meter={meter} bpm={bpm} playing={playing} step={step} replay={replay}>
+          {frame => <>
           {mirror ? <section className={styles.mirror} aria-label="我的手型">
             <div className={styles.demoHead}>
               <h2>对镜练习</h2>
               <button type="button" onClick={closeMirror}>关闭摄像头</button>
             </div>
             <LessonMirror bpm={bpm} onClose={closeMirror} />
-          </section> : videosEnabled && <ConductingVideo lessonId={lesson.id} meter={meter} />}
+          </section> : videosEnabled && <ConductingVideo lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} />}
 
           <section className={styles.diagram} aria-label="手型和拍点">
             <div className={styles.demoHead}>
@@ -137,7 +140,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
                 </div>
               )}
             </div>
-            <VisualLessonDemo key={replay} lesson={lesson} meter={meter} bpm={bpm} playing={playing} step={step} />
+            <VisualLessonDemo lesson={lesson} meter={meter} bpm={bpm} frame={frame} step={step} />
             <div className={styles.controls}>
               <Button className={styles.play} aria-label={playing ? "暂停示范" : "播放示范"}
                 title={playing ? "暂停示范" : "播放示范"} onClick={() => setPlaying((p) => !p)}>
@@ -153,6 +156,8 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
               </label>
             </div>
           </section>
+          </>}
+          </DemoClock>
         </section>
 
         {step && stepIndex !== null && <section className={styles.steps} aria-label="动作分解">

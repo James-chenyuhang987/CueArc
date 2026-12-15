@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { GameMeter, LevelAction } from "../../lib/gestureMusic/levelChart";
-import { PATTERNS, patternPointAt, samplePattern, type Point } from "../../lib/teaching/patterns";
+import { patternPointAt, samplePattern, type Point } from "../../lib/teaching/patterns";
+import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
 import styles from "./GestureLevelMode.module.css";
 
 const plot = ({ x, y }: Point) => ({ x: 19 + x * 198, y: 123 - y * 107 });
@@ -9,9 +10,9 @@ const pathPoints = (points: Point[]) => points.map((point) => {
   return pos.x.toFixed(1) + "," + pos.y.toFixed(1);
 }).join(" ");
 const traces = {
-  2: pathPoints(samplePattern(PATTERNS[2], 28)),
-  3: pathPoints(samplePattern(PATTERNS[3], 28)),
-  4: pathPoints(samplePattern(PATTERNS[4], 28)),
+  2: pathPoints(samplePattern(WRIST_PATTERNS[2], 28)),
+  3: pathPoints(samplePattern(WRIST_PATTERNS[3], 28)),
+  4: pathPoints(samplePattern(WRIST_PATTERNS[4], 28)),
 };
 
 type Keyframe = Point & { phase: number; label: string };
@@ -21,7 +22,7 @@ function keyframes(action: LevelAction): Keyframe[] {
     const x = action.region === "left" ? 0.28 : 0.72;
     return [
       { x: 0.5, y: 0.25, phase: 0, label: "" },
-      { x, y: 0.77, phase: 0.57, label: "预备" },
+      { x, y: 0.60, phase: 0.57, label: "预备" },
       { x, y: 0.25, phase: 1, label: "进入" },
     ];
   }
@@ -34,8 +35,8 @@ function keyframes(action: LevelAction): Keyframe[] {
   }
   const rises = action.kind === "crescendo";
   return [
-    { x: 0.32, y: rises ? 0.24 : 0.78, phase: 0, label: rises ? "p" : "f" },
-    { x: 0.69, y: rises ? 0.78 : 0.24, phase: 1, label: rises ? "f" : "p" },
+    { x: 0.36, y: rises ? 0.30 : 0.62, phase: 0, label: rises ? "p" : "f" },
+    { x: 0.65, y: rises ? 0.62 : 0.30, phase: 1, label: rises ? "f" : "p" },
   ];
 }
 
@@ -75,7 +76,7 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
 
   const offset = preview ? previewBeat : beat - action.from;
   const phase = Math.max(0, Math.min(1, offset / duration));
-  const pattern = PATTERNS[meter];
+  const pattern = WRIST_PATTERNS[meter];
   const auxiliary = action.kind === "pattern" ? [] : keyframes(action);
   const cursor = plot(action.kind === "pattern" ? patternPointAt(pattern, phase * meter) : sampleKeyframes(auxiliary, phase));
   const nearestBeat = Math.round(phase * meter);
@@ -98,7 +99,7 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
             const active = showPulse && nearestBeat % meter === i;
             return <g key={i} data-active={active}>
               <circle className={styles.beatDot} cx={pos.x} cy={pos.y} r={active ? 6 : 4} />
-              <text className={styles.diagramText} x={pos.x + (point.x > 0.76 ? -13 : 13)} y={pos.y + 4}>{i + 1}</text>
+              <text className={styles.diagramText} x={pos.x} y={pos.y + (i === meter - 1 ? -11 : 18)}>{i + 1}</text>
             </g>;
           })}
         </>

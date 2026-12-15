@@ -38,9 +38,7 @@ SOFTWARE.
 
 ## 教学视频与动作参考
 
-「实演」在线嵌入 Docuracy 于 2022 年 10 月 8 日拍摄的三段原片，指挥为 Gabriella Teychenné，演奏为卢森堡室内乐团（Orchestre de Chambre de Luxembourg）。[片段 004](https://commons.wikimedia.org/wiki/File:Gabriella_Teychenn%C3%A9_microclip-004.webm)、[片段 006](https://commons.wikimedia.org/wiki/File:Gabriella_Teychenn%C3%A9_microclip-006.webm) 和 [片段 008](https://commons.wikimedia.org/wiki/File:Gabriella_Teychenn%C3%A9_microclip-008.webm) 均采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可。CueArc 未修改原片，安装包不包含视频文件。
-
-「讲解」通过 YouTube 播放器嵌入原发布者的视频。手位、拍型和左手提示参考 [Leonard Slatkin 的指挥课程](https://www.leonardslatkin.com/video/)。其他讲解包括 [Schott Music 的圆舞曲合拍](https://www.youtube.com/watch?v=Nkj2wn58g-A)、[Samuel Yawson 的弱起](https://www.youtube.com/watch?v=vE8qqsHwIE4)、[Francisco Navarro Lara 的渐强](https://www.youtube.com/watch?v=bZ6ZYsqV3QY) 和[よしたく先生的速度控制](https://www.youtube.com/watch?v=LekKfGSBWj8)。各视频的权利归原权利人所有。
+真人徒手示范使用 Organists Online 发布的二拍、三拍、四拍及弱起教学视频。CueArc 在浏览器中播放原站视频，显示时左右镜像并按课程拍点定位。视频权利归原权利人所有，安装包仅包含播放器和拍点标记。[Organists Online · Conducting and Direction](https://organistsonline.org/choir-trainers-toolkit/conducting.aspx)
 
 分步示范另参考《Music in Motion》的[基本拍型](https://pressbooks.pub/musicinmotion/chapter/basic_beat_patterns/)与[预备、进入和收拍](https://pressbooks.pub/musicinmotion/chapter/chapter-3-preps-cues-and-releases/)章节。手型和拍点图由 CueArc 在浏览器中绘制。
 
