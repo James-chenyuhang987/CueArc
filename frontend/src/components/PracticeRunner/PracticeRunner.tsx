@@ -5,6 +5,7 @@ import { ExpressivePractice, type ExpressionResult } from "../../lib/teaching/ex
 import { LessonPlayer } from "../../lib/teaching/lessonAudio";
 import { LESSON_PATTERNS } from "../../lib/teaching/wristPatterns";
 import { demoTempo } from "../../lib/teaching/lessonGuide";
+import { practiceHand } from "../../lib/teaching/handTechnique";
 import type { CalibrationStep } from "../../lib/camera/cameraIntentSource";
 import type { Lesson, RubricItem } from "../../lib/teaching/curriculum";
 import { getLatencyMs, shiftGrid } from "../../lib/teaching/latency";
@@ -18,6 +19,7 @@ import { countInBarsFor } from "../../lib/teaching/piece";
 import { BeatPatternDemo } from "../BeatPatternDemo/BeatPatternDemo";
 import { Button } from "../Button/Button";
 import { CameraPreview } from "../CameraPreview/CameraPreview";
+import { HandProfile, HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
 import { ScoreReport } from "../ScoreReport/ScoreReport";
 import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
 import styles from "./PracticeRunner.module.css";
@@ -386,6 +388,7 @@ export function PracticeRunner({
                 {lesson?.hands === "left" ? <div className={styles.cueClock} aria-label="两小节">
                   {Array.from({ length: 8 }, (_, i) => <span key={i} data-current={guideBeat !== null && guideBeat % 8 === i}>{i % 4 + 1}</span>)}
                 </div> : <BeatPatternDemo meter={useMeter} bpm={actualTempo} playing compact beat={guideBeat} height={104} />}
+                {lesson && mode === "practice" && <HandCue lesson={lesson} beat={guideBeat} meter={useMeter} />}
                 <p className={styles.guideMnemonic} data-left={expressive}>
                   {cue || (lesson ? LESSON_PATTERNS : PATTERNS)[useMeter].mnemonic.join(" → ")}
                 </p>
@@ -492,6 +495,19 @@ function OffsetMeter({ offsetMs, beatMs }: { offsetMs: number | null; beatMs: nu
 }
 
 const clampPct = (v: number) => Math.max(-50, Math.min(50, v));
+
+/** A reference on the music clock, independent of camera input and scoring. */
+function HandCue({ lesson, beat, meter }: { lesson: Lesson; beat: number | null; meter: Meter }) {
+  const { pose, label, palm } = practiceHand(lesson, meter, beat);
+  const left = pose.side === "left";
+  return (
+    <div className={styles.handCue} data-left={left} role="img" aria-label={`${left ? "左手" : "右手"}示范，${label}`}>
+      {palm ? <HandProfile pose={pose} highlight="palm" />
+        : <HandShapeDiagram left={left} curl={pose.curl} spread={pose.spread} tilt={pose.tilt} />}
+      <span>{label}</span>
+    </div>
+  );
+}
 
 function movementHint(lesson: Lesson, beat: number, meter: Meter): string {
   const p = beat % 8;

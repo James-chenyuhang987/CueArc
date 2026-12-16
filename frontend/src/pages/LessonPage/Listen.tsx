@@ -20,7 +20,7 @@ interface Props {
 export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError }: Props) {
   const sound = useRef<{ctx: AudioContext; voice: ExpressionVoice; last: number}>();
   useEffect(() => {
-    if (!frame.playing) return;
+    if (!frame.playing || (step && step.from === step.to)) return;
     let ctx: AudioContext | undefined;
     try {
       ctx = new AudioContext();
@@ -34,7 +34,7 @@ export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError }: 
       sound.current = undefined;
       void ctx?.close().catch(() => {});
     };
-  }, [lesson, meter, frame.revision, frame.playing, onError]);
+  }, [lesson, meter, step, frame.revision, frame.playing, onError]);
   useEffect(() => {
     const s = sound.current;
     if (!s || !frame.playing) return;

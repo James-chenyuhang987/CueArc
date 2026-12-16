@@ -24,7 +24,9 @@ export function DemoClock({ lessonId, meter, bpm, playing, step, replay, childre
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
-  const running = playing && visible;
+  const setup = !!step && step.from === step.to;
+  const held = setup && clock.elapsed >= 2;
+  const running = playing && visible && !held;
   // Dragging the tempo slider must not repeatedly restart the animation clock.
   const tempo = useRef(bpm);
   useLayoutEffect(() => { tempo.current = bpm; }, [bpm]);
@@ -49,6 +51,8 @@ export function DemoClock({ lessonId, meter, bpm, playing, step, replay, childre
     return () => cancelAnimationFrame(frame);
   }, [key, lessonId, meter, running, step]);
   const pos = step && !playing && clock.elapsed === 0
-    ? { beat: step.to, progress: 1 } : demoPosition(clock.elapsed, lessonId, meter, step);
+    ? { beat: step.to, progress: 1 }
+    : setup ? { beat: step.to, progress: Math.min(1, clock.elapsed / 2) }
+    : demoPosition(clock.elapsed, lessonId, meter, step);
   return <>{children({ ...pos, playing: running, revision: replay })}</>;
 }

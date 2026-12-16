@@ -40,3 +40,17 @@
 }
 .cuePath { stroke: var(--warn); stroke-width: 2; }
 .gold { color: var(--warn); }
+.studyBeat {
+  display: flex; align-items: center; gap: 10px 18px; padding: 4px 10px; min-height: 62px;
+  justify-content: center; border-top: 1px solid var(--line); font-size: 13px;
+}
+.studyBeat .plot { width: min(37%, 148px); height: 79px; min-height: 0; }
+.studyBeat .caption { padding: 0; }
+.studyBeat[data-phrase="true"] { flex-wrap: wrap; }
+.studyBeat[data-phrase="true"] .counts span:nth-child(5) { margin-left: 9px; }
+.studyBeat .label { font-size: 22px; }
+@container (max-width: 400px) {
+  .studyBeat { gap: 4px 8px; padding-inline: 4px; }
+  .studyBeat .counts { gap: 3px; }
+  .studyBeat .counts span { min-width: 20px; padding-inline: 1px; }
+}

@@ -24,7 +24,7 @@ interface Guide {
 }
 
 const prepare = (beat: number): LessonStep => ({
-  title: "摆好手型", instruction: "双肩放松，手放在胸前，指尖自然弯曲。",
+  title: "手型准备", instruction: "右手放在胸前，四指微曲，拇指靠近食指。",
   from: beat, to: beat, fingers: [.20, .45],
 });
 const directions: Record<Meter, LessonStep[]> = {
@@ -58,7 +58,33 @@ function cueSteps(both: boolean): LessonStep[] {
   ];
 }
 
+const startingCues: Record<string, string> = {
+  "two-beat": "放松拇指，虎口留出小弧，准备左右摆动。",
+  "three-beat": "掌心斜向下，四指微曲，准备连起三个拍点。",
+  "one-beat": "手腕接着前臂，指尖微曲，准备一次长回弹。",
+  "left-hand": "左手停在胸前，手指自然弯着，右手休息。",
+  "left-dynamics": "左掌朝上，指尖微曲，从胸前偏低处起手。",
+  "left-release": "左掌轻托，手指稍稍展开，准备保持长音。",
+  "independence": "左手放松，右手在胸前准备打拍。",
+  "duet-cue": "左掌微朝内，右手保持打拍的弧度。",
+  dynamics: "左手掌心朝上，右手掌心斜向下。",
+  ensemble: "左手自然等待，右腕准备打第一拍。",
+  "upbeat-start": "手腕放松，指尖略弯，给弱起留出小回弹。",
+  "tempo-change": "右手轻轻拢圆，变速时保持这个手型。",
+  articulation: "手指放松，手腕留出转弯的余地。",
+  finale: "右手准备落拍，左手放在胸前等弦乐进入。",
+};
+
+/** 手型准备是每课的第一步，复用原有预备帧，不改变第一拍的位置。 */
 export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
+  const { why, steps } = movementGuide(lesson, meter);
+  const hasSetup = steps[0].from === steps[0].to;
+  const first = hasSetup ? steps[0] : prepare(0);
+  const setup = { ...first, title: "手型准备", instruction: startingCues[lesson.id] ?? first.instruction };
+  return { why, steps: [setup, ...steps.slice(hasSetup ? 1 : 0)] };
+}
+
+function movementGuide(lesson: Lesson, meter: Meter): Guide {
   switch (lesson.id) {
     case "patterns":
     case "two-beat":

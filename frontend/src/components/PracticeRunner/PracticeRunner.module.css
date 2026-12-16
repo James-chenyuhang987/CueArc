@@ -65,7 +65,7 @@
 .guide {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 132px);
-  grid-template-areas: "toggle diagram" "mnemonic diagram";
+  grid-template-areas: "toggle diagram" "hand diagram" "mnemonic diagram";
   align-items: center;
   column-gap: 8px;
   padding: 6px 12px;
@@ -123,6 +123,14 @@
   color: color-mix(in srgb, var(--accent) 78%, var(--ink));
 }
 
+.handCue {
+  grid-area: hand; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  color: var(--accent); font-size: 13px; padding-block: 4px;
+}
+.handCue[data-left="true"] { color: var(--warn); }
+.handCue svg { width: min(44px, 100%); height: 48px; overflow: visible; }
+.handCue svg[data-hand-view="profile"] { width: min(60px, 100%); }
+
 /* 十分宽时才并排，侧栏或考试卡片内的窄画面仍然占满整行。 */
 @container (min-width: 720px) {
   .stage {
@@ -133,10 +141,13 @@
   .guide {
     width: 152px;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "toggle" "diagram" "mnemonic";
+    grid-template-areas: "toggle" "diagram" "hand" "mnemonic";
     padding: 8px;
   }
 
+  .handCue { flex-direction: column; margin-top: 4px; padding-block: 7px; border-top: 1px solid var(--line); }
+  .handCue svg { width: 66px; height: 72px; }
+  .handCue svg[data-hand-view="profile"] { width: 94px; }
   .guideMnemonic { text-align: center; }
 }
 

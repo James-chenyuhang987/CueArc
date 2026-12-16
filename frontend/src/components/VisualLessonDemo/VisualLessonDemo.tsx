@@ -3,7 +3,9 @@ import { LESSON_PATTERNS } from "../../lib/teaching/wristPatterns";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter, Point } from "../../lib/teaching/patterns";
-import { demoCount, demoFingers, demoTempo, leftMotion, lessonPointAt, type LessonStep } from "../../lib/teaching/lessonGuide";
+import { demoCount, demoTempo, leftMotion, lessonPointAt, type LessonStep } from "../../lib/teaching/lessonGuide";
+import { HandStudy } from "../HandShapePractice/HandStudy";
+import { handTechnique } from "../../lib/teaching/handTechnique";
 import { HandShapePractice } from "../HandShapePractice/HandShapePractice";
 import styles from "./VisualLessonDemo.module.css";
 
@@ -13,6 +15,7 @@ interface Props {
   bpm: number;
   frame: DemoFrame;
   step?: LessonStep;
+  inspect?: boolean;
 }
 
 function plot({ x, y }: Point) {
@@ -76,16 +79,26 @@ const beatX = (t: number) => 42 + t * 43;
 const handY = (id: string, t: number) => 149 - leftMotion(id, t).y * 115;
 
 /** 左右手共用的两小节。纵轴只显示左腕高度，避免把时间线误读成第二条拍型。 */
-function Phrase({ lesson, frame, step }: Props) {
+function Phrase({ lesson, frame, step, inspect }: Props) {
   const { id, hands } = lesson;
-  const phase = frame.beat % 8;
-  const active = Math.floor(phase);
+  const preparing = !!step && step.from === step.to;
+  const phase = step && frame.progress === 1 && step.to === 8 ? 8 : frame.beat % 8;
+  const active = preparing ? -1 : Math.min(7, Math.floor(phase));
   const path = useMemo(() => Array.from({ length: 193 }, (_, i) => {
     const t = i / 24;
     return beatX(t) + "," + handY(id, t).toFixed(2);
   }).join(" "), [id]);
   const bar = Math.floor(frame.beat / 4) % lesson.music.bars + 1;
 
+  if (inspect) {
+    const label = preparing ? "准备" : step && frame.progress === 1 ? step.title : leftMotion(id, phase).label;
+    return <div className={styles.studyBeat} data-phrase="true">
+      <div className={styles.counts} aria-label="两小节拍位">
+        {Array.from({ length: 8 }, (_, i) => <span key={i} aria-current={active === i ? "step" : undefined}>{i % 4 + 1}</span>)}
+      </div>
+      <span className={styles.gold}>{label}</span>
+    </div>;
+  }
   return (
     <figure className={styles.figure}>
       <div className={styles.phrase}>
@@ -114,6 +127,7 @@ function Phrase({ lesson, frame, step }: Props) {
       <figcaption className={styles.caption}>
         <span className={styles.gold}>● 左腕高度</span>
         <span>● {hands === "both" ? "右手打拍" : "自动打拍"}</span>
+        <span className={styles.hint}>{handTechnique(id, "left", 4, frame.beat, frame.progress, step).cue}</span>
         {id === "finale" && !step && <span className={styles.hint}>第 {bar} / {lesson.music.bars} 小节</span>}
       </figcaption>
     </figure>
@@ -131,7 +145,9 @@ const hints: Record<string, string> = {
 
 export function VisualLessonDemo(props: Props) {
   const { lesson, meter, bpm, frame, step } = props;
-  if (lesson.hands !== "right") return <Phrase {...props} />;
+  if (lesson.hands !== "right") return props.inspect
+    ? <HandStudy {...props}><Phrase {...props} /></HandStudy>
+    : <Phrase {...props} />;
   const { beat, progress } = frame;
   const { count: current, length } = demoCount(beat, lesson.id, meter, step);
   let scale = 1;
@@ -151,23 +167,27 @@ export function VisualLessonDemo(props: Props) {
       break;
   }
 
-  const lift = lessonPointAt(meter, beat).y * scale;
-  const curl = demoFingers(lesson.id, beat, .5, progress, step);
+  const pose = handTechnique(lesson.id, "right", meter, beat, progress, step);
   const oneBar = lesson.id === "one-beat";
   const preparing = !!step && step.from === step.to;
+  const chart = <Trace meter={meter} beat={beat} scale={scale} step={step} />;
+  const counts = <div className={styles.caption}>
+    {length > 1 && <span className={styles.counts} aria-label={oneBar ? "小节内的三拍" : "小节拍位"}>
+      {Array.from({ length }, (_, i) => <span key={i} aria-current={!preparing && current === i ? "step" : undefined}>{i + 1}</span>)}
+    </span>}
+    {preparing ? "手型准备" : oneBar ? ["落手", "回弹", "预备"][current] : reading}
+    {!step && !props.inspect && <span className={styles.hint}>{hint}</span>}
+  </div>;
+  if (props.inspect) return <HandStudy key={meter + (step?.title ?? "")} {...props}>
+    <div className={styles.studyBeat}>{chart}{counts}</div>
+  </HandStudy>;
   return (
     <figure className={styles.figure}>
       <div className={styles.duet}>
-        <HandShapePractice left={false} lift={lift} curl={curl} still={preparing} />
-        <Trace meter={meter} beat={beat} scale={scale} step={step} />
+        <HandShapePractice pose={pose} />
+        {chart}
       </div>
-      <figcaption className={styles.caption}>
-        {length > 1 && <span className={styles.counts} aria-label={oneBar ? "小节内的三拍" : "小节拍位"}>
-          {Array.from({ length }, (_, i) => <span key={i} aria-current={!preparing && current === i ? "step" : undefined}>{i + 1}</span>)}
-        </span>}
-        {preparing ? "手型预备" : oneBar ? ["落手", "回弹", "预备"][current] : reading}
-        {!step && <span className={styles.hint}>{hint}</span>}
-      </figcaption>
+      {counts}
     </figure>
   );
 }

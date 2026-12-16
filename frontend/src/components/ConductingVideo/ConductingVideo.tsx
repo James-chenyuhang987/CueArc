@@ -3,7 +3,7 @@ import { canSwapFilm, filmCue, filmPlayback, lessonFilm, type DemoFrame, type Fi
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
 import type { LessonStep } from "../../lib/teaching/lessonGuide";
-import { TechniqueDetail } from "./TechniqueDetail";
+import { RightHandDemo, TechniqueDetail } from "./TechniqueDetail";
 import styles from "./ConductingVideo.module.css";
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
   frame: DemoFrame;
   bpm: number;
   step?: LessonStep;
+  inspect?: boolean;
   localEnabled?: boolean;
 }
 
@@ -38,8 +39,9 @@ function LocalPlayer({ file }: { file: File }) {
 
 type PlayerStatus = "loading" | "slow" | "ready" | "blocked" | "error";
 
-function SyncedPlayer({ film, cue, restart, continuous, offline, retry }: {
-  film: LessonFilm; cue: FilmCue; restart: number; continuous: boolean; offline: boolean; retry: () => void;
+function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
+  film: LessonFilm; cue: FilmCue; restart: number; continuous: boolean; offline: boolean;
+  onFallback: (reason: string) => void;
 }) {
   const first = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
@@ -54,6 +56,8 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, retry }: {
   const [status, setStatus] = useState<PlayerStatus>("loading");
   const failed = status === "error" || status === "blocked";
   const disconnected = offline && (!preload || failed);
+  const reason = disconnected ? "当前离线" : status === "error" ? "视频暂不可用" : status === "slow" ? "视频加载较慢" : "";
+  useLayoutEffect(() => { onFallback(reason); }, [reason, onFallback]);
 
   // These clips are short. Let the current stream fill first, rather than
   // competing for bandwidth with a second decoder on slow connections.
@@ -161,7 +165,7 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, retry }: {
       setStatus("loading");
     }
   }, [disconnected]);
-  if (disconnected) return <p role="status">当前离线，可看动画或选择本地视频。</p>;
+  if (disconnected) return null;
   return <>
     {[first, second].map((slot, index) => {
       const active = slot === ref;
@@ -176,26 +180,26 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, retry }: {
         onSeeked={active ? follow : prepare}
         onError={active ? () => setStatus("error") : undefined} />;
     })}
-    {status !== "ready" && <div className={styles.message} role="status">
-      <p>{status === "loading" ? "正在加载徒手示范…" : status === "slow" ? "加载较慢，可以先跟着动画练习。"
-        : status === "blocked" ? "浏览器已暂停自动播放。" : "暂时无法播放，仍可跟着动画练习。"}</p>
-      {status === "blocked" ? <button type="button" onClick={() => {
+    {status !== "ready" && !reason && <div className={styles.message} role="status">
+      <p>{status === "blocked" ? "浏览器已暂停自动播放。" : "正在加载徒手示范…"}</p>
+      {status === "blocked" && <button type="button" onClick={() => {
         const player = ref.current;
         if (!player) return;
         setStatus("loading");
         player.play().then(() => { if (!cue.rate) player.pause(); }).catch(() => setStatus("error"));
-      }}>播放视频</button> : status !== "loading" && <button type="button" onClick={retry}>重试</button>}
+      }}>播放视频</button>}
     </div>}
   </>;
 }
 
-export function ConductingVideo({ lesson, meter, frame, bpm, step, localEnabled = true }: Props) {
+export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, localEnabled = true }: Props) {
   const film = lessonFilm(lesson.id, meter);
   const restart = useMemo(() => film ? filmCue(film,
     { beat: step?.from ?? film.start, playing: false, progress: 0 }, lesson.id, meter, bpm, step).time : 0,
   [film, lesson.id, meter, bpm, step]);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
   const [retry, setRetry] = useState(0);
+  const [fallback, setFallback] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -207,7 +211,7 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, localEnabled 
       window.removeEventListener("offline", update);
     };
   }, []);
-  const title = film ? "真人示范" : lesson.hands === "both" ? "双手分工" : lesson.hands === "left" ? "左手示范"
+  const title = film ? (fallback ? "右手示范" : "真人示范") : lesson.hands === "both" ? "双手分工" : lesson.hands === "left" ? "左手示范"
     : lesson.id === "one-beat" ? "小节内的三拍" : "触感对比";
   return (
     <section className={styles.video} aria-label={file ? "本地对照" : title}>
@@ -223,15 +227,19 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, localEnabled 
           if (selected) setFile(selected);
         }} />
       </header>
-      <div className={styles.player} data-diagram={!film && !file}>
+      <div className={styles.player} data-diagram={(!film || !!fallback) && !file}>
         {file ? <LocalPlayer file={file} />
-          : !film ? <TechniqueDetail lesson={lesson} frame={frame} step={step} />
+          : !film ? <TechniqueDetail lesson={lesson} frame={frame} step={step} inspect={inspect} />
           : <SyncedPlayer key={film.src + retry} film={film} restart={restart} continuous={!step} offline={offline}
-            cue={filmCue(film, frame, lesson.id, meter, bpm, step)} retry={() => setRetry(n => n + 1)} />}
+            cue={filmCue(film, frame, lesson.id, meter, bpm, step)} onFallback={setFallback} />}
+        {film && !file && fallback && <RightHandDemo lesson={lesson} meter={meter} frame={frame} step={step} />}
       </div>
       {(file || film) && <footer>
         {file ? <span>{file.name} · 独立播放</span>
-          : film && <>
+          : fallback ? <>
+            <span role="status">{fallback} · 同步动图</span>
+            {!offline && <button type="button" onClick={() => setRetry(n => n + 1)}>重试视频</button>}
+          </> : film && <>
             <span>{film.focus} · {step && step.from === step.to ? "手型定格" : "镜像跟练"}</span>
             <small>Organists Online</small>
           </>}

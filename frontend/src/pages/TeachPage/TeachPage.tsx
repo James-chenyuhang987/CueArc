@@ -103,7 +103,7 @@ export function TeachPage() {
       <div className={styles.start}>
         <div>
           <h2>{count === 0 ? "从第一拍开始" : count === LESSONS.length ? "全部练完了" : "继续练习 · " + next.title}</h2>
-          <p>{count === 0 ? "听重音，跟着光点落手，再试着独立指挥。" : next.goal}</p>
+          <p>{count === 0 ? "先摆好手型，跟着重音落手，再试着独立指挥。" : next.goal}</p>
         </div>
         <button type="button" onClick={() => openLesson(next.id)}>{count === 0 ? "进入第一课" : count === LESSONS.length ? "重新温习" : "继续练习"} →</button>
       </div>
