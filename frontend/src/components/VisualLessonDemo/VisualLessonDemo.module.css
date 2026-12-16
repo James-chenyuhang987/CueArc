@@ -30,3 +30,13 @@
   .duet { grid-template-columns: minmax(86px, 33%) minmax(0, 1fr); }
   .plot { max-height: 188px; }
 }
+.phrase {
+  min-height: 154px;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--warn) 6%, transparent), transparent 78%);
+}
+.cuePath { stroke: var(--warn); stroke-width: 2; }
+.gold { color: var(--warn); }

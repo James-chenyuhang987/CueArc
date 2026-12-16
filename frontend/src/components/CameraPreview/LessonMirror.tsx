@@ -20,7 +20,7 @@ export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: 
   const [beats, setBeats] = useState(0);
   const finishRef = useRef<() => void>();
   useEffect(() => {
-    const camera = new CameraIntentSource();
+    const camera = new CameraIntentSource({ teachingHands: "right" });
     const events = new AbortController();
     const { signal } = events;
     const take = new MirrorTake();

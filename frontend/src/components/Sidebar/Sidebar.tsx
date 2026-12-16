@@ -1,5 +1,5 @@
-import { Fragment } from "react";
-import { UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
+import { Fragment, useState, useEffect } from "react";
+import { findLesson, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
 import { PAGE_SECTION, SECTION_HOME, useAppStore, type PageId, type Section } from "../../state/store";
 import {
   BrowseIcon,
@@ -55,6 +55,10 @@ export function Sidebar() {
   const setActivePage = useAppStore((s) => s.setActivePage);
   const activeLessonId = useAppStore((s) => s.activeLessonId);
   const openLesson = useAppStore((s) => s.openLesson);
+  const [chapter, setChapter] = useState<number | null>(1);
+  useEffect(() => {
+    if (activePage === "teach-lesson") setChapter(findLesson(activeLessonId)?.unit ?? 1);
+  }, [activePage, activeLessonId]);
 
   /**
    * 首页什么都不选中。
@@ -127,20 +131,15 @@ export function Sidebar() {
             {PAGES[navSection].map((item) => (
               <Fragment key={item.id}>
                 {renderItem(item)}
-                {/*
-                  课程树挂在「课程」下面，缩进两级。
-                  单元的顺序是必须按序学的依赖链（见 TeachPage 的说明），所以树里
-                  也按单元分组，而不是把七课平铺成一列 —— 平铺会让人以为可以随便挑
-                  一课开始。学到第五课时想回头看第二课，不用先退回列表页。
-                */}
                 {item.id === "teach" && (
                   <div className={styles.tree}>
                     {UNITS.map((u) => (
                       <div key={u.unit} className={styles.unit}>
-                        <p className={styles.unitLabel}>
-                          单元 {u.unit} · {u.title}
-                        </p>
-                        {lessonsOfUnit(u.unit).map((l) => {
+                        <button type="button" className={styles.unitLabel}
+                          aria-expanded={chapter === u.unit} onClick={() => setChapter(chapter === u.unit ? null : u.unit)}>
+                          {u.unit !== 5 ? `第 ${u.unit} 章 · ` : ""}{u.title}
+                        </button>
+                        {chapter === u.unit && lessonsOfUnit(u.unit).map((l) => {
                           const on = activePage === "teach-lesson" && activeLessonId === l.id;
                           return (
                             <button

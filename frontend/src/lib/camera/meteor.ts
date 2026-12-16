@@ -27,9 +27,11 @@ const noise = (n: number) => {
 
 /** Time and distance both limit the tail. Never join distant frames or paint old strokes. */
 export function drawMeteor(ctx: CanvasRenderingContext2D, points: readonly TrailPoint[], now: number,
-  width: number, height: number, style: TrailStyle, reduced = false, flash = 0) {
+  width: number, height: number, style: TrailStyle, reduced = false, flash = 0,
+  palette?: { glow: string; core: string }) {
   const head = points[points.length - 1];
-  const { life, glow, core } = TRAIL_STYLES[style];
+  const { life } = TRAIL_STYLES[style];
+  const { glow, core } = palette ?? TRAIL_STYLES[style];
   if (!head || now - head.t >= life || !width || !height) return;
   const scale = Math.min(1.6, Math.max(.8, height / 300));
   const x = head.x * width, y = head.y * height;
@@ -86,7 +88,7 @@ export function drawMeteor(ctx: CanvasRenderingContext2D, points: readonly Trail
           const offset = Math.sin((1 - k) * 6.4) * 13 * scale * Math.sqrt(k);
           for (const sign of [-1, 1]) {
             const u = px - sign * offset * dy / len, v = py + sign * offset * dx / len;
-            const hue = sign === 1 ? "#4fe9ff" : glow;
+            const hue = sign === 1 ? (palette?.core ?? "#4fe9ff") : glow;
             halo(u, v, 13 * k + 4, hue, k * .27);
             dot(u, v, 2.5 * k, hue, Math.sqrt(k));
           }

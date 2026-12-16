@@ -25,13 +25,10 @@ const pickups = {
   3: bar("3-4withupbeat", "三拍弱起", [.94, 1.56, 2.20, 2.90, 3.47], 0, 1),
   4: bar("4-4withupbeat", "四拍弱起", [.76, 1.38, 2.02, 2.73, 3.34, 3.94], 1, 2),
 };
-// Twelve consecutive up/down strokes. The first and last land in the same
-// place. Cutting the last gesture of a three-beat bar used to jump sideways
-// and force a decoder seek on every single beat.
-const rebound = { ...patterns[2], focus: "连续回弹" };
-
+// 只有与动作、拍号都匹配的影片才放在课堂。其余课程用同步图解。
 export function lessonFilm(id: string, meter: Meter): LessonFilm | null {
-  if (id === "posture" || id === "one-beat") return meter === 1 ? rebound : null;
+  if (id === "two-beat" && meter === 2) return patterns[2];
+  if (id === "three-beat" && meter === 3) return patterns[3];
   if (id === "upbeat-start") return meter === 3 || meter === 4 ? pickups[meter] : null;
   if (id === "patterns" && meter !== 1) return patterns[meter];
   if (id === "tempo-change" && (meter === 3 || meter === 4)) return patterns[meter];

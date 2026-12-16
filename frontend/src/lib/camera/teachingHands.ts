@@ -1,0 +1,123 @@
+import type { HandFrame, HandPoint } from "./handTracker";
+
+export type TeachingHands = "right" | "left" | "both";
+type Side = "right" | "left";
+export type CalibrationStep = Side | "ready";
+
+const HOLD_MS = 350;
+const TRACK_MS = 340;
+const distance = (a: HandPoint, b: HandPoint) => Math.hypot(a.x - b.x, a.y - b.y);
+type Track = { point: HandPoint; t: number; vx: number; vy: number };
+
+// 仅在本页复用同一摄像头的标签方向。不保存任何图像或手部坐标。
+const cameraMappings = new Map<string, boolean>();
+
+/** 校准左右标签后，短时用运动连续性消除遮挡、交叉时的标签跳变。 */
+export class TeachingHandTracker {
+  step: CalibrationStep;
+  private inverted = false;
+  private cameraId?: string;
+  private first?: Side;
+  private hold?: { side: Side; since: number; last: number };
+  private tracks: Partial<Record<Side, Track>> = {};
+
+  constructor(private readonly hands: TeachingHands) {
+    this.step = hands === "right" ? "ready" : "right";
+  }
+
+  get progress(): number {
+    return this.hold ? (this.hold.last - this.hold.since) / HOLD_MS : 0;
+  }
+
+  useCamera(id?: string): void {
+    this.cameraId = id;
+    this.inverted = !!id && !!cameraMappings.get(id);
+    this.reset();
+  }
+
+  reset(step: CalibrationStep = this.hands === "right" ? "ready" : "right"): void {
+    this.step = step;
+    this.hold = undefined;
+    this.first = undefined;
+    this.tracks = {};
+  }
+
+  private calibrate({ left, right, duplicate, t }: HandFrame) {
+    const side = left ? "left" : "right";
+    const hand = left ?? right;
+    // 第二步必须换手。两手同框、手别不清或重复检出都不累计停留时间。
+    if (!hand || (left && right) || duplicate || hand.score < .7 || side === this.first) {
+      this.hold = undefined;
+      return;
+    }
+    if (!this.hold || this.hold.side !== side || t - this.hold.last > 150 || t < this.hold.last) {
+      this.hold = { side, since: t, last: t };
+      return;
+    }
+    this.hold.last = t;
+    if (t - this.hold.since < HOLD_MS) return;
+    this.hold = undefined;
+    if (this.step === "right") {
+      this.first = side;
+      this.step = "left";
+      return;
+    }
+    this.inverted = this.first === "left";
+    if (this.cameraId) cameraMappings.set(this.cameraId, this.inverted);
+    this.reset("ready");
+  }
+
+  private remember(side: Side, point: HandPoint | null, t: number) {
+    if (!point) return;
+    const prev = this.tracks[side];
+    const dt = prev && t - prev.t;
+    const delta = (axis: "x" | "y") => prev && dt && dt > 0 && dt < 140
+      ? Math.max(-.003, Math.min(.003, (point[axis] - prev.point[axis]) / dt)) : 0;
+    this.tracks[side] = { point, t, vx: delta("x"), vy: delta("y") };
+  }
+
+  /** 最多外推两帧。只用于判断身份，评分始终使用实际观测点。 */
+  private gap(side: Side, hand: HandPoint, t: number) {
+    const track = this.tracks[side];
+    if (!track) return Infinity;
+    const dt = t - track.t;
+    if (dt < 0 || dt > TRACK_MS) return Infinity;
+    const lead = Math.min(dt, 65);
+    return Math.hypot(hand.x - track.point.x - lead * track.vx, hand.y - track.point.y - lead * track.vy);
+  }
+
+  resolve(frame: HandFrame): HandFrame {
+    const { t, capturedAt, duplicate } = frame;
+    const empty = { t, capturedAt, left: null, right: null };
+    if (this.step !== "ready") {
+      this.calibrate(frame);
+      return empty;
+    }
+    let left = this.inverted ? frame.right : frame.left;
+    let right = this.inverted ? frame.left : frame.right;
+    // 两掌偶尔被模型贴上相同标签。没有上帧参照时宁可等下一帧。
+    if (duplicate) {
+      if (!left) left = duplicate;
+      else right = duplicate;
+    }
+    if (left && right) {
+      if (distance(left, right) < .045) return empty;
+      const direct = this.gap("left", left, t) + this.gap("right", right, t);
+      const crossed = this.gap("left", right, t) + this.gap("right", left, t);
+      if (duplicate && (Math.min(direct, crossed) >= .34 || Math.abs(direct - crossed) < .06)) return empty;
+      // 两手间距变化比两次标签都翻转更常见，只有连续轨迹足够明确才覆盖标签。
+      const margin = duplicate ? 0 : .04 + .12 * Math.min(left.score, right.score);
+      if (crossed < .34 && crossed + margin < direct) [left, right] = [right, left];
+    } else if (left || right) {
+      const point = (left ?? right)!;
+      const same = this.gap(left ? "left" : "right", point, t);
+      const other = this.gap(left ? "right" : "left", point, t);
+      // 遮挡时不能仅靠最近位置把仅存的左手当成打拍手。身份冲突的帧留空。
+      if (other < .09 && other + .075 < same) return empty;
+      if (point.score < .63 && same > .13) return empty;
+    }
+    this.remember("left", left, t);
+    this.remember("right", right, t);
+    return { t, capturedAt, left, right: this.hands === "left" ? null : right };
+  }
+}

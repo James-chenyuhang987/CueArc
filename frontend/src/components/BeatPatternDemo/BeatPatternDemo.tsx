@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { canvasFont } from "../../lib/canvasFont";
-import { patternPointAt, samplePattern, type Meter } from "../../lib/teaching/patterns";
-import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
+import type { Meter } from "../../lib/teaching/patterns";
+import { LESSON_PATTERNS, lessonPointAt } from "../../lib/teaching/wristPatterns";
 import styles from "./BeatPatternDemo.module.css";
 
 /**
@@ -88,8 +88,8 @@ export function BeatPatternDemo({
       bg: cssVar("--bg", "#15130f"),
     });
 
-    const pattern = WRIST_PATTERNS[meter];
-    const path = samplePattern(pattern, 40);
+    const pattern = LESSON_PATTERNS[meter];
+    const path = Array.from({ length: meter * 40 + 1 }, (_, i) => lessonPointAt(meter, i / 40));
     // 让拍点编号避开相邻落点和轨迹。
     const centroid = {
       x: pattern.ictus.reduce((s, p) => s + p.x, 0) / pattern.ictus.length,
@@ -162,8 +162,7 @@ export function BeatPatternDemo({
       const px = (x: number) => padX + x * iw;
       const py = (y: number) => padTop + (1 - y) * ih;
 
-      // 身体中线。二拍与三拍只在中线右侧活动，四拍才跨到左边 —— 不画这条线的话，
-      // 三拍图看起来像是「整个挤到右边去了」的排版事故，其实那正是它该在的位置。
+      // 身体中线。帮助对照左右落点。
       ctx.strokeStyle = withAlpha(colors.ink, 0.1);
       ctx.setLineDash([2, 7]);
       ctx.lineWidth = 1;
@@ -197,8 +196,8 @@ export function BeatPatternDemo({
       // 单独算，且动画方向已经够清楚，不标比标错好）
       if (!isOneBeat && !compact) {
         pattern.strokes.forEach((word, i) => {
-          const a = patternPointAt(pattern, i + 0.42);
-          const b = patternPointAt(pattern, i + 0.58);
+          const a = lessonPointAt(meter, i + 0.42);
+          const b = lessonPointAt(meter, i + 0.58);
           const ang = Math.atan2(py(b.y) - py(a.y), px(b.x) - px(a.x));
           const mx = px((a.x + b.x) / 2);
           const my = py((a.y + b.y) / 2);
@@ -270,13 +269,13 @@ export function BeatPatternDemo({
       // 手的位置，带一小段尾迹表示速度：尾迹长就是走得快
       const TAIL = 14;
       for (let i = TAIL; i > 0; i -= 1) {
-        const p = patternPointAt(pattern, beatRef.current - i * 0.02);
+        const p = lessonPointAt(meter, beatRef.current - i * 0.02);
         ctx.beginPath();
         ctx.arc(px(p.x), py(p.y), compact ? 1.7 : 2.2, 0, Math.PI * 2);
         ctx.fillStyle = withAlpha(colors.accent, (1 - i / TAIL) * 0.45);
         ctx.fill();
       }
-      const now = patternPointAt(pattern, beatRef.current);
+      const now = lessonPointAt(meter, beatRef.current);
       ctx.beginPath();
       ctx.arc(px(now.x), py(now.y), compact ? 5 : 7, 0, Math.PI * 2);
       ctx.fillStyle = colors.ink;

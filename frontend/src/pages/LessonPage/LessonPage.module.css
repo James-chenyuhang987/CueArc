@@ -308,3 +308,20 @@
 @media (max-width: 600px) {
   .page { padding: 10px 12px 40px; }
 }
+
+.intro {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 14px; margin: -4px 0 14px; color: var(--ink-76); font-size: 14px;
+}
+.intro p { flex: 1 1 240px; margin: 0; line-height: 1.65; }
+.intro > span { color: var(--accent); font-size: 13px; font-weight: 600; }
+.intro > span[data-role="left"] { color: color-mix(in srgb, #eda94b 72%, var(--ink)); }
+.listen {
+  padding: 7px 12px; font: 500 13px var(--font-body); color: var(--accent);
+  border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer;
+}
+.listen:hover, .listen[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+@container (max-width: 520px) {
+  .intro { justify-content: space-between; }
+  .intro p { order: 3; flex-basis: 100%; }
+}

@@ -12,6 +12,7 @@ interface Props {
   frame: DemoFrame;
   bpm: number;
   step?: LessonStep;
+  localEnabled?: boolean;
 }
 
 function LocalPlayer({ file }: { file: File }) {
@@ -188,7 +189,7 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, retry }: {
   </>;
 }
 
-export function ConductingVideo({ lesson, meter, frame, bpm, step }: Props) {
+export function ConductingVideo({ lesson, meter, frame, bpm, step, localEnabled = true }: Props) {
   const film = lessonFilm(lesson.id, meter);
   const restart = useMemo(() => film ? filmCue(film,
     { beat: step?.from ?? film.start, playing: false, progress: 0 }, lesson.id, meter, bpm, step).time : 0,
@@ -206,15 +207,16 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step }: Props) {
       window.removeEventListener("offline", update);
     };
   }, []);
-  const title = film ? "真人示范" : lesson.id === "left-hand" ? "双手分工" : "力度变化";
+  const title = film ? "真人示范" : lesson.hands === "both" ? "双手分工" : lesson.hands === "left" ? "左手示范"
+    : lesson.id === "one-beat" ? "小节内的三拍" : "触感对比";
   return (
     <section className={styles.video} aria-label={file ? "本地对照" : title}>
       <header>
         <h2>{file ? "本地对照" : title}</h2>
-        <div className={styles.tabs}>
+        {localEnabled && <div className={styles.tabs}>
           {file && <button type="button" onClick={() => setFile(null)}>返回示范</button>}
           <button type="button" onClick={() => input.current?.click()}>{file ? "更换视频" : "本地视频"}</button>
-        </div>
+        </div>}
         <input type="file" accept="video/*" ref={input} hidden aria-label="选择本地教学视频" onChange={(e) => {
           const selected = e.currentTarget.files?.[0];
           e.currentTarget.value = "";
@@ -227,13 +229,13 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step }: Props) {
           : <SyncedPlayer key={film.src + retry} film={film} restart={restart} continuous={!step} offline={offline}
             cue={filmCue(film, frame, lesson.id, meter, bpm, step)} retry={() => setRetry(n => n + 1)} />}
       </div>
-      <footer>
+      {(file || film) && <footer>
         {file ? <span>{file.name} · 独立播放</span>
-          : film ? <>
+          : film && <>
             <span>{film.focus} · {step && step.from === step.to ? "手型定格" : "镜像跟练"}</span>
             <small>Organists Online</small>
-          </> : <span>{lesson.id === "left-hand" ? "右手稳拍，左手轻提示。" : "手腕画的弧线越宽，力度越强。"}</span>}
-      </footer>
+          </>}
+      </footer>}
     </section>
   );
 }

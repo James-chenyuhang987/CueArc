@@ -10,6 +10,8 @@ import type { Point } from "../teaching/patterns";
 import { ConductingModel } from "./conductingModel";
 import { HandTracker, type HandFrame } from "./handTracker";
 import { visibleHands, type RecognitionRegion } from "./recognitionRegion";
+import { TeachingHandTracker, type CalibrationStep, type TeachingHands } from "./teachingHands";
+export type { CalibrationStep, TeachingHands } from "./teachingHands";
 
 /**
  * 一帧的完整产出，给录制与评分用。
@@ -54,13 +56,45 @@ export class CameraIntentSource implements IntentSource {
   /** 最近一帧的手部数据，供 UI 画骨架/状态用。 */
   lastFrame: HandFrame | null = null;
 
-  constructor(opts: { swapHands?: boolean } = {}) {
+  readonly teachingHands?: TeachingHands;
+  private readonly hands?: TeachingHandTracker;
+
+  constructor(opts: { swapHands?: boolean; teachingHands?: TeachingHands } = {}) {
+    this.teachingHands = opts.teachingHands;
+    if (opts.teachingHands) this.hands = new TeachingHandTracker(opts.teachingHands);
     // Only the video preview is CSS-mirrored. Every live camera supplies raw pixels.
-    this.model = new ConductingModel({ swapHands: opts.swapHands, mirrored: false });
-    this.swapHands = !!opts.swapHands;
+    this.swapHands = !this.hands && !!opts.swapHands;
+    this.model = new ConductingModel({
+      swapHands: this.swapHands, mirrored: false, strictHands: this.strictHands,
+    });
+  }
+
+  private get strictHands(): boolean {
+    return this.teachingHands === "left" || this.teachingHands === "both";
+  }
+
+  get calibration(): CalibrationStep {
+    return this.hands?.step ?? "ready";
+  }
+
+  get calibrationProgress(): number {
+    return this.hands?.progress ?? 0;
+  }
+
+  restartCalibration(): void {
+    if (!this.hands) return;
+    this.hands.reset("right");
+    this.resetMotion();
+  }
+
+  skipCalibration(): void {
+    if (!this.hands || this.calibration === "ready") return;
+    this.hands.reset("ready");
+    this.resetMotion();
   }
 
   setOptions(opts: { swapHands: boolean }): void {
+    if (this.hands) return;
     if (opts.swapHands !== undefined && this.swapHands !== opts.swapHands) {
       this.swapHands = opts.swapHands;
       this.resetMotion();
@@ -88,17 +122,23 @@ export class CameraIntentSource implements IntentSource {
 
   start(): Promise<void> {
     this.tracker.onFrame(this.readFrame);
-    return this.tracker.start();
+    const opening = this.tracker.start();
+    if (!this.hands) return opening;
+    return opening.then(() => {
+      const stream = this.tracker.videoElement?.srcObject as MediaStream | null;
+      this.hands?.useCamera(stream?.getVideoTracks()[0]?.getSettings?.().deviceId);
+    });
   }
 
   private readFrame = (raw: HandFrame): void => {
-    const frame = visibleHands(raw, this.region);
+    const frame = visibleHands(this.hands?.resolve(raw) ?? raw, this.region);
+    if (this.calibration !== "ready") return;
     const primary = this.swapHands ? "left" : "right";
     const secondary = this.swapHands ? "right" : "left";
-    const side = frame[primary] ? primary : frame[secondary] ? secondary : null;
+    const side = frame[primary] ? primary : !this.strictHands && frame[secondary] ? secondary : null;
     // Clearing the old hand's trajectory avoids inventing a beat on re-entry or handoff.
-    if (this.region !== "full" && this.beatSide) {
-      const crossedBoundary = raw[this.beatSide] && !frame[this.beatSide];
+    if ((this.region !== "full" || this.teachingHands) && this.beatSide) {
+      const crossedBoundary = this.region !== "full" && raw[this.beatSide] && !frame[this.beatSide];
       const changedHand = side && side !== this.beatSide;
       if (crossedBoundary || changedHand || frame.t - this.lastBeatHandAt > 360) this.resetMotion();
     }
@@ -109,7 +149,8 @@ export class CameraIntentSource implements IntentSource {
     this.lastFrame = frame;
     // 一只手都没看到时不产出意图 —— 让 useConductor 的「无数据」检测接管，
     // 而不是喂一串空意图把音量悄悄压下去。
-    if (!frame.left && !frame.right) return;
+    // 双手跟练显式记录遮挡，评分可跳过缺失区间。
+    if (!this.strictHands && !frame.left && !frame.right) return;
     const intent = this.model.read(frame);
     this.listeners.forEach((cb) => cb(intent));
 
@@ -128,6 +169,7 @@ export class CameraIntentSource implements IntentSource {
 
   stop(): void {
     this.tracker.stop();
+    this.hands?.reset();
     this.resetMotion();
     this.listeners = [];
     this.sampleListeners = [];

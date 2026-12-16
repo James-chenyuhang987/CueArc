@@ -101,6 +101,8 @@ export interface CameraModelOptions {
   swapHands?: boolean;
   /** 画面是否已镜像。影响横向的席位分区，不影响拍点检测。 */
   mirrored?: boolean;
+  /** 练左手和双手时，禁止表情手代打拍。 */
+  strictHands?: boolean;
 }
 
 export class ConductingModel {
@@ -136,7 +138,7 @@ export class ConductingModel {
   lastView: { beat: Point | null; expr: Point | null } = { beat: null, expr: null };
 
   constructor(opts: CameraModelOptions = {}) {
-    this.opts = { swapHands: !!opts.swapHands, mirrored: !!opts.mirrored };
+    this.opts = { swapHands: !!opts.swapHands, mirrored: !!opts.mirrored, strictHands: !!opts.strictHands };
     // 没人调 setBaseBpm 时也要有个像样的不应期，别退回 200ms 那个绝对下限
     this.setBaseBpm(this.baseBpm);
   }
@@ -169,7 +171,7 @@ export class ConductingModel {
     const beat = this.opts.swapHands ? frame.left : frame.right;
     const expr = this.opts.swapHands ? frame.right : frame.left;
     // 只看到一只手：它同时负责打拍与表情
-    if (!beat && expr) return { beat: expr, expr };
+    if (!this.opts.strictHands && !beat && expr) return { beat: expr, expr };
     return { beat, expr };
   }
 

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { LESSONS, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
+import { readScores } from "../../lib/teaching/progress";
+import { type Unit, LESSONS, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
 import { samplePattern } from "../../lib/teaching/patterns";
 import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
 import { useAppStore } from "../../state/store";
@@ -35,19 +36,26 @@ function BeatTrace({ x, y, size, meter = 4 }: { x: number; y: number; size: numb
   );
 }
 
-function UnitCover({ unit }: { unit: 1 | 2 | 3 }) {
+function UnitCover({ unit }: { unit: Unit }) {
   if (unit === 1) {
-    return (
-      <svg className={styles.diagram} viewBox="0 0 240 112" role="img" aria-label="浅色圆点沿一拍的轨迹回弹，在蓝点处落拍">
-        <BeatTrace meter={1} x={-2} y={-8} size={116} />
-        <text x="133" y="109">拍点</text>
-      </svg>
-    );
+    return <svg className={styles.diagram} viewBox="0 0 240 112" role="img" aria-label="右手四拍">
+      <g transform="translate(120 -5) scale(1.6 1) translate(-60 0)"><BeatTrace x={0} y={-4} size={120} /></g>
+    </svg>;
   }
   if (unit === 2) {
+    return <svg className={styles.diagram} viewBox="0 0 240 112" role="img" aria-label="左手轻提预备，示意弦乐进入">
+      <g className={styles.gold}>
+        <path className={styles.trace} d="M40 81 C85 81 78 21 125 21 Q146 21 183 66"/>
+        {[[40,81],[125,21],[183,66]].map(([x,y]) => <circle key={x} fill="currentColor" cx={x} cy={y} r="3.5"/>)}
+        <circle className={styles.cursor} r="4"><animateMotion path="M40 81 C85 81 78 21 125 21 Q146 21 183 66" dur="3s" repeatCount="indefinite" /></circle>
+      </g>
+      <text x="40" y="101">放松</text><text x="125" y="46">预备</text><text x="183" y="89">进入</text>
+    </svg>;
+  }
+  if (unit === 3) {
     return (
       <svg className={styles.diagram} viewBox="0 0 240 112" role="img" aria-label="左手抬起给提示，右手继续打四拍">
-        <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <g className={styles.gold} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
           <path d="M34 72 Q51 72 62 51 T95 37" />
           <path d="m88 32 8 5-7 6" strokeLinejoin="round" />
           <circle className={styles.beat} cx="34" cy="72" r="3" stroke="none" />
@@ -76,6 +84,10 @@ function UnitCover({ unit }: { unit: 1 | 2 | 3 }) {
 
 export function TeachPage() {
   const openLesson = useAppStore((s) => s.openLesson);
+  const scores = readScores();
+  const count = Object.keys(scores).length;
+  const next = LESSONS.find(l => scores[l.id] === undefined) ?? LESSONS[0];
+  const finale = LESSONS[LESSONS.length - 1];
   const page = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     page.current?.closest("main")?.scrollTo({ top: 0 });
@@ -85,22 +97,22 @@ export function TeachPage() {
     <div className={styles.page} ref={page}>
       <header className={styles.header}>
         <h1 className="display-1">指挥教学</h1>
-        <span className={styles.count}>{UNITS.length} 个单元 · {LESSONS.length} 节课</span>
+        <span className={styles.count}>四章 · 毕业演出　已练 {count} / {LESSONS.length} 课</span>
       </header>
 
       <div className={styles.start}>
         <div>
-          <h2>从第一拍开始</h2>
-          <p>先看完整动作，再一拍一拍练手型。</p>
+          <h2>{count === 0 ? "从第一拍开始" : count === LESSONS.length ? "全部练完了" : "继续练习 · " + next.title}</h2>
+          <p>{count === 0 ? "听重音，跟着光点落手，再试着独立指挥。" : next.goal}</p>
         </div>
-        <button type="button" onClick={() => openLesson(LESSONS[0].id)}>进入第一课 →</button>
+        <button type="button" onClick={() => openLesson(next.id)}>{count === 0 ? "进入第一课" : count === LESSONS.length ? "重新温习" : "继续练习"} →</button>
       </div>
       <div className={styles.units}>
-        {UNITS.map((unit) => (
+        {UNITS.filter(u => u.unit !== 5).map((unit) => (
           <section key={unit.unit} className={styles.unit} aria-labelledby={`unit-${unit.unit}`}>
             <div className={styles.cover}><UnitCover unit={unit.unit} /></div>
             <div className={styles.content}>
-              <p className={styles.unitNo}>单元 {unit.unit}</p>
+              <p className={styles.unitNo}>第 {unit.unit} 章</p>
               <h2 className={styles.unitTitle} id={`unit-${unit.unit}`}>{unit.title}</h2>
               <ol className={styles.lessons}>
                 {lessonsOfUnit(unit.unit).map((lesson) => (
@@ -108,7 +120,7 @@ export function TeachPage() {
                     <button type="button" className={styles.lesson} onClick={() => openLesson(lesson.id)}>
                       <span className={styles.lessonNo}>{String(lessonIndex(lesson.id)).padStart(2, "0")}</span>
                       <span>{lesson.title}</span>
-                      <span className={styles.arrow} aria-hidden="true">→</span>
+                      <span className={styles.arrow}>{scores[lesson.id] === undefined ? "→" : scores[lesson.id] + " 分"}</span>
                     </button>
                   </li>
                 ))}
@@ -117,6 +129,11 @@ export function TeachPage() {
           </section>
         ))}
       </div>
+      <button type="button" className={styles.finale} onClick={() => openLesson(finale.id)}>
+        <span>15</span><strong>{finale.title}</strong>
+        <span>钢琴与弦乐 · 16 小节</span>
+        <span>{scores.finale === undefined ? "进入演出" : scores.finale + " 分　再演一次"} →</span>
+      </button>
     </div>
   );
 }

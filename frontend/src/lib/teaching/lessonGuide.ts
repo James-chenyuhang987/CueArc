@@ -1,22 +1,8 @@
 import type { Lesson } from "./curriculum";
-import { patternPointAt, type Meter } from "./patterns";
-import { WRIST_PATTERNS } from "./wristPatterns";
+import type { Meter } from "./patterns";
+export { lessonPointAt } from "./wristPatterns";
 
-/** The recorded up/down stroke changes direction close to mid-beat. Keep
- * this timing local to the lesson so the recognition templates stay intact. */
 const LIFT_PEAK = .5;
-export function lessonPointAt(meter: Meter, beat: number) {
-  const pattern = WRIST_PATTERNS[meter];
-  if (meter !== 1) return patternPointAt(pattern, beat);
-  const bottom = pattern.ictus[0], top = pattern.rebound[0];
-  const angle = (beat % 1) * 2 * Math.PI;
-  const rise = (1 - Math.cos(angle)) / 2;
-  return {
-    x: bottom.x + (top.x - bottom.x) * rise - .05 * Math.sin(angle),
-    y: bottom.y + (top.y - bottom.y) * rise,
-  };
-}
-
 export function strokePhase(beat: number) {
   const phase = beat % 1;
   if (phase < .09 || phase > .95) return "落拍";
@@ -38,53 +24,55 @@ interface Guide {
 }
 
 const prepare = (beat: number): LessonStep => ({
-  title: "摆好手型", instruction: "肘部自然下垂，手放在胸前，手指微曲就好。",
+  title: "摆好手型", instruction: "双肩放松，手放在胸前，指尖自然弯曲。",
   from: beat, to: beat, fingers: [.20, .45],
 });
 const directions: Record<Meter, LessonStep[]> = {
   1: [],
   2: [
-    { title: "第一拍", instruction: "在胸前轻点一下，手腕回弹，给出强拍。", from: 1.55, to: 2 },
-    { title: "第二拍", instruction: "手向右兜起，指尖放松，第二拍比第一拍轻。", from: 0, to: 1 },
-    { title: "回到一", instruction: "手腕往回带一点，再落回起点。", from: 1, to: 2 },
+    { title: "第一拍", instruction: "手腕从左边顺着浅弧落向中间，给出重拍。", from: 1.5, to: 2 },
+    { title: "第二拍", instruction: "向右荡起，再回落到第二个点，轻轻带出弱拍。", from: 0, to: 1 },
+    { title: "回到一", instruction: "顺着弧线摆回左边，回落时再数一。", from: 1, to: 2 },
   ],
   3: [
-    { title: "第一拍", instruction: "指尖微曲，向下给出这一小节的重心。", from: 2.55, to: 3 },
+    { title: "第一拍", instruction: "指尖微曲，向下给出这一小节的重心。", from: 2.5, to: 3 },
     { title: "第二拍", instruction: "顺着回弹向右带出，动作轻一点。", from: 0, to: 1 },
     { title: "第三拍", instruction: "向中间收回，手腕顺势上提。", from: 1, to: 2 },
     { title: "回到一", instruction: "手腕轻轻弹起再落下，三拍连成一个起伏。", from: 2, to: 3 },
   ],
   4: [
-    { title: "第一拍", instruction: "胸前向下轻点，清楚地给出强拍。", from: 3.55, to: 4 },
-    { title: "第二拍", instruction: "放松手指，手腕向左收一点，轻轻带过弱拍。", from: 0, to: 1 },
-    { title: "第三拍", instruction: "手腕向右带出小弧线，给次强拍多一点分量。", from: 1, to: 2 },
-    { title: "第四拍", instruction: "手腕回中，顺势提一点，留出呼吸。", from: 2, to: 3 },
-    { title: "回到一", instruction: "从预备位置落回第一拍，让下一小节稳稳开始。", from: 3, to: 4 },
+    { title: "第一拍", instruction: "手腕朝下轻点，第一拍最有分量。", from: 3.5, to: 4 },
+    { title: "第二拍", instruction: "落手就回弹，手腕向身体内侧收一点。", from: 0, to: 1 },
+    { title: "第三拍", instruction: "向外带出小弧线，给次强拍多一点分量。", from: 1, to: 2 },
+    { title: "第四拍", instruction: "手腕回中，轻轻带过弱拍。", from: 2, to: 3 },
+    { title: "回到一", instruction: "顺势提腕，再落回第一拍，让下一小节稳稳开始。", from: 3, to: 4 },
   ],
 };
 
+function cueSteps(both: boolean): LessonStep[] {
+  return [
+    { title: "放松", instruction: both ? "右手打四拍，左手停在胸前。" : "先听钢琴，右手休息，左手放松。", from: 0, to: 2 },
+    { title: "看向弦乐", instruction: "第三拍看向想邀请的声部，左手仍然放松。", from: 2, to: 3 },
+    { title: "轻提预备", instruction: "第四拍随呼吸轻提左腕，手掌稍稍打开。", from: 3, to: 3.5 },
+    { title: "示意进入", instruction: both ? "左手朝弦乐轻送，与右手的第一拍同时落下。" : "左手轻轻向外送，下一小节第一拍请弦乐加入。", from: 3.5, to: 4 },
+  ];
+}
+
 export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
   switch (lesson.id) {
-    case "posture": return {
-      why: "乐手从手腕转向的瞬间判断何时发声。手指微曲、手腕放松，落点就容易看清，回弹也能把下一拍连起来。",
-      steps: [
-        { title: "放松手指", instruction: "坐着或站着都可以。手放在胸前，指间留点空隙，自然弯曲。", from: 0, to: 0, fingers: [.18, .45] },
-        { title: "提腕预备", instruction: "随呼吸轻提手腕，肩和肘保持放松。", from: 0, to: LIFT_PEAK },
-        { title: "落到拍点", instruction: "手指保持微曲，向下落到蓝点，手腕别锁紧。", from: LIFT_PEAK, to: 1 },
-        { title: "轻轻回弹", instruction: "碰到拍点就弹起，再落回同一高度。", from: 0, to: 1 },
-      ],
-    };
-    case "patterns": return {
+    case "patterns":
+    case "two-beat":
+    case "three-beat": return {
       why: ({
         1: "",
-        2: "第一拍向下、第二拍向右上，像走路时一重一轻。保持手指微曲，让手腕在弱拍轻快地带起下一步。",
-        3: "第一拍落稳，后两拍轻轻荡开再收回，圆舞曲就有了摇曳感。手指微曲、腕部柔软，能把三拍连成一个弧。",
-        4: "第一拍最稳，第三拍向外展开，托住次强拍。手指微曲、腕部灵活，第二和第四拍就能轻轻带过，让进行曲走得稳。",
+        2: "把刚才四拍里的第一、三拍拎出来，听听两个大拍。换到二拍进行曲，指尖轻松，手腕沿浅弧一重一轻地摆动。",
+        3: "和二拍相比，圆舞曲多了一个轻拍。手指微曲，手腕向外荡开再收回，能把一强两弱连成一个起伏。",
+        4: "第一拍定重心，第三拍托住次强拍。手指微曲，落手就回弹，第二、四拍能轻轻带过。",
       })[meter],
-      steps: [prepare(meter - .45), ...directions[meter]],
+      steps: [prepare(meter - .5), ...directions[meter]],
     };
     case "one-beat": return {
-      why: "快速三拍里，第一拍支撑整小节，第二、三拍顺势流过。手指放松，只给一个清楚的落点，能让旋律连贯地向前走。",
+      why: "圆舞曲快起来时，手指放松，只在第一拍落手。心里的二、三拍仍在走，整小节就连成了一次呼吸。",
       steps: [
         prepare(LIFT_PEAK),
         { title: "落在一", instruction: "心里数「一」，用手腕给出唯一的落点。", from: LIFT_PEAK, to: 1 },
@@ -92,17 +80,54 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
         { title: "接住三", instruction: "数到「三」时手腕轻轻转向，准备落到下一小节。", from: 1 / 3, to: 2 / 3 },
       ],
     };
-    case "left-hand": return {
-      why: "右手守住节拍，左手朝要进入的声部展开，乐手就能分清谁该发声。提前抬手给他们呼吸时间，柔和的掌形适合引出连贯的旋律。",
+    case "left-hand":
+    case "duet-cue": return {
+      why: lesson.hands === "left"
+        ? "第四拍提腕，让乐手有一拍时间呼吸。下一拍手掌朝弦乐轻送，大家就知道何时一起奏出第一个音。"
+        : "右手给全团稳定的速度，左手向弦乐送出邀请。放松左手指尖，下一拍右手就容易继续走。",
+      steps: [...cueSteps(lesson.hands === "both"),
+        { title: "自然收回", instruction: "听见弦乐后，手指放松，左手回到胸前。", from: 4, to: 5 }],
+    };
+    case "left-dynamics":
+    case "dynamics": return {
+      why: lesson.hands === "left"
+        ? "掌心朝上，平稳地托起长音，声音会渐渐饱满。掌心转下，慢慢放低，乐句就能轻柔地退回去。"
+        : "右手让拍速保持不变，左手掌心慢慢抬起和放低。把强弱与快慢分开，渐强才不会变成抢拍。",
       steps: [
-        { title: "双手分工", instruction: "右手继续打拍，左手放松，指尖自然弯曲。", from: 0, to: 2, fingers: [.25, .49] },
-        { title: "左手预备", instruction: "看向要加入的声部，左手随呼吸轻提。", from: 2, to: 3 },
-        { title: "示意进入", instruction: "左手朝乐手轻轻展开，和右手的第一拍一起到位。", from: 3, to: 4, fingers: [.4, .17] },
-        { title: "收回左手", instruction: "左手放低，手指放松弯回，右手照常打拍。", from: 4, to: 5.5, fingers: [.17, .49] },
+        { title: "轻声起", instruction: "左掌微托，指尖自然弯曲，从胸前偏低处开始。", from: 0, to: 0 },
+        { title: "四拍渐强", instruction: "用四拍均匀托起左掌，停在舒服的高度。", from: 0, to: 4 },
+        { title: "四拍渐弱", instruction: "掌心转下，用接下来的四拍缓缓放低。", from: 4, to: 8 },
+      ],
+    };
+    case "left-release": return {
+      why: "掌心稳定，乐手知道长音还要继续。收腕前稍作预备，指尖随手腕一起收拢，声音就能停得整齐。",
+      steps: [
+        { title: "托住", instruction: "左掌托住长音，手腕保持在同一高度。", from: 0, to: 4 },
+        { title: "听满长音", instruction: "继续保持，到第二小节第三拍再准备收束。", from: 4, to: 6 },
+        { title: "一起停", instruction: "第四拍向内收腕，指尖轻拢，弦乐在这里停止。", from: 6, to: 7 },
+      ],
+    };
+    case "independence": return {
+      why: "左手自然放松，手指微曲，把节拍留给右手。左手下一次抬起时，乐手更容易看见这个信号。",
+      steps: [
+        { title: "左手休息", instruction: "两手入镜，左手放在胸前偏低的位置。", from: 0, to: 0 },
+        { title: "右手四拍", instruction: "右手下、内、外、上，左手保持放松。", from: 0, to: 4 },
+        { title: "小节衔接", instruction: "右手连续打两小节，留意左手有没有跟着动。", from: 0, to: 8 },
+      ],
+    };
+    case "ensemble":
+    case "finale": return {
+      why: lesson.id === "finale"
+        ? "钢琴与弦乐每两小节一问一答。左掌引入、托住再收束，右手始终向前带，十六小节就能连成完整的乐句。"
+        : "左掌轻送让弦乐加入，托住让声音延续，收腕让弦乐停下。右手继续给钢琴节拍，让两段音乐自然衔接。",
+      steps: [...cueSteps(true),
+        { title: "托住长音", instruction: "保持左掌舒展，托住弦乐，右手打到第三拍。", from: 4, to: 6 },
+        { title: "收束", instruction: "第四拍收回左腕，右手继续带着钢琴走。", from: 6, to: 7 },
+        { title: "连起两小节", instruction: "听钢琴起句，用左手引入弦乐，托住再收束。", from: 0, to: 8 },
       ],
     };
     case "upbeat-start": return {
-      why: `第一声从第 ${meter} 拍开始。提前一拍吸气、提腕，乐手就能从动作看出起奏的速度。放松指尖，轻轻带出弱拍，让旋律自然走向下一个强拍。`,
+      why: `第一声从第 ${meter} 拍开始。放松指尖，提前一拍吸气、提腕，让乐手从动作里读出起奏的速度。`,
       steps: [
         prepare(meter - 2.6),
         { title: "给预备拍", instruction: `随吸气走向第 ${meter - 1} 拍，提前给出速度。`, from: meter - 2.6, to: meter - 2 },
@@ -110,21 +135,21 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
         { title: "落在强拍", instruction: "手腕轻提，落回第一拍，让乐句站稳。", from: meter - 1, to: meter },
       ],
     };
-    case "dynamics": return {
-      why: "同样的拍速下，逐渐展开手掌、放大弧线，能邀请乐团把声音推向高潮。把手慢慢收拢、缩小动作，旋律就能轻柔地退回去。",
-      steps: [
-        { title: "轻声起拍", instruction: "手指微曲，用小弧线打四拍，拍点仍要清楚。", from: 0, to: 4 },
-        { title: "逐渐展开", instruction: "手掌渐渐展开，弧线稍宽一点，拍速保持不变。", from: 12, to: 20 },
-        { title: "慢慢收小", instruction: "指尖逐渐弯回，收小拍型，最后一拍也要落稳。", from: 20, to: 28 },
-      ],
-    };
     case "tempo-change": return {
-      why: "乐手会从回弹的速度预判下一拍。让手指自然弯曲、手腕持续移动，拉长间隔像句尾的呼吸，缩短间隔则把音乐向前推。",
+      why: "乐手从回弹的速度预判下一拍。手指放松，拉长间隔像句尾的呼吸，缩短间隔让音乐继续向前。",
       steps: [
-        prepare(meter - .45),
+        prepare(meter - .5),
         { title: "找到原速", instruction: "手腕保持弹性，先用相同的间隔打一小节。", from: 0, to: meter },
         { title: "拉长间隔", instruction: "逐拍放慢回弹，在两拍之间持续移动。", from: 0, to: 2 * meter },
         { title: "缩短间隔", instruction: "手型、幅度保持稳定，逐拍加快回弹。", from: 2 * meter, to: 4 * meter },
+      ],
+    };
+    case "articulation": return {
+      why: "指尖放松，手腕沿弧线带过每一拍，旋律会更连贯。换成短促、有弹性的回弹，音与音之间就有了空隙。",
+      steps: [
+        { title: "连奏", instruction: "手腕持续移动，把四个音连成一个乐句。", from: 0, to: 4 },
+        { title: "断奏", instruction: "缩小回弹，指尖轻巧地点出四个短音。", from: 4, to: 8 },
+        { title: "交替", instruction: "一小节连奏，一小节断奏，落点间隔保持不变。", from: 0, to: 8 },
       ],
     };
     default: return { why: lesson.standard, steps: [prepare(0)] };
@@ -139,13 +164,12 @@ export function demoPosition(elapsed: number, lessonId: string, meter: Meter, st
   return { beat: step.from + (step.to - step.from) * progress, progress };
 }
 
-// A single isolated stroke teaches its destination. Counting its lead-in as
-// the last beat of the previous bar makes "第一拍" show "4" during the descent.
+// A single isolated stroke teaches its destination.
 export function demoCount(beat: number, id: string, meter: Meter, step?: LessonStep) {
   const parts = id === "one-beat" ? 3 : 1;
   const length = meter * parts;
   const single = step && step.to > step.from && step.to - step.from <= 1;
-  const time = single && (id === "patterns" || id === "one-beat" || id === "upbeat-start")
+  const time = single && ["patterns", "two-beat", "three-beat", "one-beat", "upbeat-start"].includes(id)
     ? step.to : beat;
   return { count: Math.floor(time * parts) % length, length };
 }
@@ -156,21 +180,49 @@ export function demoTempo(beat: number, id: string, meter: Meter, bpm: number, s
   return bpm * (1 - .35 * (1 - Math.abs(phrase - 1)));
 }
 
+function smooth(t: number) {
+  const u = Math.max(0, Math.min(1, t));
+  return u * u * (3 - 2 * u);
+}
+
+/** 两小节共用一条时间轴。左手示范、动作高低图和文字标注都从这里取样。 */
+export function leftMotion(id: string, beat: number) {
+  const t = beat % 8;
+  if (id === "independence") return { x: .5, y: .22, curl: .48, tilt: 0, label: "休息" };
+  if (id === "left-dynamics" || id === "dynamics") {
+    const level = 1 - Math.abs(t / 4 - 1);
+    return { x: .5, y: .22 + .56 * level, curl: .55 - .37 * level,
+      tilt: 12 * Math.sin(t * Math.PI / 4), label: t < 4 ? "渐强" : "渐弱" };
+  }
+  const release = smooth((t - 6.45) / .55);
+  if (id === "left-release") {
+    const hold = 1 - release + smooth((t - 7.45) / .55);
+    return { x: .7 - .2 * hold, y: .22 + .33 * hold, curl: .60 - .35 * hold,
+      tilt: -9 * (1 - hold), label: t < 6 ? "托住" : t < 7 ? "准备收束" : "收束" };
+  }
+  const lift = smooth((t - 3) * 2), send = smooth((t - 3.5) * 2);
+  const full = id === "ensemble" || id === "finale";
+  const recover = full ? release : smooth(t - 4);
+  const carry = full ? smooth((t - 4) / 2) : 0;
+  const label = t < 2 ? "放松" : t < 3 ? "看向弦乐" : t < 3.5 ? "轻提预备" : t < 4 ? "向外送" :
+    t < 4.5 ? "弦乐进入" : full ? (t < 6 ? "托住" : t < 7 ? "准备收束" : "收束") : t < 5 ? "回位" : "放松";
+  return {
+    x: .5 - .36 * (send - recover),
+    y: .22 + (.56 * lift - .31 * send + .14 * carry) * (1 - recover),
+    curl: .49 - .31 * (lift - recover),
+    tilt: 12 * (send - recover),
+    label,
+  };
+}
+
 export function demoFingers(id: string, beat: number, level: number, progress: number, step?: LessonStep) {
   if (step?.fingers) {
     const [a, b] = step.fingers;
-    const t = progress * progress * (3 - 2 * progress);
-    return a + (b - a) * t;
+    return a + (b - a) * smooth(progress);
   }
-  if (id === "left-hand") return .49 - Math.max(0, 1 - Math.abs(beat % 8 - 4) / 1.6) * .32;
-  if (id === "dynamics") return .60 - .46 * level;
+  if (id === "dynamics" || id === "left-dynamics") return .55 - .37 * level;
+  if (id === "articulation") return beat % 8 < 4 ? .24 : .47;
+  if (["left-hand", "left-release", "duet-cue", "ensemble", "finale", "independence"].includes(id))
+    return leftMotion(id, beat).curl;
   return .45;
-}
-
-export function demoDynamics(levels: readonly number[], beat: number, meter: Meter) {
-  const bar = (beat / meter) % levels.length;
-  const from = Math.floor(bar);
-  const start = levels[from];
-  const end = levels[(from + 1) % levels.length];
-  return { level: start + (end - start) * (bar - from), rising: end >= start };
 }

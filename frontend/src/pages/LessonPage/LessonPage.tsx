@@ -10,7 +10,10 @@ import { PracticeRunner } from "../../components/PracticeRunner/PracticeRunner";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
 import { VisualLessonDemo } from "../../components/VisualLessonDemo/VisualLessonDemo";
 import { DemoClock } from "../../components/VisualLessonDemo/DemoClock";
-import { DIMENSIONS, findLesson, lessonIndex, LESSONS, type Lesson } from "../../lib/teaching/curriculum";
+import { Listen } from "./Listen";
+import { lessonFilm } from "../../lib/teaching/lessonVideos";
+import { recordScore } from "../../lib/teaching/progress";
+import { UNITS, rubricInfo, findLesson, lessonIndex, LESSONS, type Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
 import { buildSpec } from "../../lib/teaching/piece";
 import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
@@ -45,9 +48,15 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   const setActivePage = useAppStore((s) => s.setActivePage);
   const hasAgentMessages = useAppStore((s) => s.agentMessages.length > 0);
   const clearAgent = useAppStore((s) => s.clearAgent);
-  const hasPattern = lesson.meters.length > 0;
+  const [sound, setSound] = useState(false);
+  const [groupFour, setGroupFour] = useState(false);
+  const [soundError, setSoundError] = useState(false);
+  const onSoundError = useCallback(() => { setSound(false); setSoundError(true); }, []);
+  const [independent, setIndependent] = useState(false);
+  const [completed, setCompleted] = useState(false);
   const [meter, setMeter] = useState<Meter>(lesson.meters[0] ?? 1);
   const videosEnabled = usePluginEnabled("conducting-videos");
+  const showExample = videosEnabled || !lessonFilm(lesson.id, meter);
   const [mirror, setMirror] = useState(false);
   const closeMirror = useCallback(() => setMirror(false), []);
   const guide = useMemo(() => lessonGuide(lesson, meter), [lesson, meter]);
@@ -60,10 +69,12 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   const pageRef = useRef<HTMLElement>(null);
   const practiceHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  // 示范速度可调。练习曲和评分始终使用教材指定的速度。
-  const practice = usePracticePiece(hasPattern
+  // 常规拍型保留管弦乐。变速、分声部和曲子尚未就绪时用实时伴奏。
+  const orchestral = ["patterns", "two-beat", "three-beat", "upbeat-start"].includes(lesson.id);
+  const practice = usePracticePiece(orchestral
     ? { kind: "spec", spec: buildSpec(lesson.music, { meter, bpm: lesson.bpm, id: lesson.id }) }
     : null);
+  const useOrchestra = orchestral && bpm === lesson.bpm;
   const idx = lessonIndex(lesson.id);
   const prev = LESSONS[idx - 2];
   const next = LESSONS[idx];
@@ -78,7 +89,11 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
     return () => preference.removeEventListener("change", onChange);
   }, []);
 
-  function goToPractice() {
+  function goToPractice(solo: boolean) {
+    setGroupFour(false);
+    setIndependent(solo);
+    setCompleted(false);
+    setSound(false);
     setPlaying(false);
     closeMirror();
     setPracticeOpen(true);
@@ -89,6 +104,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   }
 
   function chooseStep(index: number | null) {
+    setGroupFour(false);
     setStepIndex(index);
     setReplay(n => n + 1);
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(true);
@@ -99,8 +115,8 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
       <header className={styles.header}>
         <div className={styles.navigation}>
           <button type="button" title="返回" aria-label="返回上一页" onClick={() => goBack("teach")}>←</button>
-          <span className={styles.chapter} aria-label={`单元 ${lesson.unit}，第 ${idx} 课，共 ${LESSONS.length} 课`}>
-            {idx} / {LESSONS.length}
+          <span className={styles.chapter} aria-label={`${UNITS[lesson.unit - 1].title}，第 ${idx} 课，共 ${LESSONS.length} 课`}>
+            {UNITS[lesson.unit - 1].title}　·　{idx} / {LESSONS.length}
           </span>
           <button type="button" className={styles.catalog} aria-label="课程目录" onClick={() => setActivePage("teach")}>目录</button>
         </div>
@@ -110,21 +126,35 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
             <button type="button" aria-pressed={!step} onClick={() => chooseStep(null)}>整体感知</button>
             <button type="button" aria-pressed={!!step} onClick={() => chooseStep(0)}>分步教学</button>
           </div>}
-          {practiceOpen && <Button onClick={() => setPracticeOpen(false)}>返回示范</Button>}
+          {practiceOpen && <Button onClick={() => { setPracticeOpen(false); setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches); }}>返回示范</Button>}
         </div>
       </header>
 
       {!practiceOpen && <>
-        <section className={styles.stage} aria-label="动作示范" data-split={mirror || videosEnabled}>
+        <div className={styles.intro}>
+          <span data-role={lesson.hands}>{lesson.hands === "left" ? "左手单练" : lesson.hands === "right" ? "右手打拍" : "双手配合"}</span>
+          <p aria-live="polite">{groupFour ? "同一段四拍旋律，只在一、三落手。每一挥带过两拍。" : step?.instruction ?? lesson.goal}</p>
+          {!step && lesson.id === "two-beat" && <button type="button" className={styles.listen}
+            aria-pressed={groupFour} onClick={() => {
+              setGroupFour(!groupFour); setPlaying(true); setSoundError(false); setSound(true); setReplay(n => n + 1);
+            }}>{groupFour ? "回到二拍" : "四拍合二"}</button>}
+          <button type="button" aria-pressed={sound} className={styles.listen}
+            onClick={() => { setSoundError(false); setSound(!sound); if (!sound) { setPlaying(true); setReplay(n => n + 1); } }}>
+            {sound ? "关闭伴奏" : "♫ 听示范"}
+          </button>
+          {soundError && <small role="status">无法播放声音，请检查浏览器的音频设置。</small>}
+        </div>
+        <section className={styles.stage} aria-label="动作示范" data-split={mirror || showExample}>
           <DemoClock lessonId={lesson.id} meter={meter} bpm={bpm} playing={playing} step={step} replay={replay}>
           {frame => <>
+          {sound && <Listen groupFour={groupFour} lesson={lesson} meter={meter} step={step} frame={frame} bpm={bpm} onError={onSoundError} />}
           {mirror ? <section className={styles.mirror} aria-label="对镜练习">
             <div className={styles.demoHead}>
               <h2>对镜练习</h2>
               <button type="button" onClick={closeMirror}>返回示范</button>
             </div>
             <LessonMirror bpm={bpm} onClose={closeMirror} />
-          </section> : videosEnabled && <ConductingVideo lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} />}
+          </section> : showExample && <ConductingVideo localEnabled={videosEnabled} lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} />}
 
           <section className={styles.diagram} aria-label="手型和拍点">
             <div className={styles.demoHead}>
@@ -173,7 +203,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
             ))}
           </div>
           <div className={styles.top}>
-            <p aria-live="polite"><strong>{stepIndex + 1} / {guide.steps.length}</strong> {step.instruction}</p>
+            <p><strong>{stepIndex + 1} / {guide.steps.length}</strong> {step.title}</p>
             <div className={styles.actions}>
               <Button disabled={stepIndex === 0} onClick={() => chooseStep(stepIndex - 1)}>上一步</Button>
               <Button variant="primary" onClick={() => chooseStep(stepIndex + 1 < guide.steps.length ? stepIndex + 1 : null)}>
@@ -184,24 +214,32 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
         </section>}
 
         <div className={styles.lessonActions}>
-          {!mirror && <Button variant={hasPattern ? "ghost" : "primary"} onClick={() => setMirror(true)}>对镜练习</Button>}
-          {hasPattern && <Button variant="primary" aria-label="摄像头跟练" onClick={goToPractice}>开始跟练</Button>}
-          {lesson.id === "patterns" && <Button onClick={() => setActivePage("gesture-music")}>用拍型作曲</Button>}
+          {!mirror && lesson.hands === "right" && <Button onClick={() => setMirror(true)}>对镜练习</Button>}
+          <Button variant={lesson.unit === 5 ? "ghost" : "primary"} aria-label="摄像头跟练" onClick={() => goToPractice(false)}>开始跟练</Button>
+          <Button variant={lesson.unit === 5 ? "primary" : "ghost"} onClick={() => goToPractice(true)}>独立指挥</Button>
+          {lesson.unit === 1 && meter !== 1 && <Button onClick={() => setActivePage("gesture-music")}>用拍型作曲</Button>}
         </div>
       </>}
 
       {practiceOpen && (
         <section className={styles.practice} id="lesson-practice">
-          <h2 ref={practiceHeadingRef} tabIndex={-1} className={styles.sectionTitle}>摄像头跟练</h2>
-          {practice.state === "preparing" && <RenderBar progress={practice.progress} hint="正在准备练习曲，可以先跟节拍器打拍" />}
-          {practice.state === "error" && (
+          <h2 ref={practiceHeadingRef} tabIndex={-1} className={styles.sectionTitle}>{independent ? "独立指挥" : "摄像头跟练"}</h2>
+          {useOrchestra && practice.state === "preparing" && <RenderBar progress={practice.progress} hint="正在准备练习曲，可以先跟钢琴伴奏打拍" />}
+          {useOrchestra && practice.state === "error" && (
             <div className={styles.renderError}>
-              <span>{practice.error} 可以先跟节拍器练习。</span>
+              <span>{practice.error} 可以先跟钢琴伴奏练习。</span>
               <button type="button" onClick={practice.retry}>重新准备</button>
             </div>
           )}
-          <PracticeRunner key={meter} meter={meter} bpm={lesson.bpm} rubric={lesson.rubric} piece={practice.piece}
-            selfCheck={lesson.id === "left-hand"} />
+          <PracticeRunner key={meter} meter={meter} bpm={bpm} rubric={lesson.rubric}
+            lesson={lesson} independent={independent} targetBars={lesson.music.bars}
+            piece={useOrchestra ? practice.piece : null}
+            onComplete={score => { recordScore(lesson.id, score); setCompleted(true); }}
+            onScored={score => { if (!score) setCompleted(false); }} />
+          {completed && <div className={styles.lessonActions}>
+            {next ? <Button variant="primary" onClick={() => openLesson(next.id)}>下一课 · {next.title} →</Button>
+              : <Button variant="primary" onClick={() => setActivePage("teach")}>演出完成 · 回到课程</Button>}
+          </div>}
         </section>
       )}
 
@@ -225,14 +263,13 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
             </div>
           </details>
           <details>
-            <summary>{!hasPattern ? "手位自查" : lesson.id === "left-hand" ? "双手自查" : "评分标准"}</summary>
+            <summary>评分标准</summary>
             <div className={styles.reading}>
-              {!hasPattern && <p>对镜抬手，观察每次落点是否回到同一高度。</p>}
               {lesson.rubric.map(({ dimension, weight }) => (
                 <div className={styles.dimension} key={dimension}>
-                  <h3>{DIMENSIONS[dimension].label}{hasPattern && lesson.id !== "left-hand" && <span>{Math.round(weight * 100)}%</span>}</h3>
-                  <p>{DIMENSIONS[dimension].how}</p>
-                  <p>{DIMENSIONS[dimension].basis}</p>
+                  <h3>{rubricInfo(lesson, dimension).label}<span>{Math.round(weight * 100)}%</span></h3>
+                  <p>{rubricInfo(lesson, dimension).how}</p>
+                  <p>{rubricInfo(lesson, dimension).basis}</p>
                 </div>
               ))}
             </div>
@@ -255,7 +292,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
         )}
         {next && (
           <button type="button" className={styles.next} aria-label={`下一课，${next.title}`} title={next.title}
-            onClick={() => openLesson(next.id)}>下一课 →</button>
+            onClick={() => openLesson(next.id)}>下一课 · {next.title} →</button>
         )}
       </nav>
     </article>

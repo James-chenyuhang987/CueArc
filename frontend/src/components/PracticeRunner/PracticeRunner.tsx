@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
 import { HandTracker } from "../../lib/camera/handTracker";
-import type { RubricItem } from "../../lib/teaching/curriculum";
+import { ExpressivePractice, type ExpressionResult } from "../../lib/teaching/expressivePractice";
+import { LessonPlayer } from "../../lib/teaching/lessonAudio";
+import { LESSON_PATTERNS } from "../../lib/teaching/wristPatterns";
+import { demoTempo } from "../../lib/teaching/lessonGuide";
+import type { CalibrationStep } from "../../lib/camera/cameraIntentSource";
+import type { Lesson, RubricItem } from "../../lib/teaching/curriculum";
 import { getLatencyMs, shiftGrid } from "../../lib/teaching/latency";
 import { beatIndexAt, Metronome, type BeatGrid } from "../../lib/teaching/metronome";
 import { PiecePlayer } from "../../lib/teaching/piecePlayer";
@@ -20,20 +25,8 @@ import styles from "./PracticeRunner.module.css";
 /**
  * 跟练：采集 + 出声 + 录制 + 打分，一整轮。
  *
- * 声源有两个，评分那边完全不知道用的是哪个：
- *
- *   - **练习曲**（`piece`）—— 后端写谱渲染出来的一段管弦乐（`backend/practice.py`）。
- *     拍网格由谱面算出来，误差为零；每小节的力度是写下的，所以「力度对应」评得了。
- *   - **节拍器** —— 曲子还没渲染好、或者调用方压根没给曲子时的退路。它同样是
- *     采样级精确的严格网格，不是凑合；只是没有音乐，也就没有力度可跟。
- *
- * 两条路都在起播时记一对「performance.now() ↔ AudioContext.currentTime」锚点，
- * 并补上输出延迟 —— 用户跟的是听到的声音，不补就是给每个人加一个几十毫秒的
- * 系统性拖拍。
- *
- * **只走摄像头**。六个评分维度里有三个（拍型、平面、拍点清晰度）需要手在空间里的
- * 位置，加速度计给不出来，手机兜底能评的只剩两维 —— 分数会失真到没有参考价值，
- * 所以教学与考试都不做手机模式（见 docs/M6_PLAN.md）。
+ * 教学用练习曲或实时钢琴伴奏，左右手共用音频时钟。考试保留原曲与节拍器。
+ * 左手和双手课先确认手的身份，再开始数拍。专项评分只计算完整可见的乐句。
  */
 
 interface Props {
@@ -53,15 +46,17 @@ interface Props {
    */
   countInBars?: number;
   mode?: "practice" | "exam";
-  selfCheck?: boolean;
+  lesson?: Lesson;
+  independent?: boolean;
+  onComplete?: (points: number) => void;
   onScored?: (score: SessionScore | null) => void;
 }
 
-type Phase = "idle" | "arming" | "countIn" | "running" | "done" | "incomplete" | "error";
+type Phase = "idle" | "calibrate" | "arming" | "countIn" | "running" | "done" | "incomplete" | "error";
 
 export function PracticeRunner({
   meter, bpm, rubric, piece: preparedPiece = null, targetBars = 8,
-  countInBars = countInBarsFor(meter), mode = "practice", selfCheck = false, onScored,
+  countInBars = countInBarsFor(meter), mode = "practice", lesson, independent = false, onComplete, onScored,
 }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
@@ -70,7 +65,15 @@ export function PracticeRunner({
   const [lastOffset, setLastOffset] = useState<number | null>(null);
   const [score, setScore] = useState<SessionScore | null>(null);
   const [roundPiece, setRoundPiece] = useState<PreparedPiece | null>(null);
-  const [guideOpen, setGuideOpen] = useState(true);
+  const expressive = lesson && lesson.hands !== "right";
+  const [guideOpen, setGuideOpen] = useState(!independent);
+  const [calibration, setCalibration] = useState<CalibrationStep>("right");
+  const [response, setResponse] = useState("");
+  const [feedback, setFeedback] = useState<ExpressionResult | null>(null);
+  const backing = useRef<LessonPlayer | null>(null);
+  const expression = useRef<ExpressivePractice | null>(null);
+  const events = useRef<AbortController | null>(null);
+  const starting = useRef(false);
   /** 上一个已经显示过的拍点时刻，用来只对「新的那一拍」做反馈。 */
   const seenIctusRef = useRef(0);
 
@@ -83,12 +86,19 @@ export function PracticeRunner({
   // 跟着曲子练时，拍号速度小节数全部以曲子为准 —— 曲子是照着某一份 spec 渲染的，
   // 用别处的数字去解释它，差一点就是整段评分错位。
   const running = phase === "countIn" || phase === "running";
-  const piece = running || phase === "arming" ? roundPiece : preparedPiece;
+  const piece = running || phase === "arming" || phase === "calibrate" ? roundPiece : preparedPiece;
   const useBpm = piece?.bpm ?? bpm;
   const useMeter = (piece?.meter as Meter) ?? meter;
   const useBars = piece?.bars ?? targetBars;
 
   const cleanup = () => {
+    starting.current = false;
+    events.current?.abort();
+    events.current = null;
+    expression.current?.stop();
+    expression.current = null;
+    backing.current?.stop();
+    backing.current = null;
     if (tickRef.current) clearInterval(tickRef.current);
     tickRef.current = null;
     metroRef.current?.stop();
@@ -103,16 +113,31 @@ export function PracticeRunner({
   useEffect(() => cleanup, []);
   const finish = (autoFinished = false) => {
     if (!recorderRef.current) return;
-    const rec: Recording | null = recorderRef.current.stop();
+    const raw = recorderRef.current.stop();
+    const rec: Recording | null = raw && backing.current ? backing.current.timeline.normalize(raw) : raw;
+    const result = expression.current?.score();
+    const inCount = phase === "countIn";
     cleanup();
 
     const totalBeats = useBars * useMeter;
-    if (mode === "exam" && !autoFinished && (!rec || beatIndexAt(rec.grid, rec.endedAt) < totalBeats)) {
+    if ((mode === "exam" || lesson?.id === "finale") && !autoFinished && (!rec || beatIndexAt(rec.grid, rec.endedAt) < totalBeats)) {
       setPhase("incomplete");
       return;
     }
-    if (!autoFinished && (rec ? rec.endedAt < rec.grid.originPerf : phase === "countIn")) {
+    if (!autoFinished && (rec ? rec.endedAt < rec.grid.originPerf : inCount)) {
       setPhase("incomplete");
+      return;
+    }
+    if (expressive) {
+      if (!result) {
+        setError(lesson.hands === "left" ? "本轮未计分。请让左手连续入镜，至少练完两个小节。"
+          : "本轮未计分。请让双手连续入镜，至少练完两个小节。");
+        setPhase("error");
+        return;
+      }
+      setFeedback(result);
+      if (autoFinished) onComplete?.(result.total);
+      setPhase("done");
       return;
     }
     if (!rec) {
@@ -125,7 +150,9 @@ export function PracticeRunner({
       totalBeats,
       rubric,
       loudnessPerBar: piece?.loudnessPerBar,
+      lessonId: lesson?.id,
     });
+    if (autoFinished && s.scorable) onComplete?.(s.total);
     setScore(s);
     setPhase("done");
     onScored?.(s);
@@ -135,13 +162,25 @@ export function PracticeRunner({
     if (sourceRef.current) return;
     setError("");
     setScore(null);
+    setFeedback(null);
+    setResponse("");
     onScored?.(null);
     setRoundPiece(preparedPiece);
     setBeat(null);
     setIctusCount(0);
     setPhase("arming");
 
-    const src = new CameraIntentSource();
+    const src = new CameraIntentSource({ teachingHands: lesson?.hands });
+    const controller = new AbortController();
+    events.current = controller;
+    const interrupt = () => {
+      if (src !== sourceRef.current) return;
+      cleanup();
+      setPhase("error");
+      setError("摄像头或页面已暂停，本轮未计分。请重新开始。");
+    };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) interrupt(); }, { signal: controller.signal });
+    window.addEventListener("pagehide", interrupt, { signal: controller.signal });
     sourceRef.current = src;
     src.setBaseBpm(useBpm);
 
@@ -156,8 +195,23 @@ export function PracticeRunner({
     }
     if (sourceRef.current !== src) return;
 
+    const track = (src.tracker.videoElement?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    track?.addEventListener("ended", interrupt, { signal: controller.signal });
+    if (expressive) {
+      setCalibration(src.calibration);
+      setPhase("calibrate");
+      tickRef.current = setInterval(() => setCalibration(src.calibration), 80);
+    } else await begin(src);
+  };
+
+  const begin = async (src: CameraIntentSource | null) => {
+    if (!src || starting.current || src !== sourceRef.current || src.calibration !== "ready") return;
+    starting.current = true;
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = null;
+    setPhase("arming");
     let grid: BeatGrid;
-    let playback: PiecePlayer | Metronome | null = null;
+    let playback: PiecePlayer | Metronome | LessonPlayer | null = null;
     try {
       if (piece) {
         const player = new PiecePlayer();
@@ -168,6 +222,11 @@ export function PracticeRunner({
           meter: piece.meter,
           gridOffsetSec: piece.gridOffsetSec,
         });
+      } else if (lesson) {
+        const piano = new LessonPlayer(lesson, meter, bpm);
+        playback = piano;
+        backing.current = piano;
+        grid = await piano.start(countInBars);
       } else {
         const metro = new Metronome();
         playback = metro;
@@ -180,7 +239,7 @@ export function PracticeRunner({
         return;
       }
       cleanup();
-      setError(`${piece ? "练习曲" : "节拍器"}启动失败：${e instanceof Error ? e.message : e}`);
+      setError(`${piece || lesson ? "练习曲" : "节拍器"}启动失败：${e instanceof Error ? e.message : e}`);
       setPhase("error");
       return;
     }
@@ -196,6 +255,17 @@ export function PracticeRunner({
     const rec = new SessionRecorder();
     recorderRef.current = rec;
     rec.start(grid);
+    if (expressive && backing.current) {
+      try {
+        expression.current = new ExpressivePractice(lesson.id, grid, backing.current.context);
+        src.onSample(expression.current.push);
+      } catch {
+        cleanup();
+        setError("弦乐声部未能启动，请重试。");
+        setPhase("error");
+        return;
+      }
+    }
     src.onSample(rec.push);
 
     setPhase("countIn");
@@ -203,7 +273,9 @@ export function PracticeRunner({
     setLastOffset(null);
     seenIctusRef.current = 0;
     tickRef.current = setInterval(() => {
-      const b = beatIndexAt(grid, performance.now());
+      const now = performance.now();
+      const b = backing.current?.timeline.beatAt(grid, now) ?? beatIndexAt(grid, now);
+      if (expression.current) setResponse(expression.current.status);
       setBeat(Math.floor(b));
       if (mode === "exam") {
         setIctusCount(rec.ictusCount);
@@ -219,7 +291,7 @@ export function PracticeRunner({
 
       if (b >= 0) setPhase("running");
       if (b >= useBars * useMeter) finish(true);
-    }, 100);
+    }, 40);
   };
 
   const barsDone = beat !== null && beat >= 0 ? Math.floor(beat / useMeter) : 0;
@@ -230,10 +302,10 @@ export function PracticeRunner({
   let status = "";
   if (phase === "arming") status = "正在准备摄像头和音频…";
   if (phase === "incomplete") {
-    status = mode === "exam" ? "考试未完成，本次不计分。" : "本轮在预备拍中结束。倒数后的第一拍再落手。";
+    status = lesson?.id === "finale" ? "请指挥完十六小节，演出结束后统一计分。" : mode === "exam" ? "考试未完成，本次不计分。" : "本轮在预备拍中结束。倒数后的第一拍再落手。";
   }
-  if (phase === "idle" && selfCheck) status = "本课记录动作，结束后可对照要点自查。";
-  if (phase === "idle" && !piece && rubric.some((item) => item.dimension === "dynamicsMatch")) {
+
+  if (phase === "idle" && !lesson && !piece && rubric.some((item) => item.dimension === "dynamicsMatch")) {
     status = "跟节拍器练习时，力度变化不计分。";
   }
 
@@ -246,6 +318,11 @@ export function PracticeRunner({
    */
   const guideBeat = phase === "running" && beat !== null && beat >= 0 ? beat : null;
 
+  const calibrating = phase === "calibrate";
+  const cue = lesson ? movementHint(lesson, guideBeat ?? 0, useMeter) : "";
+  const hideGuide = independent && !guideOpen;
+  const actualTempo = lesson?.id === "tempo-change" && guideBeat !== null
+    ? Math.round(demoTempo(guideBeat, lesson.id, meter, bpm)) : useBpm;
   const envProblem = !HandTracker.isSupported()
     ? "请用支持摄像头的浏览器打开跟练。"
     : !HandTracker.isSecureContextOk()
@@ -264,57 +341,69 @@ export function PracticeRunner({
         <span className={styles.meterBadge}>{useMeter === 1 ? "合拍" : `${useMeter}/4`}</span>
         <div>
           <p className={styles.briefTitle}>
-            {piece ? "配乐" : "节拍器"}
+            {piece ? "配乐" : expressive && lesson.id !== "independence" ? "钢琴与弦乐" : lesson ? "钢琴伴奏" : "节拍器"}
             <span className={styles.briefDim}>
-              {" · "}{useBpm} BPM{" · "}{useBars} 小节
+              {" · "}{actualTempo} BPM{" · "}{useBars} 小节
             </span>
           </p>
           {phase === "idle" && (
             <p className={styles.briefSub}>
-              {useCountIn > 0 ? `先听 ${useCountIn * useMeter} 声预备拍，下一拍落手。` : "第一拍落手。"}
+              {lesson ? lesson.goal : useCountIn > 0 ? `先听 ${useCountIn * useMeter} 声预备拍，下一拍落手。` : "第一拍落手。"}
               {mode === "exam" && "全曲打完后计分。"}
             </p>
           )}
         </div>
       </div>
 
-      <div className={styles.stage}>
+      {calibrating && <div className={styles.calibration} role="status">
+        <strong>{calibration === "right" ? "1 / 2　只举起右手，停留半秒"
+          : calibration === "left" ? "2 / 2　放下右手，只举起左手，停留半秒"
+          : lesson?.hands === "left" ? "左手入镜，右手休息" : "双手入镜，右手准备打拍"}</strong>
+        <span>以你自己的左右为准</span>
+      </div>}
+      {phase !== "done" && <div className={styles.stage}>
         <CameraPreview
-          source={running ? sourceRef.current : null}
+          source={running || calibrating ? sourceRef.current : null}
           swapHands={false}
           quiet={mode === "practice"}
-          height={running ? undefined : 180}
-          placeholder={selfCheck ? "双手放在胸前，一起入镜" : "让打拍手完整入镜"}
+          showPosture={!!lesson}
+          height={lesson && (running || calibrating) ? "clamp(220px, 49vh, 510px)" : running ? undefined : 150}
+          placeholder={expressive ? "先校准左右手，再听预备拍" : "让打拍手完整入镜"}
         />
 
         {running && (
-          <div className={guideOpen ? styles.guide : undefined}>
+          <div className={guideOpen ? styles.guide : styles.closedGuide}>
             <button
               type="button"
               className={styles.guideToggle}
               aria-expanded={guideOpen}
               onClick={() => setGuideOpen(open => !open)}
             >
-              {useMeter === 1 ? "一小节打一拍" : `${useMeter}/4 拍型`}
+              {!guideOpen ? "显示提示" : expressive ? "左手提示" : useMeter === 1 ? "一小节打一拍" : `${useMeter}/4 拍型`}
             </button>
             {guideOpen && (
               <>
-                <BeatPatternDemo meter={useMeter} bpm={useBpm} playing compact beat={guideBeat} height={104} />
-                <p className={styles.guideMnemonic}>{PATTERNS[useMeter].mnemonic.join(" → ")}</p>
+                {lesson?.hands === "left" ? <div className={styles.cueClock} aria-label="两小节">
+                  {Array.from({ length: 8 }, (_, i) => <span key={i} data-current={guideBeat !== null && guideBeat % 8 === i}>{i % 4 + 1}</span>)}
+                </div> : <BeatPatternDemo meter={useMeter} bpm={actualTempo} playing compact beat={guideBeat} height={104} />}
+                <p className={styles.guideMnemonic} data-left={expressive}>
+                  {cue || (lesson ? LESSON_PATTERNS : PATTERNS)[useMeter].mnemonic.join(" → ")}
+                </p>
               </>
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       {running && (
         <div className={styles.hud}>
           <span className={`mono-chip ${styles.big}`}>
-            {phase === "countIn" ? `预备拍倒数 ${countdown}` : `第 ${(beat! % useMeter) + 1} 拍`}
+            {phase === "countIn" ? `预备拍倒数 ${countdown}` : hideGuide ? "独立指挥" : `第 ${(beat! % useMeter) + 1} 拍`}
           </span>
           {phase === "running" && (
             <>
               <span className="mono-chip">第 {barsDone + 1} / {useBars} 小节</span>
+              {response && <span className={styles.voice}>{response}</span>}
               {mode === "exam" && <span className="mono-chip">已识别 {ictusCount} 拍</span>}
             </>
           )}
@@ -326,21 +415,28 @@ export function PracticeRunner({
       {error && <p className={styles.error}>{error}</p>}
 
       <div className={styles.actions}>
-        {running ? (
-          <Button onClick={() => finish()}>{mode === "exam" ? "提前结束考试" : phase === "countIn" || selfCheck ? "结束跟练" : "结束并评分"}</Button>
+        {calibrating ? <>
+          {calibration === "ready" ? <>
+            <Button variant="primary" onClick={() => void begin(sourceRef.current)}>开始演奏</Button>
+            <Button onClick={() => { sourceRef.current?.restartCalibration(); setCalibration("right"); }}>重新校准</Button>
+          </> : <Button onClick={() => { sourceRef.current?.skipCalibration(); setCalibration("ready"); }}>跳过校准</Button>}
+          <Button onClick={() => { cleanup(); setPhase("idle"); }}>取消</Button>
+        </> : running ? (
+          <Button onClick={() => finish()}>{mode === "exam" ? "提前结束考试" : lesson?.id === "finale" ? "提前结束演出" : phase === "countIn" ? "结束跟练" : "结束并评分"}</Button>
         ) : phase === "arming" ? (
           <Button onClick={() => {
             cleanup();
             setPhase("idle");
           }}>取消启动</Button>
         ) : (
-          <Button variant="primary" onClick={start}>{score || phase === "incomplete" ? "再来一次" : mode === "exam" ? "开始打拍" : "开始跟练"}</Button>
+          <Button variant="primary" onClick={start}>{score || feedback || phase === "incomplete" ? "再来一次" : mode === "exam" ? "开始打拍" : expressive ? "开启摄像头" : "开始跟练"}</Button>
         )}
         <span className={styles.hint} role="status">
           {status}
         </span>
       </div>
 
+      {feedback && <PracticeFeedback {...feedback} />}
       {score && (mode === "exam" || !score.scorable ? <ScoreReport score={score} beatMs={60000 / useBpm} /> : (
         <>
           <PracticeFeedback total={score.total} evidence={`匹配 ${score.beats.matched} / ${score.beats.expected} 拍`}
@@ -396,3 +492,23 @@ function OffsetMeter({ offsetMs, beatMs }: { offsetMs: number | null; beatMs: nu
 }
 
 const clampPct = (v: number) => Math.max(-50, Math.min(50, v));
+
+function movementHint(lesson: Lesson, beat: number, meter: Meter): string {
+  const p = beat % 8;
+  switch (lesson.id) {
+    case "left-dynamics": case "dynamics": return p < 4 ? "托起 · 渐强" : "放低 · 渐弱";
+    case "independence": return "左手放松，右手稳拍";
+    case "left-release": return p < 6 ? "托住长音" : p === 6 ? "准备收束" : "收腕放低";
+    case "ensemble": case "finale":
+      if (p >= 5) return p < 7 ? "保持长音" : "收束弦乐";
+      return cueHint(p);
+    case "left-hand": case "duet-cue": return cueHint(p);
+    case "articulation": return p < 4 ? "连奏 · 平滑带过" : "断奏 · 轻快回弹";
+    case "tempo-change": return beat % (4 * meter) < 2 * meter ? "渐慢" : "渐快";
+    case "one-beat": return "心里数三拍";
+    default: return "";
+  }
+}
+function cueHint(p: number) {
+  return p < 2 ? "左手放松" : p === 2 ? "看向弦乐" : p === 3 ? "轻提预备" : p === 4 ? "送出提示" : "自然收回";
+}

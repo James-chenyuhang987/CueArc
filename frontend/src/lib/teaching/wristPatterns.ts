@@ -1,4 +1,4 @@
-import { PATTERNS, type BeatPattern, type Meter } from "./patterns";
+import { PATTERNS, patternPointAt, type BeatPattern, type Meter } from "./patterns";
 
 /**
  * 徒手示范和摄像头引导。让各拍落在相近的高度，腕部小幅回弹，
@@ -22,3 +22,47 @@ export const WRIST_PATTERNS: Record<Meter, BeatPattern> = {
     rebound: [{ x: .36, y: .44 }, { x: .47, y: .39 }, { x: .76, y: .47 }, { x: .44, y: .73 }],
   },
 };
+
+/** 课堂里先学左右摆动和三角形。保留游戏的识别模板与历史关卡。 */
+export const LESSON_PATTERNS: Record<Meter, BeatPattern> = {
+  ...WRIST_PATTERNS,
+  2: {
+    meter: 2,
+    ictus: [{ x: .43, y: .23 }, { x: .57, y: .23 }],
+    rebound: [{ x: .82, y: .61 }, { x: .18, y: .61 }],
+    mnemonic: ["下沉", "轻带"],
+    strokes: ["向右带", "向左回"],
+  },
+  3: {
+    ...WRIST_PATTERNS[3],
+    ictus: [{ x: .29, y: .22 }, { x: .78, y: .23 }, { x: .50, y: .29 }],
+    rebound: [{ x: .53, y: .36 }, { x: .69, y: .57 }, { x: .35, y: .72 }],
+  },
+  4: {
+    ...WRIST_PATTERNS[4],
+    mnemonic: ["下", "内", "外", "上"],
+  },
+};
+
+/** 课程示范和跟练使用同一个位置函数。每个整拍都是拍点，半拍到达回弹顶点。 */
+export function lessonPointAt(meter: Meter, beat: number) {
+  const pattern = LESSON_PATTERNS[meter];
+  if (meter > 2) return patternPointAt(pattern, beat);
+  if (meter === 2) {
+    const t = (beat % 2 + 2) % 2;
+    const i = Math.floor(t);
+    const part = t - i;
+    const point = pattern.ictus[part < .5 ? i : 1 - i];
+    const top = pattern.rebound[i];
+    const u = Math.sin(Math.PI * part);
+    // 经过中央的两个落点时轻轻下沉；左右两侧稍慢，形成圆弧。
+    return { x: point.x + (top.x - point.x) * u, y: point.y + (top.y - point.y) * u ** 1.5 };
+  }
+  const bottom = pattern.ictus[0], top = pattern.rebound[0];
+  const angle = (beat % 1) * 2 * Math.PI;
+  const rise = (1 - Math.cos(angle)) / 2;
+  return {
+    x: bottom.x + (top.x - bottom.x) * rise - .05 * Math.sin(angle),
+    y: bottom.y + (top.y - bottom.y) * rise,
+  };
+}

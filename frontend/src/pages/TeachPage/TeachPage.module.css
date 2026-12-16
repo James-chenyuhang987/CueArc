@@ -20,9 +20,9 @@
 
 .units {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .unit {
@@ -146,6 +146,26 @@
   color: var(--accent);
 }
 
+
+.gold { color: color-mix(in srgb, #edb566 80%, var(--ink)); }
+.arrow { white-space: nowrap; font-size: 13px; }
+.finale {
+  margin-top: 18px; width: 100%; display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap;
+  text-align: left; background: linear-gradient(120deg, color-mix(in srgb, #cf963c 12%, var(--surface)), var(--surface));
+  color: var(--ink); border-radius: 12px; border: 1px solid color-mix(in srgb, #cf963c 34%, var(--surface));
+  padding: 20px; cursor: pointer;
+}
+.finale strong { font: 500 21px var(--font-display); }
+.finale span { font-size: 14px; color: var(--ink-72); }
+.finale span:last-child { margin-left: auto; color: var(--ink); }
+.finale:hover { border-color: var(--ink-65); }
+@container (max-width: 975px) {
+  .units { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .unit { display: grid; grid-template-columns: 35% 1fr; }
+  .cover { height: 100%; border-bottom: 0; }
+  .content { padding: 14px 10px; }
+  .lesson { font-size: 13px; }
+}
 @container (max-width: 720px) {
   .units {
     grid-template-columns: 1fr;

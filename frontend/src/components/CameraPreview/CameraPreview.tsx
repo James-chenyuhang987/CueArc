@@ -41,7 +41,7 @@ export function CameraPreview({
   height,
   placeholder = "点「开始指挥」后打开摄像头",
   quiet = false,
-  showPosture = !quiet,
+  showPosture = !quiet || !!source?.teachingHands,
 }: Props) {
   const style = useTrail(s => s.style);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -68,8 +68,10 @@ export function CameraPreview({
 
     /* 每帧重取：主题可以随时切，写死在 effect 里抓一次的话，
        切过去之后这块 canvas 会保持上一套主题的颜色直到下次重挂。 */
+    const strict = source.teachingHands === "both" || source.teachingHands === "left";
+    const beatColors = source.teachingHands ? TRAIL_STYLES.comet : undefined;
     const readColors = () => ({
-      wave: TRAIL_STYLES[style].core,
+      wave: (beatColors ?? TRAIL_STYLES[style]).core,
       expr: cssVar("--expr", "#6fd6c4"),
     });
     // 减少动态效果时保留当前位置和固定半径的拍点。
@@ -77,6 +79,7 @@ export function CameraPreview({
 
     // 缓存镜像后的归一化坐标，让窗口缩放时仍能按新画幅绘制历史光迹和波纹。
     const trail: TrailPoint[] = [];
+    const exprTrail: TrailPoint[] = [];
     /**
      * 波纹的**位置**取自拍点真正发生的那一刻，**动画时钟**却从我们看见它的那一刻
      * 起算。两者必须分开：拐角要晚约 120ms 才确认，拿 `ictusAt` 当动画起点的话，
@@ -127,11 +130,22 @@ export function CameraPreview({
 
       const now = performance.now();
       const reduced = motion.matches;
+      if (source.calibration !== "ready") {
+        // 只显示当前步骤的停留进度，校准时不猜左右手，也不显示练习拍点。
+        const bar = Math.min(w * .6, 190);
+        const x = (w - bar) / 2;
+        ctx.fillStyle = "rgba(10,16,28,.72)";
+        ctx.fillRect(x - 4, h - 25, bar + 8, 13);
+        ctx.fillStyle = source.calibration === "right" ? TRAIL_STYLES.comet.core : TRAIL_STYLES.stardust.core;
+        ctx.fillRect(x, h - 21, bar * source.calibrationProgress, 5);
+        trail.length = exprTrail.length = ripples.length = 0;
+        return;
+      }
       const raw = source.lastFrame;
       const frame = raw && now - raw.t < STALE_FRAME_MS ? raw : null;
       const primaryHand = frame ? (swapHands ? frame.left : frame.right) : null;
       const exprHand = frame ? (swapHands ? frame.right : frame.left) : null;
-      const beatHand = primaryHand ?? exprHand;
+      const beatHand = strict ? primaryHand : primaryHand ?? exprHand;
       const side = !beatHand ? null : beatHand === frame?.right ? "right" : "left";
       if (!side || side !== previousSide) {
         trail.length = 0;
@@ -182,10 +196,17 @@ export function CameraPreview({
       }
 
       const flash = flashAt > 0 ? Math.max(0, 1 - (now - flashAt) / FLASH_MS) : 0;
-      if (beatHand) drawMeteor(ctx, trail, now, w, h, style, reduced, flash);
+      if (beatHand) drawMeteor(ctx, trail, now, w, h, style, reduced, flash, beatColors);
 
-      // 表情手：只给一个小点，不给光迹 —— 它不打拍子，留尾巴只会和主光迹抢注意力
-      if (exprHand && exprHand !== beatHand) {
+      // 左手专项和双手练习使用同款尾焰的暖金配色。自由指挥保留原来的小点。
+      if (strict) {
+        if (exprHand && frame) {
+          pushTrail(exprTrail, { x: 1 - exprHand.x, y: exprHand.y, t: frame.t });
+          drawMeteor(ctx, exprTrail, now, w, h, style, reduced, 0, TRAIL_STYLES.stardust);
+        } else {
+          exprTrail.length = 0;
+        }
+      } else if (exprHand && exprHand !== beatHand) {
         const x = (1 - exprHand.x) * w;
         const y = exprHand.y * h;
         ctx.fillStyle = withAlpha(colors.expr, 0.85);
@@ -198,7 +219,25 @@ export function CameraPreview({
       if (showPosture && !sceneRegion) {
         const left = leftCaption(frame?.left?.posture, frame?.t ?? now);
         const right = rightCaption(frame?.right?.posture, frame?.t ?? now);
-        if (left || right) {
+        if (frame && (strict || (source.teachingHands && frame.left && frame.right))) {
+          // 双手的状态保持在镜像画面的两侧，避免文字追着手移动。
+          ctx.font = canvasFont(12);
+          for (const side of ["left", "right"] as const) {
+            if (side === "right" && source.teachingHands === "left") continue;
+            const isLeft = side === "left";
+            const pose = isLeft ? left : right;
+            const label = (isLeft ? "左手" : "右手") + (!frame[side] ? " 未入镜" : pose ? " " + pose : "");
+            const width = Math.min(w / 2 - 32, ctx.measureText(label).width);
+            if (width <= 0 || h <= 34) continue;
+            const x = isLeft ? 8 : w - width - 28;
+            ctx.fillStyle = "rgba(10,16,28,.75)";
+            ctx.beginPath();
+            ctx.roundRect(x, h - 34, width + 20, 26, 7);
+            ctx.fill();
+            ctx.fillStyle = !frame[side] ? "#c4cbd3" : isLeft ? TRAIL_STYLES.stardust.core : TRAIL_STYLES.comet.core;
+            ctx.fillText(label, x + 10, h - 17, width);
+          }
+        } else if (left || right) {
           const hands = [left && "左手 " + left, right && "右手 " + right].filter((s): s is string => !!s);
           ctx.font = canvasFont(12);
           const label = hands.join("  ·  ");
@@ -217,7 +256,7 @@ export function CameraPreview({
         }
       }
 
-      const missing = beatHand ? "" : sceneRegion && sceneRegion !== "full"
+      const missing = strict || beatHand ? "" : sceneRegion && sceneRegion !== "full"
         ? "请把手移到亮起的半屏" : "请让手完整入镜";
       if (missing && !quiet) {
         ctx.font = canvasFont(12);

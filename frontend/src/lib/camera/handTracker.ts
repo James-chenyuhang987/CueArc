@@ -49,6 +49,8 @@ export interface HandFrame {
   /** MediaPipe 判定的左右手。null 表示这一帧没看到手。 */
   left: HandPoint | null;
   right: HandPoint | null;
+  /** 两只手标签相同时保留另一份检测结果，教学可根据前后帧消歧。 */
+  duplicate?: HandPoint;
 }
 
 export class HandTrackerError extends Error {}
@@ -231,18 +233,19 @@ export class HandTracker {
   private emit(res: HandLandmarkerResult, t: number, capturedAt?: number): void {
     let left: HandPoint | null = null;
     let right: HandPoint | null = null;
+    let duplicate: HandPoint | null = null;
     res.landmarks.forEach((lm, i) => {
       const cat = res.handedness[i]?.[0];
       if (!cat) return;
       const pt = toPoint(lm, cat.score);
       pt.posture = handPosture(res.worldLandmarks?.[i]);
-      // MediaPipe 的 handedness 是按「自拍镜像视角」判定的，也就是它说的 Left
-      // 对应用户自己的左手。这里保持它的语义，是否交换由上层决定（左撇子指挥、
-      // 以及摄像头是否做了镜像，都可能需要换）。
+      // 原始标签保留至上层。教学可通过先右后左的实测结果校准。
+      duplicate = cat.categoryName === "Left" ? left : right;
       if (cat.categoryName === "Left") left = pt;
       else right = pt;
     });
     const frame: HandFrame = { t, capturedAt, left, right };
+    if (duplicate) frame.duplicate = duplicate;
     this.listeners.forEach((cb) => cb(frame));
   }
 

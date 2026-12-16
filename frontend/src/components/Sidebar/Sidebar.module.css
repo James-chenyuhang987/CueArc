@@ -247,3 +247,12 @@
   .rail[data-compact] :is(.itemLabel, .sectionLabel) { font-size: 11px; }
   .rail[data-compact] :is(.tree, .brandName, .sectionHint) { display: none; }
 }
+.unitLabel {
+  display: flex; align-items: center; justify-content: space-between;
+  background: transparent; border: 0; padding: 6px 4px; cursor: pointer;
+  color: var(--ink-65); font-size: 12px; text-align: left;
+}
+.unitLabel::after { content: "＋"; }
+.unitLabel[aria-expanded="true"]::after { content: "−"; }
+.unitLabel:hover, .unitLabel[aria-expanded="true"] { color: var(--accent); }
+.lesson { color: var(--ink-72); }

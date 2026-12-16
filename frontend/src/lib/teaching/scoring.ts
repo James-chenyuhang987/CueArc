@@ -52,7 +52,8 @@
  * 并且偏移大到不像人的时候直接告诉用户去校准（`lib/teaching/latency.ts`）。
  */
 
-import { shapeDistance } from "../camera/beatPattern";
+import { lessonPointAt } from "./wristPatterns";
+import { dtwDistance, normalize, resample, shapeDistance } from "../camera/beatPattern";
 import type { RubricDimension, RubricItem } from "./curriculum";
 import { DIMENSIONS } from "./curriculum";
 import { ictusTimes, medianFrameIntervalMs, splitBars, splitBarsByDownbeat, type Recording } from "./recorder";
@@ -227,6 +228,7 @@ export interface SessionScore {
 }
 
 export interface ScoreOptions {
+  lessonId?: string;
   meter: Meter;
   rubric: RubricItem[];
   /** 正曲长度，不含预备拍。 */
@@ -583,7 +585,12 @@ export function scoreSession(recording: Recording, opts: ScoreOptions): SessionS
 
   // 3. 拍型准确度
   if (bars.length >= 1) {
-    const dists = bars.map((b) => shapeDistance(b.points, opts.meter));
+    // 考试保持原基准。新手跟练也接受画面中的紧凑轨迹。
+    const reference = opts.lessonId ? normalize(resample(Array.from(
+      { length: opts.meter * 32 }, (_, i) => lessonPointAt(opts.meter, i / 32)
+    ))) : null;
+    const dists = bars.map(({ points }) => Math.min(shapeDistance(points, opts.meter),
+      reference ? dtwDistance(normalize(resample(points)), reference) : Infinity));
     const d = mean(dists);
     raw.set("patternShape", {
       score: ramp(d, SHAPE_PERFECT, SHAPE_ZERO),
@@ -710,12 +717,27 @@ export function scoreSession(recording: Recording, opts: ScoreOptions): SessionS
     });
   }
 
-  // 权重归一化：评不了的维度把权重摊给其它维度，而不是当 0 分算。
-  //
-  // 课程里的维度可能**还没有实现**（左手那三维 —— 独立性、cue 准确性、动作
-  // 信息性 —— 需要能读懂左手在干什么，现在的信号还给不出来）。以前这些维度
-  // 会被 `filter` 悄悄丢掉，于是一门只考这三维的课会算出「0 分」外加一张空表。
-  // 现在照样列出来、标明原因，让人知道是功能没做，不是你打得差。
+  if (opts.lessonId === "articulation") {
+    // 比较每个两小节乐句的回弹幅度。用分位数排除偶发的追踪跳点。
+    const ranges = new Map(splitBars(rec).map(({index, points}) => {
+      const y = points.map(p => p.y).sort((a, b) => a - b);
+      return [index, y[Math.floor(.90 * y.length)] - y[Math.floor(.10 * y.length)]];
+    }));
+    const ratios: number[] = [];
+    for (const [index, height] of ranges) {
+      const next = ranges.get(index + 1);
+      if (index % 2 === 0 && height > .03 && next !== undefined) ratios.push(next / height);
+    }
+    const contrast = ratios.map(r => 100 * clamp(Math.min((1.02 - r) / .2, (r - .1) / .35), 0, 1));
+    raw.set("articulationContrast", {
+      score: contrast.length ? mean(contrast) : null,
+      detail: contrast.length ? `比较了 ${contrast.length} 组连奏和断奏，断奏的起伏约为连奏的 ${Math.round(mean(ratios) * 100)}%。` : "还没有一组完整的连奏和断奏。",
+      advice: ratios.length && mean(ratios) < .45 ? "断奏也要保留清楚的小回弹。" : "连奏带出长弧线，断奏时把回弹收小约四分之一。",
+      unavailable: contrast.length ? undefined : "请连续练完两小节",
+    });
+  }
+
+  // 无法观察的维度不扣分，权重分给可评估的项目。左手专项由 ExpressivePractice 评分。
   const items = opts.rubric;
   const usable = items.filter((r) => raw.get(r.dimension)?.score != null);
   const usableWeight = usable.reduce((s, r) => s + r.weight, 0);

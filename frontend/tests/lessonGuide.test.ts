@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LESSONS } from "../src/lib/teaching/curriculum";
+import { LESSONS, UNITS, lessonsOfUnit, findLesson, rubricInfo } from "../src/lib/teaching/curriculum";
 import { demoCount, demoFingers, demoPosition, demoTempo, lessonGuide, lessonPointAt, strokePhase } from "../src/lib/teaching/lessonGuide";
 import { canSwapFilm, filmCue, filmPlayback, lessonFilm } from "../src/lib/teaching/lessonVideos";
 import type { Meter } from "../src/lib/teaching/patterns";
 import { WRIST_PATTERNS } from "../src/lib/teaching/wristPatterns";
 
 test("all lessons have relaxed hand shapes, a music explanation and independently repeatable steps", () => {
-  assert.equal(LESSONS.length, 7);
+  assert.equal(LESSONS.length, 15);
   for (const lesson of LESSONS) {
     const meters: Meter[] = lesson.meters.length ? lesson.meters : [1];
     for (const meter of meters) {
       const { why, steps } = lessonGuide(lesson, meter);
-      assert.match(why, /指|掌|手型/);
+      assert.match(why, /腕|指|掌|手/, lesson.id);
       assert.ok(steps.length >= 3);
       assert.equal(new Set(steps.map(s => s.title)).size, steps.length);
       for (const step of steps) {
@@ -57,20 +57,20 @@ test("the batonless recordings follow the selected meter and pick-up with no unr
   for (const id of ["dynamics", "left-hand", "unknown"]) assert.equal(lessonFilm(id, 4), null);
   assert.equal(lessonFilm("patterns", 1), null);
   assert.equal(lessonFilm("upbeat-start", 2), null);
-  for (const id of ["posture", "one-beat"]) {
-    const clip = lessonFilm(id, 1)!;
-    assert.equal(clip.focus, "连续回弹");
-    assert.equal(clip.src, lessonFilm("patterns", 2)?.src);
-    assert.equal(clip.marks.length, 13);
-    assert.equal(clip.marks[0][1], 1.46);
-    assert.equal(clip.marks.at(-1)![1], 9.46);
+  for (const id of ["posture", "one-beat"]) assert.equal(lessonFilm(id, 1), null);
+  for (const lesson of LESSONS) {
+    for (const meter of lesson.meters) {
+      const film = lessonFilm(lesson.id, meter);
+      if (lesson.hands !== "right" || lesson.id === "articulation") assert.equal(film, null);
+      if (film) assert.match(film.src, new RegExp(meter + "-4"));
+    }
   }
 });
 
 test("a full up/down stroke turns at mid-beat without the old last-moment snap", () => {
-  const { steps } = lessonGuide(LESSONS[0], 1);
-  assert.equal(steps[1].to, steps[2].from);
-  assert.equal(steps[1].to, .5);
+  const { steps } = lessonGuide(findLesson("one-beat")!, 1);
+  assert.equal(steps[1].from, .5);
+  assert.equal(steps[1].to, 1);
   assert.equal(strokePhase(.34), "回弹");
   assert.equal(strokePhase(.72), "下落");
   assert.equal(strokePhase(.99), "落拍");
@@ -85,9 +85,10 @@ test("a full up/down stroke turns at mid-beat without the old last-moment snap",
 });
 
 test("12 consecutive strokes play forward at every tempo, then switch at the matching landing", () => {
-  for (const id of ["one-beat", "posture"]) for (const bpm of [48, 84, 144]) {
-    const film = lessonFilm(id, 1)!;
-    const at = (beat: number) => filmCue(film, {beat, progress: 0, playing: true}, id, 1, bpm);
+  const id = "two-beat";
+  for (const bpm of [48, 84, 144]) {
+    const film = lessonFilm(id, 2)!;
+    const at = (beat: number) => filmCue(film, {beat, progress: 0, playing: true}, id, 2, bpm);
     const first = at(0);
     let previous = first;
     for (let i = 1; i < 12 * 60; i++) {
@@ -174,8 +175,8 @@ test("meter changes and pickup count-ins point to the intended landing, includin
 });
 
 test("finger release, dynamic expansion and tempo changes share the beat clock", () => {
-  const prep = lessonGuide(LESSONS[0], 1).steps[0];
-  assert.ok(demoFingers("posture", 0, .5, 1, prep) > demoFingers("posture", 0, .5, 0, prep));
+  const prep = lessonGuide(LESSONS[0], 4).steps[0];
+  assert.ok(demoFingers("patterns", 0, .5, 1, prep) > demoFingers("patterns", 0, .5, 0, prep));
   assert.ok(demoFingers("left-hand", 4, .5, 0) < demoFingers("left-hand", 0, .5, 0));
   assert.ok(demoFingers("dynamics", 0, .8, 0) < demoFingers("dynamics", 0, .2, 0));
   for (const meter of [3, 4] as const) {
@@ -198,4 +199,19 @@ test("ordinary clock drift trims playback speed without seeking, and replay or a
   assert.equal(filmPlayback({ ...next, revision: 1 }, previous, 3.32, false).seek, true);
   assert.equal(filmPlayback({ ...next, loop: 1, time: 2.45 }, previous, 3.18, false).seek, true);
   assert.deepEqual(filmPlayback({ ...next, rate: 0 }, previous, 3.22, false), { seek: false, rate: 0 });
+});
+
+test("four progressive chapters and the recital have complete, observable grading criteria", () => {
+  assert.deepEqual(UNITS.flatMap(u => lessonsOfUnit(u.unit)), LESSONS);
+  assert.deepEqual(lessonsOfUnit(1).map(l => l.meters), [[4], [2], [3], [1]]);
+  assert.ok(lessonsOfUnit(2).every(l => l.hands === "left"));
+  assert.ok(lessonsOfUnit(3).every(l => l.hands === "both"));
+  assert.equal(lessonsOfUnit(5)[0].music.bars, 16);
+  assert.equal(findLesson("posture"), LESSONS[0]);
+  for (const l of LESSONS) {
+    assert.equal(findLesson(l.id), l);
+    assert.equal(l.music.dynamics.length, l.music.bars);
+    assert.ok(Math.abs(l.rubric.reduce((a,r) => a + r.weight, 0) - 1) < .0001);
+    for (const r of l.rubric) assert.ok(rubricInfo(l, r.dimension).label);
+  }
 });

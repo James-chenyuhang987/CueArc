@@ -233,3 +233,15 @@
   line-height: 1.6;
   color: var(--wine);
 }
+
+.calibration { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.calibration strong { color: var(--accent); font-weight: 500; }
+.calibration span { font-size: 13px; color: var(--ink-65); }
+.cueClock { grid-area: diagram; display: grid; gap: 5px; grid-template-columns: repeat(4, 1fr); padding-block: 10px; }
+.cueClock span { display: grid; place-items: center; border-radius: 50%; aspect-ratio: 1; font-size: 13px; color: var(--ink-65); background: var(--ink-5); }
+.cueClock span[data-current="true"] { background: #efbb72; color: #20180e; }
+.guideMnemonic[data-left="true"], .voice { color: color-mix(in srgb, #eda94b 72%, var(--ink)); font-size: 14px; }
+.closedGuide { display: flex; }
+.closedGuide .guideToggle { margin: 0; }
+.guideToggle { justify-self: center; }
+@container (min-width: 720px) { .cueClock { width: 100%; } }

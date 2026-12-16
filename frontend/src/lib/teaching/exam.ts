@@ -96,7 +96,7 @@ export const EXAM_PIECES: ExamPiece[] = [
       "保持四拍拍速，每次落回同一高度。第二拍向左，第三拍向右。",
     meter: 4,
     bpm: 88,
-    covers: ["posture", "patterns"],
+    covers: ["patterns"],
     rubric: [
       { dimension: "ictusTiming", weight: 0.35 },
       { dimension: "tempoStability", weight: 0.25 },
@@ -120,7 +120,7 @@ export const EXAM_PIECES: ExamPiece[] = [
       "保持三拍的速度。音乐渐强时，把挥拍的高度和宽度一起放大。",
     meter: 3,
     bpm: 116,
-    covers: ["patterns", "left-hand", "dynamics"],
+    covers: ["three-beat", "dynamics"],
     rubric: [
       { dimension: "patternShape", weight: 0.3 },
       { dimension: "dynamicsMatch", weight: 0.25 },
@@ -181,7 +181,7 @@ export const EXAM_PIECES: ExamPiece[] = [
       "跟住稳定的二拍。弦乐声部逐渐加入时，加大挥拍幅度。",
     meter: 2,
     bpm: 76,
-    covers: ["posture", "patterns", "dynamics"],
+    covers: ["two-beat", "dynamics"],
     /*
      * 力度只占 0.15：这首的力度曲线是**从配器反推的**，不是贝多芬写下的
      * （源文件所有音符 velocity 恒为 127，LilyPond 没写 \dynamics 时的默认导出）。
