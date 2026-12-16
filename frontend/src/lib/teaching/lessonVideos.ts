@@ -43,25 +43,61 @@ export interface DemoFrame {
   beat: number;
   progress: number;
   playing: boolean;
+  revision?: number;
 }
 
-export interface FilmCue { time: number; rate: number }
+export interface FilmCue { time: number; rate: number; loop: number; revision: number }
 
-/** Piecewise timing preserves the teacher's actual landings, including unequal beat intervals. */
+/** Hit the measured landings with a continuous playback rate between them. */
 export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: Meter, bpm: number,
   step?: LessonStep): FilmCue {
   const { marks, start } = film;
   const end = marks[marks.length - 1][0];
   const { beat, progress, playing } = frame;
   // A step holds on its destination. Never wrap the held last frame to a different pose.
-  const position = step && beat <= end ? beat : start + (beat - start) % (end - start);
+  const length = end - start;
+  let loop = step && beat < start ? 0 : Math.floor((beat - start) / length);
+  if (step && beat === step.to && step.from < beat && beat === start + loop * length) loop--;
+  const position = beat - loop * length;
   let i = 1;
   while (i < marks.length - 1 && marks[i][0] < position) i++;
   const [a, t1] = marks[i - 1], [b, t2] = marks[i];
-  const secondsPerBeat = (t2 - t1) / (b - a);
-  const time = t1 + (Math.max(a, Math.min(position, b)) - a) * secondsPerBeat;
+  const spanBeats = b - a;
+  const phase = Math.max(0, Math.min(1, (position - a) / spanBeats));
+  const slope = (t2 - t1) / spanBeats;
+  const tangent = (index: number) => {
+    if (index === 0 || index === marks.length - 1) return slope;
+    const [prevBeat, prevTime] = marks[index - 1];
+    const [beatAt, timeAt] = marks[index];
+    const [nextBeat, nextTime] = marks[index + 1];
+    const before = (timeAt - prevTime) / (beatAt - prevBeat);
+    const after = (nextTime - timeAt) / (nextBeat - beatAt);
+    return 2 / (1 / before + 1 / after);
+  };
+  const before = tangent(i - 1);
+  const after = tangent(i);
+  const u = 1 - phase;
+  const time = phase === 1 ? t2 : t1 + (t2 - t1) * phase * phase * (3 - 2 * phase) +
+    spanBeats * phase * u * (u * before - phase * after);
+  const velocity = slope * 6 * phase * u + before * u * (1 - 3 * phase) + after * phase * (3 * phase - 2);
   const span = step ? step.to - step.from : 1;
   const speed = span / Math.max(.85, span);
-  const rate = playing && progress < 1 ? secondsPerBeat * speed * demoTempo(beat, id, meter, bpm, step) / 60 : 0;
-  return { time, rate };
+  const rate = playing && progress < 1 ? velocity * speed * demoTempo(beat, id, meter, bpm, step) / 60 : 0;
+  return { time, rate, loop, revision: frame.revision ?? 0 };
+}
+
+const SYNC_DEADBAND = .030;
+const SEEK_DRIFT = .38;
+const MAX_RATE_TRIM = .09;
+
+/** Small drift is corrected over several frames, without disrupting video decoding. */
+export function filmPlayback(cue: FilmCue, previous: FilmCue | null, currentTime: number, seekAllowed: boolean) {
+  const drift = cue.time - currentTime;
+  const newSection = !previous || previous.revision !== cue.revision || previous.loop !== cue.loop ||
+    cue.time < previous.time - .025;
+  const seek = Math.abs(drift) > SYNC_DEADBAND &&
+    (newSection || cue.rate === 0 || (seekAllowed && Math.abs(drift) > SEEK_DRIFT));
+  const correction = Math.abs(drift) <= SYNC_DEADBAND ? 0
+    : Math.min(MAX_RATE_TRIM, Math.max(-MAX_RATE_TRIM, drift * .55));
+  return { seek, rate: cue.rate * (seek ? 1 : 1 + correction) };
 }

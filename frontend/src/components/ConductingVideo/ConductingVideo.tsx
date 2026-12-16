@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { filmCue, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
+import { filmCue, filmPlayback, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
 import type { LessonStep } from "../../lib/teaching/lessonGuide";
@@ -39,27 +39,37 @@ type PlayerStatus = "loading" | "slow" | "ready" | "blocked" | "error";
 
 function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; retry: () => void }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const previous = useRef<FilmCue | null>(null);
+  const nextCorrection = useRef(-Infinity);
+  const pendingPlay = useRef<Promise<void> | null>(null);
   const [status, setStatus] = useState<PlayerStatus>("loading");
   const failed = status === "error" || status === "blocked";
 
-  // Let the browser decode normally between landings. Seek only for a change of
-  // segment, a loop, a held pose, or when playback has drifted by several frames.
   function follow() {
     const player = ref.current;
     if (!player || failed) return;
     if (!cue.rate && !player.paused) player.pause();
     if (player.readyState < 2 || player.seeking) return;
+    const now = performance.now();
+    const action = filmPlayback(cue, previous.current, player.currentTime, now >= nextCorrection.current);
+    previous.current = cue;
     try {
-      if (cue.rate && Math.abs(player.playbackRate - cue.rate) > .008) player.playbackRate = cue.rate;
-      if (Math.abs(player.currentTime - cue.time) > (cue.rate ? .075 : .018)) {
+      if (action.seek) {
+        nextCorrection.current = now + 850;
         player.currentTime = cue.time;
+        return;
       } else if (status !== "ready") {
         setStatus("ready");
       }
-      if (cue.rate && player.paused) {
-        player.play().catch(error => {
+      if (action.rate && Math.abs(player.playbackRate - action.rate) > .012) player.playbackRate = action.rate;
+      if (action.rate && player.paused && !pendingPlay.current) {
+        const attempt = player.play();
+        pendingPlay.current = attempt;
+        void attempt.catch(error => {
           if (ref.current !== player || error.name === "AbortError") return;
           setStatus(error.name === "NotAllowedError" ? "blocked" : "error");
+        }).finally(() => {
+          if (pendingPlay.current === attempt) pendingPlay.current = null;
         });
       }
     } catch {
@@ -67,7 +77,7 @@ function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; re
       setStatus("error");
     }
   }
-  useLayoutEffect(follow, [cue.time, cue.rate, status]);
+  useLayoutEffect(follow, [cue.time, cue.rate, cue.loop, cue.revision, status]);
   useEffect(() => {
     if (status !== "loading") return;
     const id = window.setTimeout(() => setStatus("slow"), 12000);
@@ -81,10 +91,6 @@ function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; re
     <video ref={ref} src={film.src} aria-label={film.focus + " · 右手徒手示范（镜像）"}
       className={styles.mirrored} data-ready={status === "ready"} playsInline muted preload="auto"
       onLoadedData={follow} onCanPlay={follow} onSeeked={follow}
-      onWaiting={() => {
-        const player = ref.current;
-        if (player && !player.seeking && player.readyState < 2 && !failed) setStatus("loading");
-      }}
       onError={() => setStatus("error")} />
     {status !== "ready" && <div className={styles.message} role="status">
       <p>{status === "loading" ? "正在加载徒手示范…" : status === "slow" ? "加载较慢，可以先跟着动画练习。"

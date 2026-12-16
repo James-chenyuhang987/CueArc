@@ -76,9 +76,8 @@
 .diagram, .mirror { min-width: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); overflow: hidden; }
 .diagram { display: flex; flex-direction: column; }
 .mirror {
-  display: grid; grid-template-rows: auto minmax(220px, 1fr); min-height: 308px;
+  display: grid; grid-template-rows: auto minmax(220px, 1fr) auto; min-height: 308px;
 }
-.mirror p { margin: 6px 12px; font-size: 13px; color: var(--ink-80); }
 .mirror button { color: var(--accent); padding: 4px; font-size: 13px; }
 .demoHead { min-height: 46px; padding: 5px 16px; border-bottom: 1px solid var(--line); }
 .demoHead h2, .why h2 { margin: 0; font: 500 17px/1.4 var(--font-display); }

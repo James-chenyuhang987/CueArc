@@ -31,6 +31,7 @@ const INPUTS = {
 };
 type InputProfile = typeof INPUTS.camera;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const toBpm = (meter: number, ms: number) => Math.round(Math.min(168, Math.max(48, meter * 60000 / ms)));
 
 function bounds(points: Point[]) {
   let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
@@ -154,7 +155,7 @@ function matchBar(points: Sample[], closure: number, profile: InputProfile): Ges
     meter: best.meter,
     grade: clear ? "标准" : "较标准",
     posture: posture ?? (profile === INPUTS.camera ? "手型待确认" : undefined),
-    bpm: Math.round(Math.min(168, Math.max(48, best.meter * 60000 / duration))),
+    bpm: toBpm(best.meter, duration),
     intensity: Math.min(1, size / 0.78),
   };
 }
@@ -197,6 +198,7 @@ export class GestureRecognizer {
   private lastCheck = -Infinity;
   private alignUntil = -Infinity;
   private startIsLow = true;
+  private lastBar: { t: number; meter: GameMeter } | null = null;
 
   private readonly profile: InputProfile;
 
@@ -210,6 +212,7 @@ export class GestureRecognizer {
     this.lastSeen = -Infinity;
     this.lastCheck = -Infinity;
     this.alignUntil = -Infinity;
+    this.lastBar = null;
   }
 
   /** A lifted pointer ends a stroke. A tracking loss/cancel should call reset instead. */
@@ -293,6 +296,15 @@ export class GestureRecognizer {
       this.alignUntil = t + 0.25 * 60000 / result.bpm;
       this.points = [sample];
       this.stillAnchor = sample;
+      const previousBar = this.lastBar;
+      this.lastBar = { t, meter: result.meter };
+      if (this.profile === INPUTS.camera && previousBar?.meter === result.meter) {
+        // The sound can trigger as the hand returns. Between consecutive bars
+        // the early part of both triggers cancels, giving a better tempo estimate.
+        const interval = t - previousBar.t;
+        const bpm = toBpm(result.meter, interval);
+        if (Math.abs(bpm - result.bpm) < result.bpm * .24) result.bpm = bpm;
+      }
     }
     return result;
   }

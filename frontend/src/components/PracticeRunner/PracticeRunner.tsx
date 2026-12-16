@@ -14,6 +14,7 @@ import { BeatPatternDemo } from "../BeatPatternDemo/BeatPatternDemo";
 import { Button } from "../Button/Button";
 import { CameraPreview } from "../CameraPreview/CameraPreview";
 import { ScoreReport } from "../ScoreReport/ScoreReport";
+import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
 import styles from "./PracticeRunner.module.css";
 
 /**
@@ -204,19 +205,16 @@ export function PracticeRunner({
     tickRef.current = setInterval(() => {
       const b = beatIndexAt(grid, performance.now());
       setBeat(Math.floor(b));
-      setIctusCount(rec.ictusCount);
+      if (mode === "exam") {
+        setIctusCount(rec.ictusCount);
 
-      // 现打现看：刚打下去那一拍偏了多少。
-      //
-      // 这是整个跟练里唯一的**即时**反馈，也是学节拍最需要的东西 —— 一轮打完
-      // 才知道「平均晚了 60ms」是没法照着改的，你根本不记得是哪几下晚了。
-      const at = rec.lastIctusAt;
-      if (at !== null && at !== seenIctusRef.current) {
-        seenIctusRef.current = at;
-        const idx = beatIndexAt(grid, at);
-        const off = (idx - Math.round(idx)) * (60000 / grid.bpm);
-        // 差半拍以上说明它没对上任何一拍，显示出来只会误导
-        if (Math.abs(off) < 30000 / grid.bpm) setLastOffset(off);
+        const at = rec.lastIctusAt;
+        if (at !== null && at !== seenIctusRef.current) {
+          seenIctusRef.current = at;
+          const idx = beatIndexAt(grid, at);
+          const off = (idx - Math.round(idx)) * (60000 / grid.bpm);
+          if (Math.abs(off) < 30000 / grid.bpm) setLastOffset(off);
+        }
       }
 
       if (b >= 0) setPhase("running");
@@ -284,6 +282,7 @@ export function PracticeRunner({
         <CameraPreview
           source={running ? sourceRef.current : null}
           swapHands={false}
+          quiet={mode === "practice"}
           height={running ? undefined : 180}
           placeholder={selfCheck ? "双手放在胸前，一起入镜" : "让打拍手完整入镜"}
         />
@@ -316,13 +315,13 @@ export function PracticeRunner({
           {phase === "running" && (
             <>
               <span className="mono-chip">第 {barsDone + 1} / {useBars} 小节</span>
-              <span className="mono-chip">已识别 {ictusCount} 拍</span>
+              {mode === "exam" && <span className="mono-chip">已识别 {ictusCount} 拍</span>}
             </>
           )}
         </div>
       )}
 
-      {running && phase === "running" && <OffsetMeter offsetMs={lastOffset} beatMs={60000 / useBpm} />}
+      {mode === "exam" && phase === "running" && <OffsetMeter offsetMs={lastOffset} beatMs={60000 / useBpm} />}
 
       {error && <p className={styles.error}>{error}</p>}
 
@@ -342,7 +341,17 @@ export function PracticeRunner({
         </span>
       </div>
 
-      {score && <ScoreReport score={score} beatMs={60000 / useBpm} />}
+      {score && (mode === "exam" || !score.scorable ? <ScoreReport score={score} beatMs={60000 / useBpm} /> : (
+        <>
+          <PracticeFeedback total={score.total} evidence={`匹配 ${score.beats.matched} / ${score.beats.expected} 拍`}
+            measures={score.dimensions.flatMap(({ label, score, detail, advice }) =>
+              score === null ? [] : [{ label, score, detail, advice }])} />
+          <details>
+            <summary>查看逐拍数据</summary>
+            <ScoreReport score={score} beatMs={60000 / useBpm} />
+          </details>
+        </>
+      ))}
     </div>
   );
 }

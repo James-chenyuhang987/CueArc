@@ -1,56 +1,113 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
+import { mirrorFeedback, type MirrorFeedback, type MirrorFrame } from "../../lib/teaching/mirrorFeedback";
+import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
 import { CameraPreview } from "./CameraPreview";
+import styles from "./CameraPreview.module.css";
 
-/** Mounted by an explicit click only. Never run alongside the scored recorder. */
+const CAPTURE_LIMIT = 7200;
+
+type Round =
+  | { kind: "opening" }
+  | { kind: "practicing"; source: CameraIntentSource; muted: boolean }
+  | { kind: "done"; result: MirrorFeedback | null }
+  | { kind: "error"; message: string };
+
+/** Mounted by an explicit click. Samples stay in memory until the round ends. */
 export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => void }) {
-  const [source, setSource] = useState<CameraIntentSource | null>(null);
-  const [status, setStatus] = useState("正在开启摄像头…");
+  const [round, setRound] = useState<Round>({ kind: "opening" });
   const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const finishRef = useRef<() => void>();
   useEffect(() => {
     const camera = new CameraIntentSource();
     const events = new AbortController();
     const { signal } = events;
+    const frames: MirrorFrame[] = [];
+    let muted = false;
     const stop = () => {
       if (signal.aborted) return;
+      finishRef.current = undefined;
       events.abort();
       camera.stop();
     };
-    const close = () => { if (!signal.aborted) { stop(); onClose(); } };
+    const finish = () => {
+      if (signal.aborted) return;
+      const result = mirrorFeedback(frames);
+      stop();
+      setRound({ kind: "done", result });
+    };
+    const close = () => {
+      stop();
+      onClose();
+    };
     const disconnect = (message: string) => {
       if (signal.aborted) return;
+      const result = mirrorFeedback(frames);
       stop();
-      setSource(null);
-      setStatus(message);
-      setFailed(true);
+      setRound(result ? { kind: "done", result } : { kind: "error", message });
     };
-    setStatus("正在开启摄像头…");
-    setFailed(false);
+    setRound({ kind: "opening" });
     document.addEventListener("visibilitychange", () => { if (document.hidden) close(); }, { signal });
     window.addEventListener("pagehide", close, { signal });
+
+    camera.onSample(sample => {
+      const frame = camera.lastFrame;
+      if (muted || !sample.beat || !frame || signal.aborted) return;
+      const hand = frame.right ? "right" : "left";
+      if (sample.t <= (frames[frames.length - 1]?.t ?? -Infinity)) return;
+      frames.push({ t: sample.t, hand, point: sample.beat, ictusAt: sample.ictusAt });
+      if (frames.length === CAPTURE_LIMIT) finish();
+    });
     camera.start().then(() => {
       if (signal.aborted) return;
       const video = camera.tracker.videoElement;
       const stream = video?.srcObject;
       const track = stream instanceof MediaStream ? stream.getVideoTracks()[0] : null;
-      const lost = () => disconnect("摄像头已断开，请重新连接。");
+      const lost = () => disconnect("摄像头已断开，请重新连接后再练一次。");
       if (!video || !track || track.readyState === "ended") return lost();
+      const updateMute = () => {
+        muted = track.muted;
+        setRound({ kind: "practicing", source: camera, muted });
+      };
       track.addEventListener("ended", lost, { signal });
       video.addEventListener("error", lost, { signal });
-      track.addEventListener("mute", () => setStatus("画面暂停，等待摄像头恢复。"), { signal });
-      track.addEventListener("unmute", () => setStatus(""), { signal });
-      setStatus(track.muted ? "画面暂停，等待摄像头恢复。" : "");
-      setSource(camera);
+      track.addEventListener("mute", updateMute, { signal });
+      track.addEventListener("unmute", updateMute, { signal });
+      finishRef.current = finish;
+      updateMute();
     }).catch(e => disconnect(e instanceof Error ? e.message : "无法开启摄像头。"));
     return stop;
   }, [attempt, onClose]);
+
+  const source = round.kind === "practicing" ? round.source : null;
   useEffect(() => { source?.setBaseBpm(bpm); }, [source, bpm]);
+  const result = round.kind === "done" ? round.result : null;
+  if (round.kind === "opening" || round.kind === "practicing") {
+    return (
+      <>
+        <CameraPreview source={source} swapHands={false} height="100%" quiet placeholder="正在开启摄像头…" />
+        <div className={styles.mirrorActions}>
+          <span role={round.kind === "practicing" && round.muted ? "status" : undefined}>
+            {round.kind === "practicing" && round.muted ? "摄像头画面已暂停" : "按舒服的速度匀速打拍"}
+          </span>
+          <button type="button" disabled={!source} onClick={() => finishRef.current?.()}>结束并评分</button>
+        </div>
+      </>
+    );
+  }
   return (
     <>
-      <CameraPreview source={source} swapHands={false} height="100%" placeholder={status} />
-      {source && status && <p role="status">{status}</p>}
-      {failed && <button type="button" onClick={() => setAttempt(n => n + 1)}>重新开启摄像头</button>}
+      {result ? (
+        <PracticeFeedback total={result.total} measures={result.measures} evidence={`评估了 ${result.beats} 个拍点`} />
+      ) : (
+        <div className={styles.mirrorMessage} role="status">
+          <h3>{round.kind === "error" ? "摄像头不可用" : "本轮未计分"}</h3>
+          <p>{round.kind === "error" ? round.message : "请让手保持入镜，连续打至少 4 拍再结束。"}</p>
+        </div>
+      )}
+      <div className={styles.mirrorActions}>
+        <button type="button" onClick={() => setAttempt(n => n + 1)}>{round.kind === "error" ? "重新开启摄像头" : "再练一轮"}</button>
+      </div>
     </>
   );
 }

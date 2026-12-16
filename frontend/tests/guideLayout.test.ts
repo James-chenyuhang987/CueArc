@@ -13,6 +13,29 @@ const meters = [2, 3, 4] as const;
 const ratios = [16 / 9, 4 / 3, 1, 9 / 16];
 const regions: RecognitionRegion[] = ["left", "right", "full"];
 
+test("consecutive small camera bars keep the requested pace without skipping the trigger", () => {
+  const width = GUIDE_HEIGHT * 16 / 9;
+  const bpm = 96;
+  const beatMs = 60000 / bpm;
+  const recognizer = new GestureRecognizer(undefined, "camera");
+  const pattern = WRIST_PATTERNS[2];
+  const project = guideProjection(pattern, width, "full", { size: GUIDE_SIZE.default, anchor: null });
+  const matched: { bpm: number; t: number }[] = [];
+  for (let t = 0; t <= 12 * beatMs + 450; t += 1000 / 30) {
+    const p = project(patternPointAt(pattern, Math.min(12, t / beatMs)));
+    const match = recognizer.add({ x: p.x / width, y: (GUIDE_HEIGHT - p.y) / width }, t);
+    if (match) {
+      assert.equal(match.meter, 2);
+      matched.push({ bpm: match.bpm, t });
+    }
+  }
+  assert.equal(matched.length, 6);
+  for (const [i, match] of matched.entries()) {
+    assert.ok(Math.abs(match.t - (i + 1) * 2 * beatMs) < 180);
+    if (i) assert.ok(Math.abs(match.bpm - bpm) <= 4);
+  }
+});
+
 test("the camera guide starts at chest height and stays inside the chosen region, including rebounds", () => {
   for (const meter of meters) for (const ratio of ratios) for (const region of regions) {
     const pattern = WRIST_PATTERNS[meter];

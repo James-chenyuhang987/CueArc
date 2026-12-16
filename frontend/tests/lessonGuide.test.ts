@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LESSONS } from "../src/lib/teaching/curriculum";
 import { demoCount, demoFingers, demoPosition, demoTempo, lessonGuide } from "../src/lib/teaching/lessonGuide";
-import { filmCue, lessonFilm } from "../src/lib/teaching/lessonVideos";
+import { filmCue, filmPlayback, lessonFilm } from "../src/lib/teaching/lessonVideos";
 import { patternPointAt, type Meter } from "../src/lib/teaching/patterns";
 import { WRIST_PATTERNS } from "../src/lib/teaching/wristPatterns";
 
@@ -77,9 +77,12 @@ test("the video lands on each marked beat, loops at a bar line and freezes on pa
       assert.ok(Math.abs(at(beat).time - time) < 1e-6);
       const midpoint = (beat + next) / 2;
       const slow = at(midpoint, 48), fast = at(midpoint, 144);
-      assert.ok(Math.abs(slow.time - (time + seconds) / 2) < 1e-6);
+      assert.ok(slow.time > time && slow.time < seconds);
       assert.ok(Math.abs(fast.rate - 3 * slow.rate) < 1e-6);
-      assert.deepEqual(at(midpoint, 88, false), { time: slow.time, rate: 0 });
+      assert.deepEqual(at(midpoint, 88, false), { ...slow, rate: 0 });
+      if (i > 0 && beat > film.start) {
+        assert.ok(Math.abs(at(beat - .00001).rate - at(beat + .00001).rate) < .0001);
+      }
     }
     assert.equal(at(end).time, at(film.start).time);
     for (const step of lessonGuide(lesson, meter).steps) {
@@ -138,4 +141,19 @@ test("finger release, dynamic expansion and tempo changes share the beat clock",
     assert.deepEqual([tempo(0), tempo(2 * meter), tempo(4 * meter)], [100, 65, 100]);
     assert.equal(demoTempo(meter, "patterns", meter, 88), 88);
   }
+});
+
+test("ordinary clock drift trims playback speed without seeking, and replay or a loop repositions once", () => {
+  const previous = { time: 3.2, rate: 1, loop: 0, revision: 0 };
+  const next = { ...previous, time: 3.23 };
+  assert.deepEqual(filmPlayback(next, previous, 3.22, true), { seek: false, rate: 1 });
+  const lag = filmPlayback(next, previous, 3.1, true);
+  const lead = filmPlayback(next, previous, 3.36, true);
+  assert.ok(!lag.seek && lag.rate > 1 && lag.rate < 1.1);
+  assert.ok(!lead.seek && lead.rate < 1 && lead.rate > .9);
+  assert.equal(filmPlayback(next, previous, 2, true).seek, true);
+  assert.equal(filmPlayback(next, previous, 2, false).seek, false);
+  assert.equal(filmPlayback({ ...next, revision: 1 }, previous, 3.32, false).seek, true);
+  assert.equal(filmPlayback({ ...next, loop: 1, time: 2.45 }, previous, 3.18, false).seek, true);
+  assert.deepEqual(filmPlayback({ ...next, rate: 0 }, previous, 3.22, false), { seek: false, rate: 0 });
 });

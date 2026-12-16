@@ -29,6 +29,7 @@ interface Props {
   height?: number | string;
   /** 摄像头没开时显示什么。默认是「输出」页的说法，考试页那边的按钮叫别的名字。 */
   placeholder?: string;
+  quiet?: boolean;
 }
 
 export function CameraPreview({
@@ -38,6 +39,7 @@ export function CameraPreview({
   cue,
   height,
   placeholder = "点「开始指挥」后打开摄像头",
+  quiet = false,
 }: Props) {
   const style = useTrail(s => s.style);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -152,7 +154,7 @@ export function CameraPreview({
       while (ripples.length && now - ripples[0].shownAt > RIPPLE_MS) ripples.shift();
 
       // 同一组关节数据同时反馈手型和位置，不等一小节结束。
-      if (frame && !sceneRegion) {
+      if (frame && !sceneRegion && !quiet) {
         const labels = [frame.left?.posture && "左手 " + poseLabel(frame.left.posture),
           frame.right?.posture && "右手 " + poseLabel(frame.right.posture)].filter(Boolean).join("  ·  ");
         if (labels) {
@@ -205,7 +207,7 @@ export function CameraPreview({
 
       const missing = beatHand ? "" : sceneRegion && sceneRegion !== "full"
         ? "请把手移到亮起的半屏" : "请让手完整入镜";
-      if (missing) {
+      if (missing && !quiet) {
         ctx.font = canvasFont(12);
         const tw = ctx.measureText(missing).width;
         ctx.fillStyle = "rgba(20,16,21,.8)";
@@ -226,7 +228,7 @@ export function CameraPreview({
       const ctx = canvas?.getContext("2d");
       if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [source, swapHands, sceneRegion, style]);
+  }, [source, swapHands, sceneRegion, style, quiet]);
 
   return (
     <div className={styles.wrap} ref={wrapRef} style={{ height }} data-auto-height={height === undefined} data-scene={!!sceneRegion || undefined}>

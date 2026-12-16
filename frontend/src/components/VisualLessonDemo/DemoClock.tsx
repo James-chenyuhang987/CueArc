@@ -44,5 +44,5 @@ export function DemoClock({ lessonId, meter, bpm, playing, step, replay, childre
   }, [key, bpm, lessonId, meter, running, step]);
   const pos = step && !playing && clock.elapsed === 0
     ? { beat: step.to, progress: 1 } : demoPosition(clock.elapsed, lessonId, meter, step);
-  return <>{children({ ...pos, playing: running })}</>;
+  return <>{children({ ...pos, playing: running, revision: replay })}</>;
 }

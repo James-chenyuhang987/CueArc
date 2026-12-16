@@ -118,10 +118,10 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
         <section className={styles.stage} aria-label="动作示范" data-split={mirror || videosEnabled}>
           <DemoClock lessonId={lesson.id} meter={meter} bpm={bpm} playing={playing} step={step} replay={replay}>
           {frame => <>
-          {mirror ? <section className={styles.mirror} aria-label="我的手型">
+          {mirror ? <section className={styles.mirror} aria-label="对镜练习">
             <div className={styles.demoHead}>
               <h2>对镜练习</h2>
-              <button type="button" onClick={closeMirror}>关闭摄像头</button>
+              <button type="button" onClick={closeMirror}>返回示范</button>
             </div>
             <LessonMirror bpm={bpm} onClose={closeMirror} />
           </section> : videosEnabled && <ConductingVideo lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} />}
