@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import { Button } from "../Button/Button";
+import styles from "./UpdateNotice.module.css";
+
+const intervalMs = 45_000;
+
+function buildId(page: Document): string | null {
+  const script = page.querySelector('head script[type="module"][src^="/assets/"]');
+  if (!script) return null;
+  const paths = [script.getAttribute("src"), ...Array.from(
+    page.querySelectorAll('head link[rel="stylesheet"][href^="/assets/"]'),
+    link => link.getAttribute("href"),
+  )];
+  return paths.map(path => path?.split("/").pop()).join(".");
+}
+
+async function readPublishedEntry(signal: AbortSignal) {
+  const response = await fetch("/", { cache: "no-store", signal });
+  if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) return null;
+  const html = new DOMParser().parseFromString(await response.text(), "text/html");
+  return buildId(html);
+}
+
+export function UpdateNotice() {
+  const [entry, setEntry] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (entry) return;
+    const loaded = buildId(document);
+    if (!loaded) return;
+
+    const checks = new AbortController();
+    let checking = false;
+    async function check() {
+      if (document.hidden || checking) return;
+      checking = true;
+      try {
+        const published = await readPublishedEntry(checks.signal);
+        if (!checks.signal.aborted && published && published !== loaded) setEntry(published);
+      } catch {
+        // The local server can be temporarily unavailable during a rebuild.
+      } finally {
+        checking = false;
+      }
+    }
+
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", check);
+    const timer = window.setInterval(check, intervalMs);
+    void check();
+    return () => {
+      checks.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [entry]);
+
+  if (!entry) return null;
+  return (
+    <aside className={styles.notice} aria-label="CueArc 更新">
+      <span role="status">CueArc 已有更新</span>
+      <Button onClick={() => {
+        const fresh = new URL(window.location.href);
+        fresh.searchParams.set("cuearc-build", entry);
+        window.location.replace(fresh.href);
+      }}>刷新页面</Button>
+    </aside>
+  );
+}

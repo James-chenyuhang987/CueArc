@@ -4,7 +4,6 @@ set -eu
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 source scripts/launcher-macos.sh
-cuearc_select_port "${CUEARC_PORT:-}"
 python=".venv/bin/python"
 backend_pid=""
 
@@ -34,6 +33,7 @@ if [[ ! -s "$index" || ! -d frontend/dist/assets ]] ||
   npm --prefix frontend run build || fail "构建失败，请查看上方日志。"
 fi
 
+cuearc_select_port "${CUEARC_PORT:-}"
 trap stop_backend EXIT
 trap 'exit 0' INT TERM HUP
 

@@ -1,4 +1,5 @@
 import { AgentPanel } from "./components/AgentPanel/AgentPanel";
+import { UpdateNotice } from "./components/UpdateNotice/UpdateNotice";
 import { Sidebar } from "./components/Sidebar/Sidebar";
 import { WaveBackdrop } from "./components/WaveBackdrop/WaveBackdrop";
 import { HomePage } from "./pages/HomePage/HomePage";
@@ -66,6 +67,7 @@ export function App() {
       </main>
       {/* 常驻在这一层：切页时对话不能丢，而且它不属于左侧任何一个一级导航 */}
       <AgentPanel />
+      {import.meta.env.PROD && <UpdateNotice />}
     </div>
   );
 }

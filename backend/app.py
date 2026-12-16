@@ -1228,7 +1228,7 @@ async def apple_touch_icon():
 async def index():
     dist_index = FRONTEND_DIST_DIR / "index.html"
     if dist_index.exists():
-        return FileResponse(str(dist_index))
+        return FileResponse(dist_index, headers={"Cache-Control": "no-cache"})
     return JSONResponse({
         "backend": "ok",
         "hint": (
