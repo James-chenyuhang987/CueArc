@@ -22,6 +22,7 @@ const PAGES = {
   home: HomePage,
   "gesture-music": GestureMusicPage,
   teach: TeachPage,
+  "teach-advanced": TeachPage,
   "teach-lesson": LessonPage,
   "teach-exam": ExamPage,
   file: FilePage,

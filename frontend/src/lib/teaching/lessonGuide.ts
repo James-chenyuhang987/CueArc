@@ -77,6 +77,7 @@ const startingCues: Record<string, string> = {
 
 /** 手型准备是每课的第一步，复用原有预备帧，不改变第一拍的位置。 */
 export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
+  if (lesson.study) return { why: lesson.standard, steps: lesson.study.steps };
   const { why, steps } = movementGuide(lesson, meter);
   const hasSetup = steps[0].from === steps[0].to;
   const first = hasSetup ? steps[0] : prepare(0);

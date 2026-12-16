@@ -11,10 +11,12 @@ import { PracticeRunner } from "../../components/PracticeRunner/PracticeRunner";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
 import { VisualLessonDemo } from "../../components/VisualLessonDemo/VisualLessonDemo";
 import { DemoClock } from "../../components/VisualLessonDemo/DemoClock";
+import { StudyMusic } from "../../components/VisualLessonDemo/StudyMusic";
 import { Listen } from "./Listen";
 import { lessonFilm } from "../../lib/teaching/lessonVideos";
 import { recordScore } from "../../lib/teaching/progress";
-import { UNITS, rubricInfo, findLesson, lessonIndex, LESSONS, type Lesson } from "../../lib/teaching/curriculum";
+import { UNITS, rubricInfo, findLesson, LESSONS, type Lesson } from "../../lib/teaching/curriculum";
+import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import type { Meter } from "../../lib/teaching/patterns";
 import { buildSpec } from "../../lib/teaching/piece";
 import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
@@ -50,6 +52,8 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   const hasAgentMessages = useAppStore((s) => s.agentMessages.length > 0);
   const clearAgent = useAppStore((s) => s.clearAgent);
   const [sound, setSound] = useState(false);
+  const clock = useRef<AudioContext | null>(null);
+  const audioClock = lesson.study && sound ? clock : undefined;
   const [groupFour, setGroupFour] = useState(false);
   const [soundError, setSoundError] = useState(false);
   const onSoundError = useCallback(() => { setSound(false); setSoundError(true); }, []);
@@ -78,9 +82,12 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
     ? { kind: "spec", spec: buildSpec(lesson.music, { meter, bpm: lesson.bpm, id: lesson.id }) }
     : null);
   const useOrchestra = orchestral && bpm === lesson.bpm;
-  const idx = lessonIndex(lesson.id);
-  const prev = LESSONS[idx - 2];
-  const next = LESSONS[idx];
+  const lessons = lesson.study ? ADVANCED_LESSONS : LESSONS;
+  const chapter = lesson.study ? "进阶教学" : UNITS[lesson.unit - 1].title;
+  const catalog = lesson.study ? "teach-advanced" : "teach";
+  const idx = lessons.findIndex(l => l.id === lesson.id) + 1;
+  const prev = lessons[idx - 2];
+  const next = lessons[idx];
 
   useEffect(() => {
     pageRef.current?.closest("main")?.scrollTo({ top: 0 });
@@ -125,11 +132,11 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
     <article className={styles.page} ref={pageRef}>
       <header className={styles.header}>
         <div className={styles.navigation}>
-          <button type="button" title="返回" aria-label="返回上一页" onClick={() => goBack("teach")}>←</button>
-          <span className={styles.chapter} aria-label={`${UNITS[lesson.unit - 1].title}，第 ${idx} 课，共 ${LESSONS.length} 课`}>
-            {UNITS[lesson.unit - 1].title}　·　{idx} / {LESSONS.length}
+          <button type="button" title="返回" aria-label="返回上一页" onClick={() => goBack(catalog)}>←</button>
+          <span className={styles.chapter} aria-label={`${chapter}，第 ${idx} 课，共 ${lessons.length} 课`}>
+            {chapter}　·　{idx} / {lessons.length}
           </span>
-          <button type="button" className={styles.catalog} aria-label="课程目录" onClick={() => setActivePage("teach")}>目录</button>
+          <button type="button" className={styles.catalog} aria-label="课程目录" onClick={() => setActivePage(catalog)}>目录</button>
         </div>
         <div className={styles.top}>
           <h1 className={styles.title}>{lesson.title}</h1>
@@ -156,16 +163,18 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
           {soundError && <small role="status">无法播放声音，请检查浏览器的音频设置。</small>}
         </div>
         <section className={styles.stage} aria-label="动作示范" data-split={!!mirror || showExample}>
-          <DemoClock lessonId={lesson.id} meter={meter} bpm={bpm} playing={playing} step={step} replay={replay}>
+          <DemoClock lessonId={lesson.id} meter={meter} bpm={bpm} playing={playing} step={step} replay={replay} audioClock={audioClock}>
           {frame => <>
-          {sound && <Listen groupFour={groupFour} lesson={lesson} meter={meter} step={step} frame={frame} bpm={bpm} onError={onSoundError} />}
+          {sound && <Listen groupFour={groupFour} lesson={lesson} meter={meter} step={step} frame={frame} bpm={bpm}
+            onError={onSoundError} audioClock={audioClock} />}
           {mirror === "hand" ? <HandMirror onClose={closeMirror} onFreeze={freezeDemo} /> : mirror ? <section className={styles.mirror} aria-label="对镜练习">
             <div className={styles.demoHead}>
               <h2>对镜练习</h2>
               <button type="button" onClick={closeMirror}>返回示范</button>
             </div>
             <LessonMirror bpm={bpm} onClose={closeMirror} />
-          </section> : showExample && <ConductingVideo localEnabled={videosEnabled} lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} inspect={inspect} />}
+          </section> : lesson.study ? <StudyMusic study={lesson.study} step={step} frame={frame} />
+            : showExample && <ConductingVideo localEnabled={videosEnabled} lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} inspect={inspect} />}
 
           <section className={styles.diagram} aria-label="手型和拍点">
             <div className={styles.demoHead}>
@@ -232,7 +241,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
 
         <div className={styles.lessonActions}>
           {!mirror && <Button onClick={() => { setInspect(true); setMirror("hand"); }}>手型对照</Button>}
-          {!mirror && lesson.hands === "right" && !setup && <Button onClick={() => setMirror("beat")}>对镜练习</Button>}
+          {!mirror && lesson.hands === "right" && !setup && !lesson.study && <Button onClick={() => setMirror("beat")}>对镜练习</Button>}
           <Button variant={lesson.unit === 5 ? "ghost" : "primary"} aria-label="摄像头跟练" onClick={() => goToPractice(false)}>开始跟练</Button>
           <Button variant={lesson.unit === 5 ? "primary" : "ghost"} onClick={() => goToPractice(true)}>独立指挥</Button>
           {!step && lesson.unit === 1 && meter !== 1 && <Button onClick={() => setActivePage("gesture-music")}>用拍型作曲</Button>}
@@ -256,7 +265,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
             onScored={score => { if (!score) setCompleted(false); }} />
           {completed && <div className={styles.lessonActions}>
             {next ? <Button variant="primary" onClick={() => openLesson(next.id)}>下一课 · {next.title} →</Button>
-              : <Button variant="primary" onClick={() => setActivePage("teach")}>演出完成 · 回到课程</Button>}
+              : <Button variant="primary" onClick={() => setActivePage(catalog)}>{lesson.study ? "回到进阶教学" : "演出完成 · 回到课程"}</Button>}
           </div>}
         </section>
       )}
@@ -312,6 +321,9 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
           <button type="button" className={styles.next} aria-label={`下一课，${next.title}`} title={next.title}
             onClick={() => openLesson(next.id)}>下一课 · {next.title} →</button>
         )}
+        {!next && <button type="button" className={styles.next} onClick={() => setActivePage("teach-advanced")}>
+          {lesson.study ? "回到进阶教学" : "进入进阶教学 →"}
+        </button>}
       </nav>
     </article>
   );

@@ -1,4 +1,5 @@
 import type { Lesson } from "./curriculum";
+import { studyLength, studyPosition, type Study } from "./advanced";
 import { demoTempo } from "./lessonGuide";
 import { beatIndexAt, outputLatency, type BeatGrid } from "./metronome";
 import type { Meter } from "./patterns";
@@ -51,10 +52,36 @@ export function pianoBeat(ctx: AudioContext, at: number, lesson: Lesson, meter: 
   if (meter === 3 && pos !== 0) key(ctx, at, chord[2], .035, duration * .8);
 }
 
+/** Same eighth-note grid for listening and performing. Only group starts
+ * carry a bass note. For two hands, leave the upbeat and the fermata clear
+ * for the separately controlled string part. */
+export function studyPulse(ctx: AudioContext, at: number, study: Study, pulse: number, seconds: number) {
+  const pos = studyPosition(study, pulse / study.division);
+  const { absoluteBar, accent, group, spot, size, start, holding, breath } = pos;
+  const duet = study.kind === "offbeat" || study.kind === "fermata";
+  if (breath || (duet && !accent)) return;
+  const chord = chords[absoluteBar % 4];
+  const tone = melody[absoluteBar % 4][group];
+  if (accent) {
+    const length = seconds * (holding ? 1.5 : size * .86);
+    key(ctx, at, chord[group === 0 ? 0 : 1], group === 0 ? .155 : .109, length);
+    key(ctx, at, chord[tone], group === 0 ? .122 : .095, duet ? length : seconds * .98);
+  } else {
+    // A quieter arpeggio keeps the subdivision audible across a meter change.
+    const fill = spot - start === 1 ? (tone === 2 ? 3 : 2) : (tone === 4 ? 3 : 4);
+    key(ctx, at, chord[fill], .052, seconds * .81);
+  }
+}
+
 // 渐慢课按每拍的中点速度排音。显示与评分用同一张表，避免按匀速给渐慢扣分。
 export class LessonTimeline {
   readonly seconds = [0];
-  constructor(readonly id: string, readonly meter: Meter, readonly bpm: number, bars: number) {
+  constructor(readonly id: string, readonly meter: Meter, readonly bpm: number, bars: number, study?: Study) {
+    if (study) {
+      const count = studyLength(study, bars) * study.division;
+      for (let i = 1; i <= count; i++) this.seconds.push(i * 60 / (bpm * study.division));
+      return;
+    }
     for (let i = 0; i < meter * bars; ++i) {
       this.seconds.push(this.seconds[i] + 60 / demoTempo(i + .5, id, meter, bpm));
     }
@@ -83,7 +110,7 @@ export class LessonPlayer {
   readonly timeline: LessonTimeline;
   private timer?: ReturnType<typeof setInterval>;
   constructor(private lesson: Lesson, private meter: Meter, private bpm: number) {
-    this.timeline = new LessonTimeline(lesson.id, meter, bpm, lesson.music.bars);
+    this.timeline = new LessonTimeline(lesson.id, meter, bpm, lesson.music.bars, lesson.study);
   }
   async start(countInBars: number): Promise<BeatGrid> {
     const ctx = this.context;
@@ -103,6 +130,8 @@ export class LessonPlayer {
           if (n < 0) {
             key(ctx, at, n % this.meter === 0 ? 86 : 81, .1, .09);
             if (n === -1 && this.lesson.music.pickup) key(ctx, at, 69, .11, beatLength);
+          } else if (this.lesson.study) {
+            studyPulse(ctx, at, this.lesson.study, n, times[n + 1] - times[n]);
           } else pianoBeat(ctx, at, this.lesson, this.meter, n, times[n + 1] - times[n], n >= times.length - 1 - this.meter);
         }
         n++;

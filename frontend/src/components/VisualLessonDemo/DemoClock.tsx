@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { demoPosition, demoTempo, type LessonStep } from "../../lib/teaching/lessonGuide";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import type { Meter } from "../../lib/teaching/patterns";
@@ -10,11 +10,12 @@ interface Props {
   playing: boolean;
   step?: LessonStep;
   replay: number;
+  audioClock?: RefObject<AudioContext>;
   children: (frame: DemoFrame) => ReactNode;
 }
 
 /** Reset the clock without remounting a buffered video, local file or camera. */
-export function DemoClock({ lessonId, meter, bpm, playing, step, replay, children }: Props) {
+export function DemoClock({ lessonId, meter, bpm, playing, step, replay, children, audioClock }: Props) {
   const key = [lessonId, meter, step?.title, replay].join("/");
   const [clock, setClock] = useState({ key, elapsed: 0 });
   if (clock.key !== key) setClock({ key, elapsed: 0 });
@@ -34,11 +35,15 @@ export function DemoClock({ lessonId, meter, bpm, playing, step, replay, childre
     if (!running) return;
     let frame: number;
     let previous = performance.now();
+    let lastAudio = audioClock?.current?.currentTime;
     function tick(now: number) {
-      // Native video keeps playing through short main-thread delays. Count
-      // the full interval so the guide doesn't lag after a missed frame.
-      const minutes = Math.min(Math.max(now - previous, 0), 250) / 60000;
+      // An audio device can take longer than an eighth note to start. When
+      // listening to groups, advance only as fast as the audio clock.
+      const audio = audioClock?.current?.currentTime;
+      const elapsed = audio === undefined ? now - previous : (audio - (lastAudio ?? 0)) * 1000;
+      const minutes = Math.min(Math.max(elapsed, 0), 250) / 60000;
       previous = now;
+      lastAudio = audio;
       const currentTempo = tempo.current;
       setClock(current => {
         if (current.key !== key) return current;
@@ -49,7 +54,7 @@ export function DemoClock({ lessonId, meter, bpm, playing, step, replay, childre
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [key, lessonId, meter, running, step]);
+  }, [key, lessonId, meter, running, step, audioClock]);
   const pos = step && !playing && clock.elapsed === 0
     ? { beat: step.to, progress: 1 }
     : setup ? { beat: step.to, progress: Math.min(1, clock.elapsed / 2) }

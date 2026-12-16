@@ -1,5 +1,6 @@
 /** 课程按学习顺序排列。动作说明、示范和试听都可离线使用。 */
 import { expressiveLabel, expressiveRubric } from "./expressivePractice";
+import { ADVANCED_LESSONS, studyRubric, type Study } from "./advanced";
 import type { Meter } from "./patterns";
 import type { PieceMusic } from "./piece";
 
@@ -74,7 +75,8 @@ export interface RubricItem {
 export type Unit = 1 | 2 | 3 | 4 | 5;
 export interface Lesson {
   id: string;
-  unit: Unit;
+  unit: Unit | 6;
+  study?: Study;
   hands: "right" | "left" | "both";
   title: string;
   goal: string;
@@ -202,6 +204,7 @@ export const LESSONS: Lesson[] = [
 ];
 
 export function rubricInfo(lesson: Lesson, key: RubricDimension) {
+  if (lesson.study) return studyRubric(lesson.study, key === "ictusTiming");
   const base = DIMENSIONS[key];
   if (lesson.hands === "right") return base;
   const label = expressiveLabel(lesson.id, key);
@@ -215,7 +218,8 @@ export function rubricInfo(lesson: Lesson, key: RubricDimension) {
 }
 
 export function findLesson(id: string | null): Lesson | null {
-  return LESSONS.find(l => l.id === (id === "posture" ? "patterns" : id)) ?? null;
+  return LESSONS.find(l => l.id === (id === "posture" ? "patterns" : id))
+    ?? ADVANCED_LESSONS.find(l => l.id === id) ?? null;
 }
 
 export function lessonsOfUnit(unit: Unit): Lesson[] {

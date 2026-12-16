@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import { ExpressionVoice } from "../../lib/teaching/expressionVoice";
-import { pianoBeat } from "../../lib/teaching/lessonAudio";
+import { pianoBeat, studyPulse } from "../../lib/teaching/lessonAudio";
+import { studyPosition } from "../../lib/teaching/advanced";
 import { demoTempo, type LessonStep } from "../../lib/teaching/lessonGuide";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import type { Meter } from "../../lib/teaching/patterns";
@@ -12,12 +13,13 @@ interface Props {
   meter: Meter;
   bpm: number;
   frame: DemoFrame;
+  audioClock?: MutableRefObject<AudioContext | null>;
   step?: LessonStep;
   onError: () => void;
 }
 
 /** 声音跟随画面时钟，切换步骤、重播或暂停立即清理上一段。 */
-export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError }: Props) {
+export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError, audioClock }: Props) {
   const sound = useRef<{ctx: AudioContext; voice: ExpressionVoice; last: number}>();
   useEffect(() => {
     if (!frame.playing || (step && step.from === step.to)) return;
@@ -25,6 +27,7 @@ export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError }: 
     try {
       ctx = new AudioContext();
       sound.current = { ctx, voice: new ExpressionVoice(ctx), last: -1 };
+      if (audioClock) audioClock.current = ctx;
       if (ctx.state === "suspended") void ctx.resume().catch(onError);
     } catch {
       onError();
@@ -32,13 +35,28 @@ export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError }: 
     return () => {
       sound.current?.voice.stop();
       sound.current = undefined;
+      if (audioClock) audioClock.current = null;
       void ctx?.close().catch(() => {});
     };
-  }, [lesson, meter, step, frame.revision, frame.playing, onError]);
+  }, [lesson, meter, step, frame.revision, frame.playing, onError, audioClock]);
   useEffect(() => {
     const s = sound.current;
     if (!s || !frame.playing) return;
     const { beat } = frame;
+    if (lesson.study) {
+      const study = lesson.study;
+      const pos = studyPosition(study, beat, step);
+      const voice = pos.holding || (study.kind === "offbeat" && pos.t >= 9 && pos.t < 12);
+      if (s.last !== pos.pulse) {
+        const span = step ? step.to - step.from : 1;
+        const seconds = 60 / (bpm * study.division) * Math.max(.85, span) / span;
+        studyPulse(s.ctx, s.ctx.currentTime, study, pos.pulse, seconds);
+        s.last = pos.pulse;
+        if (voice) s.voice.play(Math.floor(pos.absoluteBar / 2), .72);
+      }
+      s.voice.level(voice ? .72 : 0);
+      return;
+    }
     const pulse = Math.floor(beat * (groupFour ? 2 : 1));
     const phase = beat % 8;
     if (s.last !== pulse) {

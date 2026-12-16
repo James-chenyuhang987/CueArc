@@ -1,12 +1,14 @@
 import { LESSONS } from "./curriculum";
+import { ADVANCED_LESSONS } from "./advanced";
 
-const key = "cuearc.lessonScores.v1";
+const scoreKey = (advanced: boolean) => advanced ? "cuearc.advancedScores.v1" : "cuearc.lessonScores.v1";
 
 // 只保留整轮的最高分。未完成的尝试和手部轨迹都不写入设备。
-export function readScores(): Record<string, number> {
+export function readScores(advanced = false): Record<string, number> {
   try {
-    const values = JSON.parse(localStorage.getItem(key) ?? "{}");
-    return Object.fromEntries(LESSONS.filter(({ id }) =>
+    const values = JSON.parse(localStorage.getItem(scoreKey(advanced)) ?? "{}");
+    const lessons = advanced ? ADVANCED_LESSONS : LESSONS;
+    return Object.fromEntries(lessons.filter(({ id }) =>
       Number.isFinite(values?.[id]) && values[id] >= 0 && values[id] <= 100
     ).map(({ id }) => [id, values[id]]));
   } catch { return {}; }
@@ -14,8 +16,9 @@ export function readScores(): Record<string, number> {
 
 export function recordScore(id: string, total: number) {
   try {
-    const scores = readScores();
+    const advanced = ADVANCED_LESSONS.some(l => l.id === id);
+    const scores = readScores(advanced);
     scores[id] = Math.max(scores[id] ?? 0, Math.round(total));
-    localStorage.setItem(key, JSON.stringify(scores));
+    localStorage.setItem(scoreKey(advanced), JSON.stringify(scores));
   } catch { /* 隐私浏览仍然提供本轮反馈。 */ }
 }

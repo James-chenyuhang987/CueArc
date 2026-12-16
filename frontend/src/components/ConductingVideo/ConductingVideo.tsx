@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { canSwapFilm, filmCue, filmPlayback, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
+import { canSwapFilm, filmBuffered, filmCue, filmPlayback, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
 import type { LessonStep } from "../../lib/teaching/lessonGuide";
@@ -52,25 +52,27 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
   const standby = alternate ? first : second;
   const previous = useRef<FilmCue | null>(null);
   const nextCorrection = useRef(-Infinity);
+  // Two framings share the decoder but have different loop markers.
+  useLayoutEffect(() => {
+    previous.current = null;
+    nextCorrection.current = -Infinity;
+    setBlending(false);
+  }, [film]);
   const pendingPlay = useRef<Promise<void> | null>(null);
   const [status, setStatus] = useState<PlayerStatus>("loading");
   const failed = status === "error" || status === "blocked";
   const disconnected = offline && (!preload || failed);
-  const reason = disconnected ? "当前离线" : status === "error" ? "视频暂不可用" : status === "slow" ? "视频加载较慢" : "";
+  const reason = disconnected ? "当前离线" : status === "error" ? "视频暂不可用" : status === "slow" ? "视频加载较慢"
+    : film.bufferLoop && status === "loading" ? "真人示范缓冲中" : "";
   useLayoutEffect(() => { onFallback(reason); }, [reason, onFallback]);
 
   // These clips are short. Let the current stream fill first, rather than
   // competing for bandwidth with a second decoder on slow connections.
   function checkBuffer() {
     const player = ref.current;
-    if (!player || preload) return;
-    const ranges = player.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      if (ranges.start(i) <= film.marks[0][1] && ranges.end(i) >= film.marks[film.marks.length - 1][1]) {
-        setPreload(true);
-        return;
-      }
-    }
+    if (!player || !filmBuffered(film, player.buffered)) return;
+    if (!preload) setPreload(true);
+    else if (status !== "ready") follow();
   }
 
   // Prepare the next landing off screen only after the primary stream is
@@ -102,6 +104,15 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
     const player = ref.current;
     if (!player || failed) return;
     if (!cue.rate && !player.paused) player.pause();
+    // The wide excerpt starts in the middle of the file. Seeking farther
+    // ahead on every buffering delay can freeze the lesson for many beats.
+    // Keep the synchronized hand visible while the browser fills this loop.
+    if (film.bufferLoop && player.networkState === player.NETWORK_LOADING && !filmBuffered(film, player.buffered)) {
+      if (!player.paused) player.pause();
+      if (status === "ready") setStatus("loading");
+      previous.current = null;
+      return;
+    }
     const next = standby.current;
     if (preload && !blending && next && next.readyState >= 3 && !next.seeking && !next.error &&
         canSwapFilm(cue, previous.current, next.currentTime)) {
@@ -146,7 +157,7 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
       setStatus("error");
     }
   }
-  useLayoutEffect(follow, [cue.time, cue.rate, cue.loop, cue.revision, status, alternate, preload]);
+  useLayoutEffect(follow, [film, cue.time, cue.rate, cue.loop, cue.revision, status, alternate, preload]);
   useEffect(() => {
     if (status !== "loading" || disconnected) return;
     const id = window.setTimeout(() => setStatus("slow"), 8000);
@@ -193,7 +204,9 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
 }
 
 export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, localEnabled = true }: Props) {
-  const film = lessonFilm(lesson.id, meter);
+  const duple = lesson.id === "two-beat" && meter === 2;
+  const [wide, setWide] = useState(true);
+  const film = lessonFilm(lesson.id, meter, duple && wide);
   const restart = useMemo(() => film ? filmCue(film,
     { beat: step?.from ?? film.start, playing: false, progress: 0 }, lesson.id, meter, bpm, step).time : 0,
   [film, lesson.id, meter, bpm, step]);
@@ -217,6 +230,10 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, loca
     <section className={styles.video} aria-label={file ? "本地对照" : title}>
       <header>
         <h2>{file ? "本地对照" : title}</h2>
+        {duple && !file && <div className={styles.framing} role="group" aria-label="示范挥幅">
+          <button type="button" aria-pressed={!wide} onClick={() => setWide(false)}>原幅</button>
+          <button type="button" aria-pressed={wide} onClick={() => setWide(true)}>大挥幅</button>
+        </div>}
         {localEnabled && <div className={styles.tabs}>
           {file && <button type="button" onClick={() => setFile(null)}>返回示范</button>}
           <button type="button" onClick={() => input.current?.click()}>{file ? "更换视频" : "本地视频"}</button>
@@ -227,20 +244,20 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, loca
           if (selected) setFile(selected);
         }} />
       </header>
-      <div className={styles.player} data-diagram={(!film || !!fallback) && !file}>
+      <div className={styles.player} data-wide={duple && wide && !file} data-diagram={(!film || !!fallback) && !file}>
         {file ? <LocalPlayer file={file} />
           : !film ? <TechniqueDetail lesson={lesson} frame={frame} step={step} inspect={inspect} />
           : <SyncedPlayer key={film.src + retry} film={film} restart={restart} continuous={!step} offline={offline}
             cue={filmCue(film, frame, lesson.id, meter, bpm, step)} onFallback={setFallback} />}
-        {film && !file && fallback && <RightHandDemo lesson={lesson} meter={meter} frame={frame} step={step} />}
+        {film && !file && fallback && <RightHandDemo lesson={lesson} meter={meter} frame={frame} step={step} wide={duple && wide} />}
       </div>
       {(file || film) && <footer>
         {file ? <span>{file.name} · 独立播放</span>
           : fallback ? <>
             <span role="status">{fallback} · 同步动图</span>
-            {!offline && <button type="button" onClick={() => setRetry(n => n + 1)}>重试视频</button>}
+            {!offline && fallback !== "真人示范缓冲中" && <button type="button" onClick={() => setRetry(n => n + 1)}>重试视频</button>}
           </> : film && <>
-            <span>{film.focus} · {step && step.from === step.to ? "手型定格" : "镜像跟练"}</span>
+            <span>{film.focus} · {step && step.from === step.to ? "手型定格" : "镜像跟练"}{duple && wide ? " · 练习时小幅即可" : ""}</span>
             <small>Organists Online</small>
           </>}
       </footer>}

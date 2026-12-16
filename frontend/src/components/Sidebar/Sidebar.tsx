@@ -1,5 +1,6 @@
 import { Fragment, useState, useEffect } from "react";
 import { findLesson, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
+import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import { PAGE_SECTION, SECTION_HOME, useAppStore, type PageId, type Section } from "../../state/store";
 import {
   BrowseIcon,
@@ -18,8 +19,7 @@ import { Logo } from "../Logo";
 import styles from "./Sidebar.module.css";
 
 type Icon = (props: { size?: number }) => JSX.Element;
-/** `also` 是「停在这些页面时本项也算选中」—— 课程详情页没有自己的侧栏入口。 */
-type Item = { id: PageId; label: string; icon: Icon; also?: PageId[] };
+type Item = { id: PageId; label: string; icon: Icon };
 
 /** 一级：两条并列的路径，不是父子关系 —— 想学的进教学，想玩的进体验。 */
 const SECTIONS: { id: Exclude<Section, "global">; label: string; hint: string; icon: Icon }[] = [
@@ -30,7 +30,8 @@ const SECTIONS: { id: Exclude<Section, "global">; label: string; hint: string; i
 /** 二级：按各自一级下的实际流程顺序排。 */
 const PAGES: Record<Exclude<Section, "global">, Item[]> = {
   teach: [
-    { id: "teach", label: "课程", icon: LessonIcon, also: ["teach-lesson"] },
+    { id: "teach", label: "课程", icon: LessonIcon },
+    { id: "teach-advanced", label: "进阶教学", icon: TeachIcon },
     { id: "teach-exam", label: "考试", icon: ExamIcon },
   ],
   perform: [
@@ -57,7 +58,8 @@ export function Sidebar() {
   const openLesson = useAppStore((s) => s.openLesson);
   const [chapter, setChapter] = useState<number | null>(1);
   useEffect(() => {
-    if (activePage === "teach-lesson") setChapter(findLesson(activeLessonId)?.unit ?? 1);
+    const current = findLesson(activeLessonId);
+    if (activePage === "teach-lesson" && !current?.study) setChapter(current?.unit ?? 1);
   }, [activePage, activeLessonId]);
 
   /**
@@ -69,9 +71,10 @@ export function Sidebar() {
    * 都没选。二级列表跟着一起收起来：一列没有归属的子项比高亮本身更让人犯嘀咕。
    */
   const onHome = activePage === "home";
+  const advanced = activePage === "teach-advanced" || (activePage === "teach-lesson" && !!findLesson(activeLessonId)?.study);
 
   const renderItem = (item: Item) => {
-    const on = activePage === item.id || (item.also?.includes(activePage) ?? false);
+    const on = activePage === item.id || (activePage === "teach-lesson" && item.id === (advanced ? "teach-advanced" : "teach"));
     return (
       <button
         key={item.id}
@@ -131,7 +134,19 @@ export function Sidebar() {
             {PAGES[navSection].map((item) => (
               <Fragment key={item.id}>
                 {renderItem(item)}
-                {item.id === "teach" && (
+                {item.id === "teach-advanced" && advanced && (
+                  <div className={styles.tree}>
+                    {ADVANCED_LESSONS.map((l, i) => {
+                      const current = activePage === "teach-lesson" && activeLessonId === l.id;
+                      return <button type="button" key={l.id} aria-current={current} title={l.title}
+                        className={`${styles.lesson} ${current ? styles.lessonActive : ""}`} onClick={() => openLesson(l.id)}>
+                        <span className={styles.lessonNo}>A{i + 1}</span>
+                        <span className={styles.lessonName}>{l.title}</span>
+                      </button>;
+                    })}
+                  </div>
+                )}
+                {item.id === "teach" && !advanced && (
                   <div className={styles.tree}>
                     {UNITS.map((u) => (
                       <div key={u.unit} className={styles.unit}>

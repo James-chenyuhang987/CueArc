@@ -228,3 +228,38 @@
 .start h2 { margin: 0; font: 500 23px/1.4 var(--font-display); }
 .start p { margin: 6px 0 0; color: var(--ink-76); font-size: 14px; }
 .start button { padding: 11px 16px; border: 0; border-radius: 7px; color: var(--bg); background: var(--accent); font: 500 14px var(--font-body); cursor: pointer; }
+
+.tracks {
+  margin-left: auto; padding: 4px; border: 1px solid var(--line-strong);
+  border-radius: 11px; display: flex; gap: 4px; background: var(--surface);
+}
+.tracks button {
+  padding: 9px 18px; min-height: 38px; border: 0; border-radius: 7px;
+  font: 500 15px/1.35 var(--font-body); cursor: pointer; color: var(--ink-76); background: transparent;
+}
+.tracks button[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
+.tracks button[aria-pressed="false"]:hover { color: var(--accent); }
+.advancedUnits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.studyCard {
+  display: flex; flex-direction: column; background: var(--surface); color: var(--ink);
+  border-radius: 14px; border: 1px solid var(--line-strong); overflow: hidden; padding: 0; text-align: left;
+  font: inherit; cursor: pointer; transition: border-color .15s, background .15s;
+}
+.studyCard:is(:focus-visible, :hover) { background: var(--surface-2); border-color: var(--accent); }
+.studyCover {
+  width: 100%; display: grid; place-items: center; border-bottom: 1px solid var(--line);
+  background: linear-gradient(130deg, color-mix(in srgb, var(--accent) 9%, transparent), var(--ink-3));
+}
+.staff { display: block; width: min(94%, 320px); font: 14px var(--font-mono); }
+.studyBody { padding: 14px 18px 18px; display: grid; gap: 7px; font-size: 14px; line-height: 1.55; color: var(--ink-76); }
+.studyLine { display: flex; justify-content: space-between; align-items: center; color: var(--accent); font-size: 13px; }
+.studyLine span:last-child { font: 15px var(--font-body); }
+.studyBody strong { font: 500 clamp(18px, 2.1cqw, 22px)/1.4 var(--font-display); color: var(--ink); }
+@container (max-width: 910px) {
+  .advancedUnits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 650px) {
+  .tracks { width: 100%; margin-top: 4px; }
+  .tracks button { flex: 1; padding-inline: 4px; }
+  .advancedUnits { grid-template-columns: 1fr; }
+}

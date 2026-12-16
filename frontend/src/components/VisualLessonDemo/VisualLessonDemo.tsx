@@ -5,6 +5,7 @@ import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter, Point } from "../../lib/teaching/patterns";
 import { demoCount, demoTempo, leftMotion, lessonPointAt, type LessonStep } from "../../lib/teaching/lessonGuide";
 import { HandStudy } from "../HandShapePractice/HandStudy";
+import { StudyTrace } from "./StudyMusic";
 import { handTechnique } from "../../lib/teaching/handTechnique";
 import { HandShapePractice } from "../HandShapePractice/HandShapePractice";
 import styles from "./VisualLessonDemo.module.css";
@@ -145,6 +146,10 @@ const hints: Record<string, string> = {
 
 export function VisualLessonDemo(props: Props) {
   const { lesson, meter, bpm, frame, step } = props;
+  if (lesson.study) {
+    const trace = <StudyTrace study={lesson.study} frame={frame} step={step} compact={props.inspect} />;
+    return props.inspect ? <HandStudy {...props}>{trace}</HandStudy> : trace;
+  }
   if (lesson.hands !== "right") return props.inspect
     ? <HandStudy {...props}><Phrase {...props} /></HandStudy>
     : <Phrase {...props} />;

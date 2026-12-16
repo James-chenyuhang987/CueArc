@@ -39,6 +39,7 @@ export type PageId =
   | "home"
   | "gesture-music"
   | "teach"
+  | "teach-advanced"
   | "teach-lesson"
   | "teach-exam"
   | "file"
@@ -66,6 +67,7 @@ export const PAGE_SECTION: Record<PageId, Section> = {
   "gesture-music": "perform",
   teach: "teach",
   "teach-lesson": "teach",
+  "teach-advanced": "teach",
   "teach-exam": "teach",
   file: "perform",
   formation: "perform",

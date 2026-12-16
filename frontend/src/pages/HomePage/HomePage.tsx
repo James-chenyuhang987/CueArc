@@ -2,6 +2,7 @@ import { AgentChat } from "../../components/AgentChat/AgentChat";
 import { ConductingTrace } from "../../components/ConductingTrace/ConductingTrace";
 import { ExperienceTutorial } from "../../components/ExperienceTutorial/ExperienceTutorial";
 import { LESSONS, UNITS } from "../../lib/teaching/curriculum";
+import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import { useAppStore, type PageId } from "../../state/store";
 import styles from "./HomePage.module.css";
 
@@ -81,7 +82,7 @@ export function HomePage() {
                 <p className="eyebrow">指挥教学</p>
                 <h2 className={styles.doorTitle}>从第一拍学起</h2>
               </div>
-              <span className="mono-chip">{LESSONS.length} 课</span>
+              <span className="mono-chip">{LESSONS.length} 基础 · {ADVANCED_LESSONS.length} 进阶</span>
             </div>
             <p className={styles.doorLede}>
               看示范，跟着音乐挥拍，练完查看评分。
@@ -103,6 +104,7 @@ export function HomePage() {
               >
                 进入课程 →
               </button>
+              <button type="button" className={styles.doorBtnQuiet} onClick={() => setActivePage("teach-advanced")}>进阶教学</button>
               <button
                 type="button"
                 className={styles.doorBtnQuiet}

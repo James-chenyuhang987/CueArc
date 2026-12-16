@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { readScores } from "../../lib/teaching/progress";
+import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
+import { AdvancedCatalog } from "./AdvancedCatalog";
 import { type Unit, LESSONS, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
 import { samplePattern } from "../../lib/teaching/patterns";
 import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
@@ -84,29 +86,37 @@ function UnitCover({ unit }: { unit: Unit }) {
 
 export function TeachPage() {
   const openLesson = useAppStore((s) => s.openLesson);
-  const scores = readScores();
+  const advanced = useAppStore(s => s.activePage === "teach-advanced");
+  const setPage = useAppStore(s => s.setActivePage);
+  const scores = readScores(advanced);
+  const lessons = advanced ? ADVANCED_LESSONS : LESSONS;
   const count = Object.keys(scores).length;
-  const next = LESSONS.find(l => scores[l.id] === undefined) ?? LESSONS[0];
+  const next = lessons.find(l => scores[l.id] === undefined) ?? lessons[0];
   const finale = LESSONS[LESSONS.length - 1];
   const page = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     page.current?.closest("main")?.scrollTo({ top: 0 });
-  }, []);
+  }, [advanced]);
 
   return (
     <div className={styles.page} ref={page}>
       <header className={styles.header}>
-        <h1 className="display-1">指挥教学</h1>
-        <span className={styles.count}>四章 · 毕业演出　已练 {count} / {LESSONS.length} 课</span>
+        <h1 className="display-1">{advanced ? "进阶教学" : "指挥教学"}</h1>
+        <span className={styles.count}>{advanced ? "拍子与乐句" : "四章 · 毕业演出"}　已练 {count} / {lessons.length} 课</span>
+        <div className={styles.tracks} role="group" aria-label="课程难度">
+          <button type="button" aria-pressed={!advanced} onClick={() => setPage("teach")}>基础教学</button>
+          <button type="button" aria-pressed={advanced} onClick={() => setPage("teach-advanced")}>进阶教学</button>
+        </div>
       </header>
 
       <div className={styles.start}>
         <div>
-          <h2>{count === 0 ? "从第一拍开始" : count === LESSONS.length ? "全部练完了" : "继续练习 · " + next.title}</h2>
-          <p>{count === 0 ? "先摆好手型，跟着重音落手，再试着独立指挥。" : next.goal}</p>
+          <h2>{count === 0 ? advanced ? "从六个音里听出两拍" : "从第一拍开始" : count === lessons.length ? "全部练完了" : "继续练习 · " + next.title}</h2>
+          <p>{count === 0 ? advanced ? "听清分组，练习变拍、切分和延长后的再起。" : "先摆好手型，跟着重音落手，再试着独立指挥。" : next.goal}</p>
         </div>
-        <button type="button" onClick={() => openLesson(next.id)}>{count === 0 ? "进入第一课" : count === LESSONS.length ? "重新温习" : "继续练习"} →</button>
+        <button type="button" onClick={() => openLesson(next.id)}>{count === 0 ? "进入第一课" : count === lessons.length ? "重新温习" : "继续练习"} →</button>
       </div>
+      {advanced ? <AdvancedCatalog scores={scores} /> : <>
       <div className={styles.units}>
         {UNITS.filter(u => u.unit !== 5).map((unit) => (
           <section key={unit.unit} className={styles.unit} aria-labelledby={`unit-${unit.unit}`}>
@@ -134,6 +144,7 @@ export function TeachPage() {
         <span>钢琴与弦乐 · 16 小节</span>
         <span>{scores.finale === undefined ? "进入演出" : scores.finale + " 分　再演一次"} →</span>
       </button>
+      </>}
     </div>
   );
 }

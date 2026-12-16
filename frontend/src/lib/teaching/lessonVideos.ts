@@ -4,6 +4,8 @@ import type { Meter } from "./patterns";
 export interface LessonFilm {
   src: string;
   focus: string;
+  /** Use the hand animation until the selected excerpt can loop without stalling. */
+  bufferLoop?: boolean;
   /** Measured [lesson beat, seconds in the original]. The last marker is the loop boundary. */
   marks: readonly (readonly [number, number])[];
   start: number;
@@ -17,7 +19,7 @@ function bar(name: string, focus: string, seconds: number[], first = 0, start = 
 // Source is filmed from the choir's side. Mirror only the image in the player.
 // Keep the silent lead-in and the conductor's release out of the loop.
 const patterns = {
-  2: bar("2-4-noupbeat", "二拍", [1.46, 2.07, 2.76, 3.42, 4.12, 4.76, 5.52, 6.15, 6.84, 7.48, 8.15, 8.78, 9.46]),
+  2: { ...bar("2-4-noupbeat", "二拍", [1.46, 2.07, 2.76, 3.42, 4.12, 4.76, 5.52, 6.15, 6.84, 7.48, 8.15, 8.78, 9.46]), bufferLoop: true },
   3: bar("3-4-noupbeat", "三拍", [3.23, 3.82, 4.48, 5.30, 5.88, 6.44, 7.27, 7.85, 8.47, 9.25]),
   4: bar("4-4-noupbeat", "四拍", [2.43, 3.07, 3.64, 4.30, 5.03, 5.66, 6.32, 6.96, 7.68, 8.40, 9.03, 9.64, 10.32]),
 };
@@ -25,9 +27,13 @@ const pickups = {
   3: bar("3-4withupbeat", "三拍弱起", [.94, 1.56, 2.20, 2.90, 3.47], 0, 1),
   4: bar("4-4withupbeat", "四拍弱起", [.76, 1.38, 2.02, 2.73, 3.34, 3.94], 1, 2),
 };
+// 取原片中横向往返较大的三个完整小节，首末落点接近。保留原片的每一帧和自然手型。
+const wideDuple: LessonFilm = {
+  ...patterns[2], marks: patterns[2].marks.slice(4, 11).map(([, time], i) => [i, time]),
+};
 // 只有与动作、拍号都匹配的影片才放在课堂。其余课程用同步图解。
-export function lessonFilm(id: string, meter: Meter): LessonFilm | null {
-  if (id === "two-beat" && meter === 2) return patterns[2];
+export function lessonFilm(id: string, meter: Meter, wide = false): LessonFilm | null {
+  if (id === "two-beat" && meter === 2) return wide ? wideDuple : patterns[2];
   if (id === "three-beat" && meter === 3) return patterns[3];
   if (id === "upbeat-start") return meter === 3 || meter === 4 ? pickups[meter] : null;
   if (id === "patterns" && meter !== 1) return patterns[meter];
@@ -43,6 +49,15 @@ export interface DemoFrame {
 }
 
 export interface FilmCue { time: number; rate: number; loop: number; revision: number }
+
+/** A pair of buffered end points does not imply that the intervening
+ * frames are available. Require one continuous range for the whole loop. */
+export function filmBuffered(film: LessonFilm, ranges: TimeRanges) {
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= film.marks[0][1] && ranges.end(i) >= film.marks[film.marks.length - 1][1]) return true;
+  }
+  return false;
+}
 
 /** Hit the measured landings with a continuous playback rate between them. */
 export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: Meter, bpm: number,

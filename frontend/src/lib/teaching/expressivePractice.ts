@@ -68,14 +68,14 @@ interface Phrase {
 }
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
-const median = (a: number, b: number, c: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+export const median = (a: number, b: number, c: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 const mean = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / values.length;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const between = (p: Phrase, from: number, to: number) => p.left.filter(pt => pt.at >= from && pt.at <= to);
-const center = (points: Point[]) => ({ x: mean(points.map(p => p.x)), y: mean(points.map(p => p.y)) });
+export const center = (points: Point[]) => ({ x: mean(points.map(p => p.x)), y: mean(points.map(p => p.y)) });
 const timing = (at: number | undefined, target: number) => at === undefined ? 0 : clamp((.75 - Math.abs(at - target)) / .48);
 
-function stillness(points: Point[]) {
+export function stillness(points: Point[]) {
   if (points.length < 2) return 0;
   const avg = center(points);
   return clamp((.07 - mean(points.map(pt => distance(pt, avg)))) / .048);
@@ -104,7 +104,7 @@ function detect(phrase: Phrase, task: Exercise, point: LeftPoint) {
 }
 
 // 至少覆盖七个拍位，关键动作窗口中不能有超过半拍的空白。只看时长，不按帧数加权。
-function observed(times: number[], from: number, to: number, gap = .5) {
+export function observed(times: number[], from: number, to: number, gap = .5) {
   const samples = times.filter(t => t >= from && t <= to);
   return samples.length >= 3 && samples[0] - from <= .42 && to - samples[samples.length - 1] <= .42
     && samples.every((t, i) => !i || t - samples[i - 1] <= gap);

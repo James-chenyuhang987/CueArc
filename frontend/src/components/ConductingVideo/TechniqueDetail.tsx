@@ -9,10 +9,10 @@ import styles from "./ConductingVideo.module.css";
 interface Props { lesson: Lesson; frame: DemoFrame; step?: LessonStep; inspect?: boolean }
 
 /** Keep the wrist and the complete hand visible if the recording cannot play. */
-export function RightHandDemo({ lesson, meter, frame, step }: Props & { meter: Meter }) {
+export function RightHandDemo({ lesson, meter, frame, step, wide }: Props & { meter: Meter; wide?: boolean }) {
   const pose = handTechnique(lesson.id, "right", meter, frame.beat, frame.progress, step);
   const setup = !!step && step.from === step.to;
-  const x = 190 + (lessonPointAt(meter, frame.beat).x - .5) * 220;
+  const x = 190 + (lessonPointAt(meter, frame.beat).x - .5) * (wide ? 340 : 220);
   const y = 155 - (pose.lift - .2) * 88;
   const landing = !setup && Math.min(frame.beat % 1, 1 - frame.beat % 1) < .12;
   return <svg className={styles.detail} viewBox="0 0 380 210" role="img" aria-label={`右手示范，${pose.cue}`}>

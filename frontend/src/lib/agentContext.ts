@@ -12,6 +12,7 @@
 import type { AgentContext } from "./api";
 import { totalDuration } from "./formation";
 import { findLesson, LESSONS } from "./teaching/curriculum";
+import { ADVANCED_LESSONS, studySignature } from "./teaching/advanced";
 import type { PageId } from "../state/store";
 import type { Project } from "./api";
 
@@ -20,6 +21,7 @@ const PAGE_NAMES: Record<PageId, string> = {
   home: "首页（还没进入任何一条路径）",
   teach: "指挥教学 / 课程列表",
   "teach-lesson": "指挥教学 / 课程详情",
+  "teach-advanced": "指挥教学 / 进阶教学",
   "teach-exam": "指挥教学 / 考试",
   file: "指挥体验 / 文件",
   formation: "指挥体验 / 构型",
@@ -31,15 +33,15 @@ const PAGE_NAMES: Record<PageId, string> = {
   settings: "设置",
 };
 
-function curriculumDigest(activeLessonId: string | null) {
-  const digest = LESSONS.map((l) => ({
+function curriculumDigest(activeLessonId: string | null, advanced: boolean) {
+  const active = findLesson(activeLessonId);
+  const digest = (advanced || active?.study ? ADVANCED_LESSONS : LESSONS).map((l) => ({
     单元: l.unit,
     课程: l.title,
     目标: l.goal,
     标准依据: l.standard,
-    拍号: l.meters.length ? l.meters.map((m) => `${m}/4`).join("/") : "无",
+    拍号: l.study ? studySignature(l.study) : l.meters.length ? l.meters.map((m) => `${m}/4`).join("/") : "无",
   }));
-  const active = findLesson(activeLessonId);
   if (!active) return { 课程列表: digest };
   return {
     课程列表: digest,
@@ -78,7 +80,7 @@ export function buildAgentContext(
   activeLessonId: string | null,
 ): AgentContext {
   return {
-    curriculum: curriculumDigest(page === "teach-lesson" ? activeLessonId : null),
+    curriculum: curriculumDigest(page === "teach-lesson" ? activeLessonId : null, page === "teach-advanced"),
     state: {
       当前页面: PAGE_NAMES[page],
       项目: projectDigest(project),
