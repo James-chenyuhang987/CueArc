@@ -17,19 +17,18 @@ function bar(name: string, focus: string, seconds: number[], first = 0, start = 
 // Source is filmed from the choir's side. Mirror only the image in the player.
 // Keep the silent lead-in and the conductor's release out of the loop.
 const patterns = {
-  2: bar("2-4-noupbeat", "二拍", [1.43, 2.06, 2.72, 3.43, 4.12, 4.80, 5.54, 6.15, 6.82]),
-  3: bar("3-4-noupbeat", "三拍", [3.23, 3.82, 4.48, 5.30, 5.88, 6.44, 7.27]),
+  2: bar("2-4-noupbeat", "二拍", [1.46, 2.07, 2.76, 3.42, 4.12, 4.76, 5.52, 6.15, 6.84, 7.48, 8.15, 8.78, 9.46]),
+  3: bar("3-4-noupbeat", "三拍", [3.23, 3.82, 4.48, 5.30, 5.88, 6.44, 7.27, 7.85, 8.47, 9.25]),
   4: bar("4-4-noupbeat", "四拍", [2.43, 3.07, 3.64, 4.30, 5.03, 5.66, 6.32, 6.96, 7.68, 8.40, 9.03, 9.64, 10.32]),
 };
 const pickups = {
   3: bar("3-4withupbeat", "三拍弱起", [.94, 1.56, 2.20, 2.90, 3.47], 0, 1),
   4: bar("4-4withupbeat", "四拍弱起", [.76, 1.38, 2.02, 2.73, 3.34, 3.94], 1, 2),
 };
-// Only a single rebound is shown. The right diagram subdivides it in the one-beat lesson.
-const rebound: LessonFilm = {
-  src: patterns[3].src, focus: "单次回弹", start: 0,
-  marks: [[0, 4.48], [.62, 4.84], [1, 5.30]],
-};
+// Twelve consecutive up/down strokes. The first and last land in the same
+// place. Cutting the last gesture of a three-beat bar used to jump sideways
+// and force a decoder seek on every single beat.
+const rebound = { ...patterns[2], focus: "连续回弹" };
 
 export function lessonFilm(id: string, meter: Meter): LessonFilm | null {
   if (id === "posture" || id === "one-beat") return meter === 1 ? rebound : null;
@@ -88,7 +87,14 @@ export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: M
 
 const SYNC_DEADBAND = .030;
 const SEEK_DRIFT = .38;
-const MAX_RATE_TRIM = .09;
+const MAX_RATE_TRIM = .08;
+
+/** A decoded first frame can take over at a wrap. Don't switch players to
+ * correct routine drift or if the next frame belongs to an earlier step. */
+export function canSwapFilm(cue: FilmCue, previous: FilmCue | null, standbyTime: number) {
+  if (!previous || !cue.rate || Math.abs(cue.time - standbyTime) > .070) return false;
+  return cue.loop !== previous.loop || cue.revision !== previous.revision || cue.time < previous.time - .025;
+}
 
 /** Small drift is corrected over several frames, without disrupting video decoding. */
 export function filmPlayback(cue: FilmCue, previous: FilmCue | null, currentTime: number, seekAllowed: boolean) {

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LESSONS } from "../src/lib/teaching/curriculum";
-import { demoCount, demoFingers, demoPosition, demoTempo, lessonGuide } from "../src/lib/teaching/lessonGuide";
-import { filmCue, filmPlayback, lessonFilm } from "../src/lib/teaching/lessonVideos";
-import { patternPointAt, type Meter } from "../src/lib/teaching/patterns";
+import { demoCount, demoFingers, demoPosition, demoTempo, lessonGuide, lessonPointAt, strokePhase } from "../src/lib/teaching/lessonGuide";
+import { canSwapFilm, filmCue, filmPlayback, lessonFilm } from "../src/lib/teaching/lessonVideos";
+import type { Meter } from "../src/lib/teaching/patterns";
 import { WRIST_PATTERNS } from "../src/lib/teaching/wristPatterns";
 
 test("all lessons have relaxed hand shapes, a music explanation and independently repeatable steps", () => {
@@ -25,7 +25,7 @@ test("all lessons have relaxed hand shapes, a music explanation and independentl
         assert.equal(at(duration + .65).progress, 0);
         for (let i = 0; i <= 12; i++) {
           const { beat, progress } = at(i * duration / 12);
-          const { x, y } = patternPointAt(WRIST_PATTERNS[meter], beat);
+          const { x, y } = lessonPointAt(meter, beat);
           const curl = demoFingers(lesson.id, beat, .5, progress, step);
           const px = 30 + x * 260, py = 160 - y * 142;
           assert.ok(meter === 1 ? px >= 92 && px <= 258 && py >= 19 && py <= 167
@@ -59,8 +59,50 @@ test("the batonless recordings follow the selected meter and pick-up with no unr
   assert.equal(lessonFilm("upbeat-start", 2), null);
   for (const id of ["posture", "one-beat"]) {
     const clip = lessonFilm(id, 1)!;
-    assert.equal(clip.focus, "单次回弹");
-    assert.deepEqual(clip.marks.map(([beat]) => beat), [0, .62, 1]);
+    assert.equal(clip.focus, "连续回弹");
+    assert.equal(clip.src, lessonFilm("patterns", 2)?.src);
+    assert.equal(clip.marks.length, 13);
+    assert.equal(clip.marks[0][1], 1.46);
+    assert.equal(clip.marks.at(-1)![1], 9.46);
+  }
+});
+
+test("a full up/down stroke turns at mid-beat without the old last-moment snap", () => {
+  const { steps } = lessonGuide(LESSONS[0], 1);
+  assert.equal(steps[1].to, steps[2].from);
+  assert.equal(steps[1].to, .5);
+  assert.equal(strokePhase(.34), "回弹");
+  assert.equal(strokePhase(.72), "下落");
+  assert.equal(strokePhase(.99), "落拍");
+  const height = (beat: number) => lessonPointAt(1, beat).y;
+  assert.equal(height(0), WRIST_PATTERNS[1].ictus[0].y);
+  assert.equal(height(.5), WRIST_PATTERNS[1].rebound[0].y);
+  for (let i = 0; i < 60; i++) {
+    const dy = height((i + 1) / 60) - height(i / 60);
+    assert.ok(Math.abs(dy) < .04 && (i < 30 ? dy > 0 : dy < 0));
+  }
+  assert.deepEqual(lessonPointAt(1, 0), lessonPointAt(1, 12));
+});
+
+test("12 consecutive strokes play forward at every tempo, then switch at the matching landing", () => {
+  for (const id of ["one-beat", "posture"]) for (const bpm of [48, 84, 144]) {
+    const film = lessonFilm(id, 1)!;
+    const at = (beat: number) => filmCue(film, {beat, progress: 0, playing: true}, id, 1, bpm);
+    const first = at(0);
+    let previous = first;
+    for (let i = 1; i < 12 * 60; i++) {
+      const cue = at(i / 60);
+      assert.equal(cue.loop, 0);
+      assert.ok(cue.time > previous.time && cue.time - previous.time < .02);
+      assert.ok(cue.rate > .4 && cue.rate < 2);
+      assert.ok(!canSwapFilm(cue, previous, first.time));
+      previous = cue;
+    }
+    const next = at(12.02);
+    assert.ok(canSwapFilm(next, previous, first.time));
+    assert.ok(!canSwapFilm(next, previous, first.time + .3));
+    assert.ok(!canSwapFilm({ ...next, rate: 0 }, previous, first.time));
+    assert.ok(canSwapFilm({ ...first, revision: 1 }, previous, first.time));
   }
 });
 

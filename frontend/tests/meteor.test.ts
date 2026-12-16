@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { drawMeteor, DEFAULT_TRAIL, pushTrail, TRAIL_STYLES, type TrailPoint, type TrailStyle } from "../src/lib/camera/meteor";
-import { poseLabel } from "../src/lib/camera/handPosture";
+import { poseLabel, postureCaption } from "../src/lib/camera/handPosture";
 
 test("trail history is bounded, deduplicated and restarts after frame gaps, time reversal or a large jump", () => {
   const points: TrailPoint[] = [];
@@ -55,4 +55,17 @@ test("each trail emits short-lived particles, reduced motion keeps only the curr
 
 test("hand labels describe fingers immediately without assigning a musical command", () => {
   assert.deepEqual([poseLabel("张掌"), poseLabel("半握"), poseLabel("握拳")], ["手指舒展", "手指微曲", "五指收拢"]);
+});
+
+test("the mirror caption ignores a flicker but follows sustained changes and clears a missing hand", () => {
+  const left = postureCaption(), right = postureCaption();
+  assert.equal(left("张掌", 0), "手指舒展");
+  assert.equal(right("半握", 0), "手指微曲");
+  assert.equal(left("握拳", 30), "手指舒展");
+  assert.equal(left("张掌", 60), "手指舒展");
+  assert.equal(left("半握", 90), "手指舒展");
+  assert.equal(left("半握", 210), "手指微曲");
+  assert.equal(left(undefined, 220), undefined);
+  assert.equal(left("握拳", 245), "五指收拢");
+  assert.equal(right("半握", 245), "手指微曲");
 });

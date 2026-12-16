@@ -20,7 +20,7 @@ export interface MirrorFeedback {
   measures: FeedbackMeasure[];
 }
 
-const MIN_BEATS = 4;
+export const MIRROR_MIN_BEATS = 4;
 const MAX_FRAME_GAP = 250;
 const MAX_BEAT_GAP = 2200;
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -32,17 +32,66 @@ const median = (values: number[]) => {
 const scoreBetween = (value: number, good: number, poor: number) =>
   Math.round(100 * Math.max(0, Math.min(1, (poor - value) / (poor - good))));
 
-/** Self-paced practice. Score observed landings from the same continuous run. */
+/** The counter and final feedback share the same confirmed, uninterrupted runs. */
+export class MirrorTake {
+  private readonly frames: MirrorFrame[] = [];
+  private readonly runs: number[][] = [];
+  private current: number[] = [];
+  private sectionStart = 0;
+  private nextLanding = 0;
+  private recorded = 0;
+
+  get length() { return this.frames.length; }
+
+  /** Show progress to the first four beats, then only beats that count toward the score. */
+  get beats() {
+    return this.recorded || this.current.length;
+  }
+
+  push(frame: MirrorFrame) {
+    const frames = this.frames;
+    const i = frames.length;
+    const previous = frames[i - 1];
+    if (previous && frame.t <= previous.t) return;
+    frames.push(frame);
+    if (previous && (frame.hand !== previous.hand || frame.t - previous.t > MAX_FRAME_GAP)) {
+      this.current = [];
+      this.sectionStart = this.nextLanding = i;
+    }
+    const time = frame.ictusAt;
+    if (time === null || time < frames[this.sectionStart].t || time > frame.t) return;
+
+    // Detection arrives after the turn. Use the closest frame to its original timestamp.
+    let index = this.nextLanding;
+    while (index < i && Math.abs(frames[index + 1].t - time) <= Math.abs(frames[index].t - time)) index++;
+    this.nextLanding = index;
+    const last = this.current[this.current.length - 1];
+    if (last !== undefined && index <= last) return;
+    if (last !== undefined && frames[index].t - frames[last].t > MAX_BEAT_GAP) this.current = [];
+    this.current.push(index);
+    if (this.current.length === MIRROR_MIN_BEATS) {
+      this.runs.push(this.current);
+      this.recorded += MIRROR_MIN_BEATS;
+    } else if (this.current.length > MIRROR_MIN_BEATS) this.recorded++;
+  }
+
+  finish() {
+    return scoreRuns(this.frames, this.runs);
+  }
+}
+
 export function mirrorFeedback(frames: readonly MirrorFrame[]): MirrorFeedback | null {
-  let sectionStart = 0;
-  let nextLanding = 0;
-  let run: number[] = [];
+  const take = new MirrorTake();
+  frames.forEach(frame => take.push(frame));
+  return take.finish();
+}
+
+function scoreRuns(frames: MirrorFrame[], runs: number[][]): MirrorFeedback | null {
   const intervals: number[] = [];
   const heights: { difference: number; travel: number }[] = [];
   let beats = 0;
 
-  const includeRun = () => {
-    if (run.length < MIN_BEATS) return;
+  for (const run of runs) {
     beats += run.length;
     const drops = run.map(index => frames[index]);
     const height = median(drops.map(frame => frame.point.y));
@@ -54,30 +103,7 @@ export function mirrorFeedback(frames: readonly MirrorFrame[]): MirrorFeedback |
     }
     const travel = Math.max(.045, median(sizes));
     for (const { point } of drops) heights.push({ difference: Math.abs(point.y - height), travel });
-  };
-
-  for (let i = 0; i < frames.length; i++) {
-    const frame = frames[i];
-    const previous = frames[i - 1];
-    if (previous && (frame.hand !== previous.hand || frame.t - previous.t > MAX_FRAME_GAP)) {
-      includeRun();
-      run = [];
-      sectionStart = nextLanding = i;
-    }
-    if (frame.ictusAt === null || frame.ictusAt < frames[sectionStart].t || frame.ictusAt > frame.t) continue;
-
-    // Detection arrives after the turn. Use the closest frame to its original timestamp.
-    while (nextLanding < i && Math.abs(frames[nextLanding + 1].t - frame.ictusAt) <=
-      Math.abs(frames[nextLanding].t - frame.ictusAt)) nextLanding++;
-    const last = run[run.length - 1];
-    if (last !== undefined && nextLanding <= last) continue;
-    if (last !== undefined && frames[nextLanding].t - frames[last].t > MAX_BEAT_GAP) {
-      includeRun();
-      run = [];
-    }
-    run.push(nextLanding);
   }
-  includeRun();
   if (!beats) return null;
 
   const typicalInterval = median(intervals);

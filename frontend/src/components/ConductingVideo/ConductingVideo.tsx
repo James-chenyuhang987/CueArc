@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { filmCue, filmPlayback, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { canSwapFilm, filmCue, filmPlayback, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
 import type { LessonStep } from "../../lib/teaching/lessonGuide";
@@ -37,19 +37,83 @@ function LocalPlayer({ file }: { file: File }) {
 
 type PlayerStatus = "loading" | "slow" | "ready" | "blocked" | "error";
 
-function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; retry: () => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
+function SyncedPlayer({ film, cue, restart, continuous, offline, retry }: {
+  film: LessonFilm; cue: FilmCue; restart: number; continuous: boolean; offline: boolean; retry: () => void;
+}) {
+  const first = useRef<HTMLVideoElement>(null);
+  const second = useRef<HTMLVideoElement>(null);
+  const [alternate, setAlternate] = useState(false);
+  const [preload, setPreload] = useState(false);
+  const [blending, setBlending] = useState(false);
+  const ref = alternate ? second : first;
+  const standby = alternate ? first : second;
   const previous = useRef<FilmCue | null>(null);
   const nextCorrection = useRef(-Infinity);
   const pendingPlay = useRef<Promise<void> | null>(null);
   const [status, setStatus] = useState<PlayerStatus>("loading");
   const failed = status === "error" || status === "blocked";
+  const disconnected = offline && (!preload || failed);
+
+  // These clips are short. Let the current stream fill first, rather than
+  // competing for bandwidth with a second decoder on slow connections.
+  function checkBuffer() {
+    const player = ref.current;
+    if (!player || preload) return;
+    const ranges = player.buffered;
+    for (let i = 0; i < ranges.length; i++) {
+      if (ranges.start(i) <= film.marks[0][1] && ranges.end(i) >= film.marks[film.marks.length - 1][1]) {
+        setPreload(true);
+        return;
+      }
+    }
+  }
+
+  // Prepare the next landing off screen only after the primary stream is
+  // playable. If preloading fails, the active video still works by itself.
+  function prepare() {
+    const player = standby.current;
+    if (blending || !player || player.readyState < 1 || player.error || player.seeking) return;
+    if (!player.paused) player.pause();
+    if (Math.abs(player.currentTime - restart) > .055) player.currentTime = restart;
+  }
+  useLayoutEffect(() => {
+    if (!preload || blending) return;
+    // Let the active decoder present its first frames before asking the
+    // previous decoder to seek. Cancel if the user changes steps meanwhile.
+    if (typeof window.requestIdleCallback === "function") {
+      const job = window.requestIdleCallback(prepare, { timeout: 240 });
+      return () => window.cancelIdleCallback(job);
+    }
+    const timer = window.setTimeout(prepare, 32);
+    return () => window.clearTimeout(timer);
+  }, [alternate, restart, preload, blending]);
+  useEffect(() => {
+    if (!blending) return;
+    const id = window.setTimeout(() => setBlending(false), 260);
+    return () => window.clearTimeout(id);
+  }, [blending]);
 
   function follow() {
     const player = ref.current;
     if (!player || failed) return;
     if (!cue.rate && !player.paused) player.pause();
+    const next = standby.current;
+    if (preload && !blending && next && next.readyState >= 3 && !next.seeking && !next.error &&
+        canSwapFilm(cue, previous.current, next.currentTime)) {
+      player.pause();
+      // Dissolve only across matching landings. A manual replay or a new
+      // instructional step must show its own starting pose immediately.
+      if (continuous && previous.current?.revision === cue.revision && cue.loop > previous.current.loop &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setBlending(true);
+      previous.current = cue;
+      pendingPlay.current = null;
+      setAlternate(!alternate);
+      return;
+    }
     if (player.readyState < 2 || player.seeking) return;
+    // While the first clip is buffering, the diagram already works. Browsers
+    // which suspend preloading can start immediately from the available data.
+    if (status === "loading" && cue.rate && !preload && player.networkState === player.NETWORK_LOADING) return;
     const now = performance.now();
     const action = filmPlayback(cue, previous.current, player.currentTime, now >= nextCorrection.current);
     previous.current = cue;
@@ -61,12 +125,12 @@ function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; re
       } else if (status !== "ready") {
         setStatus("ready");
       }
-      if (action.rate && Math.abs(player.playbackRate - action.rate) > .012) player.playbackRate = action.rate;
+      if (action.rate && Math.abs(player.playbackRate - action.rate) > .025) player.playbackRate = action.rate;
       if (action.rate && player.paused && !pendingPlay.current) {
         const attempt = player.play();
         pendingPlay.current = attempt;
         void attempt.catch(error => {
-          if (ref.current !== player || error.name === "AbortError") return;
+          if (pendingPlay.current !== attempt || ref.current !== player || error.name === "AbortError") return;
           setStatus(error.name === "NotAllowedError" ? "blocked" : "error");
         }).finally(() => {
           if (pendingPlay.current === attempt) pendingPlay.current = null;
@@ -77,21 +141,40 @@ function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; re
       setStatus("error");
     }
   }
-  useLayoutEffect(follow, [cue.time, cue.rate, cue.loop, cue.revision, status]);
+  useLayoutEffect(follow, [cue.time, cue.rate, cue.loop, cue.revision, status, alternate, preload]);
   useEffect(() => {
-    if (status !== "loading") return;
-    const id = window.setTimeout(() => setStatus("slow"), 12000);
+    if (status !== "loading" || disconnected) return;
+    const id = window.setTimeout(() => setStatus("slow"), 8000);
     return () => window.clearTimeout(id);
-  }, [status]);
+  }, [status, disconnected]);
   useEffect(() => {
-    const player = ref.current;
-    return () => { player?.pause(); };
-  }, []);
+    const a = first.current, b = second.current;
+    return () => { a?.pause(); b?.pause(); };
+  }, [disconnected]);
+  useEffect(() => {
+    if (disconnected) {
+      previous.current = null;
+      pendingPlay.current = null;
+      setPreload(false);
+      setAlternate(false);
+      setStatus("loading");
+    }
+  }, [disconnected]);
+  if (disconnected) return <p role="status">当前离线，可看动画或选择本地视频。</p>;
   return <>
-    <video ref={ref} src={film.src} aria-label={film.focus + " · 右手徒手示范（镜像）"}
-      className={styles.mirrored} data-ready={status === "ready"} playsInline muted preload="auto"
-      onLoadedData={follow} onCanPlay={follow} onSeeked={follow}
-      onError={() => setStatus("error")} />
+    {[first, second].map((slot, index) => {
+      const active = slot === ref;
+      return <video key={index} ref={slot} src={index === 0 || preload ? film.src : undefined}
+        aria-label={active ? film.focus + " · 右手徒手示范（镜像）" : undefined} aria-hidden={!active}
+        className={styles.mirrored} data-ready={active && status === "ready"}
+        data-outgoing={!active && blending && status === "ready"} playsInline muted preload="auto"
+        onLoadedData={active ? follow : prepare} onCanPlay={active ? follow : prepare}
+        onCanPlayThrough={active ? checkBuffer : undefined}
+        onProgress={active ? checkBuffer : undefined}
+        onSuspend={active ? follow : undefined}
+        onSeeked={active ? follow : prepare}
+        onError={active ? () => setStatus("error") : undefined} />;
+    })}
     {status !== "ready" && <div className={styles.message} role="status">
       <p>{status === "loading" ? "正在加载徒手示范…" : status === "slow" ? "加载较慢，可以先跟着动画练习。"
         : status === "blocked" ? "浏览器已暂停自动播放。" : "暂时无法播放，仍可跟着动画练习。"}</p>
@@ -107,6 +190,9 @@ function SyncedPlayer({ film, cue, retry }: { film: LessonFilm; cue: FilmCue; re
 
 export function ConductingVideo({ lesson, meter, frame, bpm, step }: Props) {
   const film = lessonFilm(lesson.id, meter);
+  const restart = useMemo(() => film ? filmCue(film,
+    { beat: step?.from ?? film.start, playing: false, progress: 0 }, lesson.id, meter, bpm, step).time : 0,
+  [film, lesson.id, meter, bpm, step]);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
   const [retry, setRetry] = useState(0);
   const [file, setFile] = useState<File | null>(null);
@@ -138,8 +224,7 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step }: Props) {
       <div className={styles.player} data-diagram={!film && !file}>
         {file ? <LocalPlayer file={file} />
           : !film ? <TechniqueDetail lesson={lesson} frame={frame} step={step} />
-          : offline ? <p role="status">当前离线，可看动画或选择本地视频。</p>
-          : <SyncedPlayer key={film.src + retry} film={film}
+          : <SyncedPlayer key={film.src + retry} film={film} restart={restart} continuous={!step} offline={offline}
             cue={filmCue(film, frame, lesson.id, meter, bpm, step)} retry={() => setRetry(n => n + 1)} />}
       </div>
       <footer>

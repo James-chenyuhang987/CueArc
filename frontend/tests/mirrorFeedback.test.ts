@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mirrorFeedback, type MirrorFrame } from "../src/lib/teaching/mirrorFeedback";
+import { MirrorTake, mirrorFeedback, type MirrorFrame } from "../src/lib/teaching/mirrorFeedback";
 
 function frames(landings: number[], heights: number[], hand: MirrorFrame["hand"] = "right"): MirrorFrame[] {
   return Array.from({ length: (landings.at(-1)! + 120 - landings[0]) / 20 + 1 }, (_, index) => {
@@ -41,4 +41,28 @@ test("mirror feedback needs four connected beats and discards unmeasured rounds"
   assert.equal(mirrorFeedback([...short, ...frames([3500, 4000, 4500], [.25, .25, .25])]), null);
   assert.equal(mirrorFeedback([...short, ...frames([2140, 2640, 3140], [.25, .25, .25], "left")]), null);
   assert.equal(mirrorFeedback(short.map(f => ({ ...f, ictusAt: null }))), null);
+});
+
+test("the live counter and final rating agree through interruptions, repeated frames and hand changes", () => {
+  const take = new MirrorTake();
+  const record = (start: number, count: number, side: MirrorFrame["hand"] = "right") => {
+    const beats = Array.from({length: count}, (_, i) => start + i * 500);
+    for (const frame of frames(beats, beats.map(() => .25), side)) {
+      take.push(frame);
+      take.push(frame);
+    }
+  };
+  record(1000, 3);
+  assert.equal(take.beats, 3);
+  assert.equal(take.finish(), null);
+  record(3000, 2);
+  assert.equal(take.beats, 2);
+  record(3700, 5, "left");
+  assert.equal(take.beats, 5);
+  record(6100, 3);
+  assert.equal(take.beats, 5);
+  record(7800, 4);
+  assert.equal(take.beats, 9);
+  assert.equal(take.finish()?.beats, take.beats);
+  assert.equal(take.finish()?.total, 100);
 });

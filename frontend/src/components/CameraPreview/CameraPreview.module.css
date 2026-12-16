@@ -79,7 +79,7 @@
   padding: 6px 16px;
   border-top: 1px solid var(--line);
 }
-.mirrorActions span { margin-inline-end: auto; color: var(--ink-72); font-size: 13px; }
+.mirrorActions span { margin-inline-end: auto; color: var(--ink-72); font-size: 13px; font-variant-numeric: tabular-nums; }
 .mirrorActions button:hover { text-decoration: underline; }
 .mirrorActions button:disabled { cursor: default; opacity: .5; text-decoration: none; }
 .mirrorMessage { display: grid; align-content: center; gap: 6px; padding: 16px; }

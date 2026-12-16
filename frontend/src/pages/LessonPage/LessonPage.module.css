@@ -152,7 +152,21 @@
   cursor: pointer;
 }
 
-.speed output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.tempo {
+  flex: none;
+  width: 80px;
+  min-height: 34px;
+  padding: 0 3px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 0;
+  border-radius: 7px;
+  color: var(--accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.tempo:disabled { background: transparent; color: var(--ink); cursor: default; }
+.tempo:enabled:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 
 .practice {
   margin-top: 32px;
@@ -256,7 +270,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pager { margin-top: 24px; align-items: flex-start; }
+.pager { margin-top: 24px; align-items: flex-start; padding-inline-end: 64px; }
 
 .pager button {
   max-width: 48%;
@@ -286,6 +300,10 @@
   .lessonActions { gap: 6px; }
   .lessonActions button { padding-inline: 10px; }
   .meters button { min-width: 30px; padding-inline: 3px; }
+}
+@container (max-width: 272px) {
+  .controls { flex-wrap: wrap; justify-content: center; }
+  .speed { flex-basis: 100%; }
 }
 @media (max-width: 600px) {
   .page { padding: 10px 12px 40px; }

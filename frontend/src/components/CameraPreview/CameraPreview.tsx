@@ -8,7 +8,7 @@ import { canvasFont } from "../../lib/canvasFont";
 import { STALE_FRAME_MS } from "../../lib/camera/handTracker";
 import { drawMeteor, pushTrail, TRAIL_STYLES, type TrailPoint } from "../../lib/camera/meteor";
 import { useTrail } from "../MeteorTrail/MeteorTrail";
-import { poseLabel } from "../../lib/camera/handPosture";
+import { postureCaption } from "../../lib/camera/handPosture";
 
 /** 水波纹的寿命。太长会和下一拍的波纹叠在一起。 */
 const RIPPLE_MS = 620;
@@ -30,6 +30,7 @@ interface Props {
   /** 摄像头没开时显示什么。默认是「输出」页的说法，考试页那边的按钮叫别的名字。 */
   placeholder?: string;
   quiet?: boolean;
+  showPosture?: boolean;
 }
 
 export function CameraPreview({
@@ -40,6 +41,7 @@ export function CameraPreview({
   height,
   placeholder = "点「开始指挥」后打开摄像头",
   quiet = false,
+  showPosture = !quiet,
 }: Props) {
   const style = useTrail(s => s.style);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -85,6 +87,8 @@ export function CameraPreview({
     let previousSide: string | null = null;
     let seenIctusAt = 0;
     let flashAt = 0;
+    const leftCaption = postureCaption();
+    const rightCaption = postureCaption();
 
     /** 回查某个时刻手在哪 —— 用于把波纹画在拍点真正发生的位置上。 */
     const positionAt = (t: number): TrailPoint | null => {
@@ -153,21 +157,6 @@ export function CameraPreview({
       }
       while (ripples.length && now - ripples[0].shownAt > RIPPLE_MS) ripples.shift();
 
-      // 同一组关节数据同时反馈手型和位置，不等一小节结束。
-      if (frame && !sceneRegion && !quiet) {
-        const labels = [frame.left?.posture && "左手 " + poseLabel(frame.left.posture),
-          frame.right?.posture && "右手 " + poseLabel(frame.right.posture)].filter(Boolean).join("  ·  ");
-        if (labels) {
-          ctx.font = canvasFont(12);
-          const width = ctx.measureText(labels).width;
-          ctx.fillStyle = "rgba(10,16,28,.75)";
-          ctx.beginPath();
-          ctx.roundRect(8, h - 34, width + 20, 26, 7);
-          ctx.fill();
-          ctx.fillStyle = "#f6faff";
-          ctx.fillText(labels, 18, h - 17);
-        }
-      }
       // ---- 水波纹 ----
       for (const r of ripples) {
         const age = (now - r.shownAt) / RIPPLE_MS;
@@ -205,6 +194,29 @@ export function CameraPreview({
         ctx.fill();
       }
 
+      // A small, descriptive label is independent of prompts and end-of-round advice.
+      if (showPosture && !sceneRegion) {
+        const left = leftCaption(frame?.left?.posture, frame?.t ?? now);
+        const right = rightCaption(frame?.right?.posture, frame?.t ?? now);
+        if (left || right) {
+          const hands = [left && "左手 " + left, right && "右手 " + right].filter((s): s is string => !!s);
+          ctx.font = canvasFont(12);
+          const label = hands.join("  ·  ");
+          const rows = ctx.measureText(label).width + 36 <= w ? [label] : hands;
+          rows.forEach((text, i) => {
+            const y = h - 34 - (rows.length - 1 - i) * 30;
+            const width = Math.min(w - 36, ctx.measureText(text).width);
+            if (width <= 0 || y < 0) return;
+            ctx.fillStyle = "rgba(10,16,28,.75)";
+            ctx.beginPath();
+            ctx.roundRect(8, y, width + 20, 26, 7);
+            ctx.fill();
+            ctx.fillStyle = "#f6faff";
+            ctx.fillText(text, 18, y + 17, width);
+          });
+        }
+      }
+
       const missing = beatHand ? "" : sceneRegion && sceneRegion !== "full"
         ? "请把手移到亮起的半屏" : "请让手完整入镜";
       if (missing && !quiet) {
@@ -228,7 +240,7 @@ export function CameraPreview({
       const ctx = canvas?.getContext("2d");
       if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [source, swapHands, sceneRegion, style, quiet]);
+  }, [source, swapHands, sceneRegion, style, quiet, showPosture]);
 
   return (
     <div className={styles.wrap} ref={wrapRef} style={{ height }} data-auto-height={height === undefined} data-scene={!!sceneRegion || undefined}>

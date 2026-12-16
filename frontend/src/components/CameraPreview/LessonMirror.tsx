@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
-import { mirrorFeedback, type MirrorFeedback, type MirrorFrame } from "../../lib/teaching/mirrorFeedback";
+import { MIRROR_MIN_BEATS, MirrorTake, type MirrorFeedback } from "../../lib/teaching/mirrorFeedback";
 import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
 import { CameraPreview } from "./CameraPreview";
 import styles from "./CameraPreview.module.css";
@@ -14,15 +14,16 @@ type Round =
   | { kind: "error"; message: string };
 
 /** Mounted by an explicit click. Samples stay in memory until the round ends. */
-export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => void }) {
+export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => void }) {
   const [round, setRound] = useState<Round>({ kind: "opening" });
   const [attempt, setAttempt] = useState(0);
+  const [beats, setBeats] = useState(0);
   const finishRef = useRef<() => void>();
   useEffect(() => {
     const camera = new CameraIntentSource();
     const events = new AbortController();
     const { signal } = events;
-    const frames: MirrorFrame[] = [];
+    const take = new MirrorTake();
     let muted = false;
     const stop = () => {
       if (signal.aborted) return;
@@ -32,7 +33,7 @@ export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => voi
     };
     const finish = () => {
       if (signal.aborted) return;
-      const result = mirrorFeedback(frames);
+      const result = take.finish();
       stop();
       setRound({ kind: "done", result });
     };
@@ -42,11 +43,10 @@ export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => voi
     };
     const disconnect = (message: string) => {
       if (signal.aborted) return;
-      const result = mirrorFeedback(frames);
+      const result = take.finish();
       stop();
       setRound(result ? { kind: "done", result } : { kind: "error", message });
     };
-    setRound({ kind: "opening" });
     document.addEventListener("visibilitychange", () => { if (document.hidden) close(); }, { signal });
     window.addEventListener("pagehide", close, { signal });
 
@@ -54,9 +54,10 @@ export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => voi
       const frame = camera.lastFrame;
       if (muted || !sample.beat || !frame || signal.aborted) return;
       const hand = frame.right ? "right" : "left";
-      if (sample.t <= (frames[frames.length - 1]?.t ?? -Infinity)) return;
-      frames.push({ t: sample.t, hand, point: sample.beat, ictusAt: sample.ictusAt });
-      if (frames.length === CAPTURE_LIMIT) finish();
+      const previous = take.beats;
+      take.push({ t: sample.t, hand, point: sample.beat, ictusAt: sample.ictusAt });
+      if (take.beats !== previous) setBeats(take.beats);
+      if (take.length === CAPTURE_LIMIT) finish();
     });
     camera.start().then(() => {
       if (signal.aborted) return;
@@ -85,10 +86,11 @@ export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => voi
   if (round.kind === "opening" || round.kind === "practicing") {
     return (
       <>
-        <CameraPreview source={source} swapHands={false} height="100%" quiet placeholder="正在开启摄像头…" />
+        <CameraPreview source={source} swapHands={false} height="100%" quiet showPosture placeholder="正在开启摄像头…" />
         <div className={styles.mirrorActions}>
           <span role={round.kind === "practicing" && round.muted ? "status" : undefined}>
-            {round.kind === "practicing" && round.muted ? "摄像头画面已暂停" : "按舒服的速度匀速打拍"}
+            {round.kind === "practicing" && round.muted ? "摄像头画面已暂停"
+              : beats < MIRROR_MIN_BEATS ? `连续打拍 · ${beats} / ${MIRROR_MIN_BEATS} 拍` : `已记录 ${beats} 拍`}
           </span>
           <button type="button" disabled={!source} onClick={() => finishRef.current?.()}>结束并评分</button>
         </div>
@@ -102,12 +104,16 @@ export function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => voi
       ) : (
         <div className={styles.mirrorMessage} role="status">
           <h3>{round.kind === "error" ? "摄像头不可用" : "本轮未计分"}</h3>
-          <p>{round.kind === "error" ? round.message : "请让手保持入镜，连续打至少 4 拍再结束。"}</p>
+          <p>{round.kind === "error" ? round.message : `请让手保持入镜，连续打至少 ${MIRROR_MIN_BEATS} 拍再结束。`}</p>
         </div>
       )}
       <div className={styles.mirrorActions}>
-        <button type="button" onClick={() => setAttempt(n => n + 1)}>{round.kind === "error" ? "重新开启摄像头" : "再练一轮"}</button>
+        <button type="button" onClick={() => {
+          setRound({ kind: "opening" });
+          setBeats(0);
+          setAttempt(n => n + 1);
+        }}>{round.kind === "error" ? "重新开启摄像头" : "再练一轮"}</button>
       </div>
     </>
   );
-}
+});

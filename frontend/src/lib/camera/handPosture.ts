@@ -24,3 +24,18 @@ export function handPosture(points: readonly Landmark[] | undefined): HandPostur
 export function poseLabel(pose: HandPosture) {
   return { 张掌: "手指舒展", 半握: "手指微曲", 握拳: "五指收拢" }[pose];
 }
+
+/** Only smooth the caption. The trail, scoring and gesture events use raw frames. */
+export function postureCaption() {
+  let shown: HandPosture | undefined;
+  let candidate: HandPosture | undefined;
+  let since = 0;
+  return (posture: HandPosture | undefined, frameTime: number) => {
+    if (candidate !== posture) {
+      candidate = posture;
+      since = frameTime;
+    }
+    if (!shown || !posture || frameTime - since >= 120) shown = posture;
+    return shown && poseLabel(shown);
+  };
+}

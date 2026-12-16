@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { demoPosition, demoTempo, type LessonStep } from "../../lib/teaching/lessonGuide";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import type { Meter } from "../../lib/teaching/patterns";
@@ -25,23 +25,29 @@ export function DemoClock({ lessonId, meter, bpm, playing, step, replay, childre
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
   const running = playing && visible;
+  // Dragging the tempo slider must not repeatedly restart the animation clock.
+  const tempo = useRef(bpm);
+  useLayoutEffect(() => { tempo.current = bpm; }, [bpm]);
   useEffect(() => {
     if (!running) return;
     let frame: number;
     let previous = performance.now();
     function tick(now: number) {
-      const minutes = Math.min(Math.max(now - previous, 0), 100) / 60000;
+      // Native video keeps playing through short main-thread delays. Count
+      // the full interval so the guide doesn't lag after a missed frame.
+      const minutes = Math.min(Math.max(now - previous, 0), 250) / 60000;
       previous = now;
+      const currentTempo = tempo.current;
       setClock(current => {
         if (current.key !== key) return current;
         const { beat } = demoPosition(current.elapsed, lessonId, meter, step);
-        return { key, elapsed: current.elapsed + minutes * demoTempo(beat, lessonId, meter, bpm, step) };
+        return { key, elapsed: current.elapsed + minutes * demoTempo(beat, lessonId, meter, currentTempo, step) };
       });
       frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [key, bpm, lessonId, meter, running, step]);
+  }, [key, lessonId, meter, running, step]);
   const pos = step && !playing && clock.elapsed === 0
     ? { beat: step.to, progress: 1 } : demoPosition(clock.elapsed, lessonId, meter, step);
   return <>{children({ ...pos, playing: running, revision: replay })}</>;

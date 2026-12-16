@@ -1,5 +1,27 @@
 import type { Lesson } from "./curriculum";
-import type { Meter } from "./patterns";
+import { patternPointAt, type Meter } from "./patterns";
+import { WRIST_PATTERNS } from "./wristPatterns";
+
+/** The recorded up/down stroke changes direction close to mid-beat. Keep
+ * this timing local to the lesson so the recognition templates stay intact. */
+const LIFT_PEAK = .5;
+export function lessonPointAt(meter: Meter, beat: number) {
+  const pattern = WRIST_PATTERNS[meter];
+  if (meter !== 1) return patternPointAt(pattern, beat);
+  const bottom = pattern.ictus[0], top = pattern.rebound[0];
+  const angle = (beat % 1) * 2 * Math.PI;
+  const rise = (1 - Math.cos(angle)) / 2;
+  return {
+    x: bottom.x + (top.x - bottom.x) * rise - .05 * Math.sin(angle),
+    y: bottom.y + (top.y - bottom.y) * rise,
+  };
+}
+
+export function strokePhase(beat: number) {
+  const phase = beat % 1;
+  if (phase < .09 || phase > .95) return "落拍";
+  return phase < LIFT_PEAK ? "回弹" : "下落";
+}
 
 export interface LessonStep {
   title: string;
@@ -47,8 +69,8 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
       why: "乐手从手腕转向的瞬间判断何时发声。手指微曲、手腕放松，落点就容易看清，回弹也能把下一拍连起来。",
       steps: [
         { title: "放松手指", instruction: "坐着或站着都可以。手放在胸前，指间留点空隙，自然弯曲。", from: 0, to: 0, fingers: [.18, .45] },
-        { title: "提腕预备", instruction: "随呼吸轻提手腕，肩和肘保持放松。", from: 0, to: .62 },
-        { title: "落到拍点", instruction: "手指保持微曲，向下落到蓝点，手腕别锁紧。", from: .62, to: 1 },
+        { title: "提腕预备", instruction: "随呼吸轻提手腕，肩和肘保持放松。", from: 0, to: LIFT_PEAK },
+        { title: "落到拍点", instruction: "手指保持微曲，向下落到蓝点，手腕别锁紧。", from: LIFT_PEAK, to: 1 },
         { title: "轻轻回弹", instruction: "碰到拍点就弹起，再落回同一高度。", from: 0, to: 1 },
       ],
     };
@@ -64,8 +86,8 @@ export function lessonGuide(lesson: Lesson, meter: Meter): Guide {
     case "one-beat": return {
       why: "快速三拍里，第一拍支撑整小节，第二、三拍顺势流过。手指放松，只给一个清楚的落点，能让旋律连贯地向前走。",
       steps: [
-        prepare(.62),
-        { title: "落在一", instruction: "心里数「一」，用手腕给出唯一的落点。", from: .62, to: 1 },
+        prepare(LIFT_PEAK),
+        { title: "落在一", instruction: "心里数「一」，用手腕给出唯一的落点。", from: LIFT_PEAK, to: 1 },
         { title: "带过二", instruction: "手腕向上回弹，数到「二」时继续走。", from: 0, to: 1 / 3 },
         { title: "接住三", instruction: "数到「三」时手腕轻轻转向，准备落到下一小节。", from: 1 / 3, to: 2 / 3 },
       ],

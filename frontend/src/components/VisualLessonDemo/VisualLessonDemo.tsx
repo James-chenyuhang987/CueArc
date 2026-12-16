@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import type { Lesson } from "../../lib/teaching/curriculum";
-import { patternPointAt, samplePattern, type Meter, type Point } from "../../lib/teaching/patterns";
-import { demoCount, demoDynamics, demoFingers, demoTempo, type LessonStep } from "../../lib/teaching/lessonGuide";
+import type { Meter, Point } from "../../lib/teaching/patterns";
+import { demoCount, demoDynamics, demoFingers, demoTempo, lessonPointAt, strokePhase, type LessonStep } from "../../lib/teaching/lessonGuide";
 import { HandShapePractice } from "../HandShapePractice/HandShapePractice";
 import styles from "./VisualLessonDemo.module.css";
 
@@ -17,6 +17,14 @@ interface Props {
 
 function plot({ x, y }: Point) {
   return { x: 30 + x * 260, y: 160 - y * 142 };
+}
+
+function route(meter: Meter, from: number, to: number) {
+  const count = Math.ceil((to - from) * 48);
+  return Array.from({ length: count + 1 }, (_, index) => {
+    const p = plot(lessonPointAt(meter, from + (to - from) * index / count));
+    return p.x.toFixed(2) + "," + p.y.toFixed(2);
+  }).join(" ");
 }
 
 // 左侧的第二条短轨迹只在预备与进入时活动。
@@ -43,18 +51,11 @@ function Trace({ meter, beat, scale, cue, plane, step }: {
   meter: Meter; beat: number; scale: number; cue: boolean; plane: boolean; step?: LessonStep;
 }) {
   const pattern = WRIST_PATTERNS[meter];
-  const points = useMemo(() => samplePattern(pattern).map(plot)
-    .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" "), [pattern]);
-  const segment = useMemo(() => {
-    if (!step || step.from === step.to) return "";
-    const count = Math.ceil((step.to - step.from) * 32);
-    return Array.from({ length: count + 1 }, (_, index) => {
-      const p = plot(patternPointAt(pattern, step.from + (step.to - step.from) * index / count));
-      return p.x.toFixed(2) + "," + p.y.toFixed(2);
-    }).join(" ");
-  }, [step, pattern]);
+  const points = useMemo(() => route(meter, 0, meter), [meter]);
+  const segment = useMemo(() => step && step.from < step.to
+    ? route(meter, step.from, step.to) : "", [meter, step]);
   const downbeat = plot(pattern.ictus[0]);
-  const tip = plot(patternPointAt(pattern, beat));
+  const tip = plot(lessonPointAt(meter, beat));
   return (
     <svg viewBox={meter === 1 ? "82 9 186 168" : "12 0 296 186"} role="img" className={styles.plot}
       aria-label={cue ? "左手提示声部进入，右手继续打四拍" : `${meter} 拍轨迹，光点沿线移动，蓝点为拍点`}>
@@ -102,7 +103,7 @@ export function VisualLessonDemo({ lesson, meter, bpm, frame, step }: Props) {
   let hint = hints[lesson.id];
   switch (lesson.id) {
     case "posture":
-      reading = beat % 1 < .08 ? "落拍" : beat % 1 < .62 ? "回弹" : "下落";
+      reading = step ? step.title : strokePhase(beat);
       break;
     case "patterns":
       reading = WRIST_PATTERNS[meter].mnemonic[current];
@@ -129,7 +130,7 @@ export function VisualLessonDemo({ lesson, meter, bpm, frame, step }: Props) {
   }
 
   const left = lesson.id === "left-hand";
-  const lift = left ? Math.max(0, 1 - Math.abs(beat % 8 - 4) / 1.6) : patternPointAt(WRIST_PATTERNS[meter], beat).y * scale;
+  const lift = left ? Math.max(0, 1 - Math.abs(beat % 8 - 4) / 1.6) : lessonPointAt(meter, beat).y * scale;
   const curl = demoFingers(lesson.id, beat, level, progress, step);
   const oneBar = lesson.id === "one-beat";
   const preparing = !!step && step.from === step.to;

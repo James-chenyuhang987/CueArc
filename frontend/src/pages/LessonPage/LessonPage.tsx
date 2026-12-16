@@ -148,12 +148,16 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
               </Button>
               <button type="button" className={styles.repeat} onClick={() => { setReplay(n => n + 1); setPlaying(true); }}
                 aria-label={step ? "重播这一步" : "从头示范"}>↺ 重播</button>
-              <label className={styles.speed}>
+              <div className={styles.speed}>
                 <input type="range" min={48} max={144} step={2} value={bpm}
                   aria-label="示范速度" aria-valuetext={`${bpm} BPM`}
                   onChange={(e) => setBpm(Number(e.target.value))} />
-                <output>{bpm} BPM</output>
-              </label>
+                <button type="button" className={styles.tempo} disabled={bpm === lesson.bpm}
+                  aria-label={`恢复原速 ${lesson.bpm} BPM`} title={`恢复原速 ${lesson.bpm} BPM`}
+                  onClick={() => setBpm(lesson.bpm)}>
+                  {bpm !== lesson.bpm && <span aria-hidden="true">↶ </span>}{bpm} BPM
+                </button>
+              </div>
             </div>
           </section>
           </>}
