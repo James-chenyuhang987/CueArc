@@ -1,8 +1,12 @@
 # macOS 源码版和启动包共用。只在未指定端口时自动切换。
 cuearc_ready() {
-  local page
+  local page checksum
   page="$(/usr/bin/curl -q -fsS --noproxy '*' --max-time 1 --max-filesize 65536 "$1" 2>/dev/null)" || return 1
-  [[ "$page" == *'<title>拍弧 CueArc</title>'* && "$page" == *'/assets/'* ]]
+  [[ "$page" == *'<title>拍弧 CueArc</title>'* && "$page" == *'/assets/'* ]] || return 1
+  [[ -z "${cuearc_expected_home:-}" || "$page" == "$cuearc_expected_home" ]] || return 1
+  # The URL changes with the built homepage so a browser can open the new assets immediately.
+  checksum="$(printf '%s' "$page" | /usr/bin/cksum)" || return 1
+  cuearc_ready_url="$1?cuearc-build=${checksum%% *}"
 }
 
 cuearc_in_use() {
@@ -32,7 +36,7 @@ cuearc_select_port() {
   for port in "${candidates[@]}"; do
     url="http://127.0.0.1:$port/"
     if cuearc_ready "$url"; then
-      cuearc_open "$url"
+      cuearc_open "$cuearc_ready_url"
       exit 0
     fi
     if ! cuearc_in_use "$port"; then

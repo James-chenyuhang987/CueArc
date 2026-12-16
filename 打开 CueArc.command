@@ -33,6 +33,7 @@ if [[ ! -s "$index" || ! -d frontend/dist/assets ]] ||
   npm --prefix frontend run build || fail "构建失败，请查看上方日志。"
 fi
 
+cuearc_expected_home="$(< "$index")"
 cuearc_select_port "${CUEARC_PORT:-}"
 trap stop_backend EXIT
 trap 'exit 0' INT TERM HUP
@@ -43,7 +44,7 @@ backend_pid=$!
 
 for ((attempt = 0; attempt < 80; attempt++)); do
   if cuearc_ready "$url"; then
-    cuearc_open "$url"
+    cuearc_open "$cuearc_ready_url"
     printf '按 Control+C 可以停止 CueArc。\n'
     wait "$backend_pid"
     exit 0

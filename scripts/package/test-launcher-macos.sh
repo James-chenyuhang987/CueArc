@@ -4,7 +4,10 @@ set -eu
 cd "$(dirname "$0")/../.."
 source scripts/launcher-macos.sh
 
-cuearc_ready() { [[ "$1" == "${ready:-}" ]]; }
+cuearc_ready() {
+  [[ "$1" == "${ready:-}" ]] || return 1
+  cuearc_ready_url="$1?cuearc-build=123"
+}
 cuearc_in_use() { [[ " $busy " == *" $1 "* ]]; }
 cuearc_open() { printf 'reuse %s\n' "$1"; }
 
@@ -17,7 +20,7 @@ cuearc_select_port "" >/dev/null
 [[ "$port" == 3011 && "$url" == "http://127.0.0.1:3011/" ]]
 
 ready="$url"
-[[ "$(cuearc_select_port "")" == "reuse $ready" ]]
+[[ "$(cuearc_select_port "")" == "reuse ${ready}?cuearc-build=123" ]]
 ready=""
 cuearc_select_port 3131
 [[ "$url" == "http://127.0.0.1:3131/" ]]

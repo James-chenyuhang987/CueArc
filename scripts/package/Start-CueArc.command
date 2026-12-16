@@ -51,7 +51,7 @@ for ((attempt=0; attempt<180; attempt++)); do
   fi
   if cuearc_ready "$url"; then
     echo "▶ CueArc 已就绪，请保留此窗口。"
-    cuearc_open "$url"
+    cuearc_open "$cuearc_ready_url"
     wait "$BACKEND_PID"
     exit $?
   fi
