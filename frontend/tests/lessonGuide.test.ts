@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LESSONS, UNITS, lessonsOfUnit, findLesson, rubricInfo } from "../src/lib/teaching/curriculum";
 import { demoCount, demoFingers, demoPosition, demoTempo, lessonGuide, lessonPointAt, strokePhase } from "../src/lib/teaching/lessonGuide";
-import { canSwapFilm, filmCue, filmPlayback, lessonFilm } from "../src/lib/teaching/lessonVideos";
+import { canSwapFilm, filmBuffered, filmCue, filmPlayback, lessonFilm } from "../src/lib/teaching/lessonVideos";
 import type { Meter } from "../src/lib/teaching/patterns";
 import { WRIST_PATTERNS } from "../src/lib/teaching/wristPatterns";
 
@@ -105,6 +105,72 @@ test("12 consecutive strokes play forward at every tempo, then switch at the mat
     assert.ok(!canSwapFilm({ ...next, rate: 0 }, previous, first.time));
     assert.ok(canSwapFilm({ ...first, revision: 1 }, previous, first.time));
   }
+});
+
+test("the three-beat take plays at one rate through each return stroke and across repeats", () => {
+  const film = lessonFilm("three-beat", 3)!;
+  const measured = [5.30, 5.87, 6.50, 7.27, 7.87, 8.43, 9.27, 9.87, 10.50, 11.30];
+  for (const bpm of [48, 94, 96, 98, 144]) {
+    const at = (beat: number) => filmCue(film, { beat, progress: 0, playing: true }, "three-beat", 3, bpm);
+    let previous = at(0);
+    for (let i = 1; i <= 27 * 60; i++) {
+      const cue = at(i / 60);
+      assert.ok(Math.abs(cue.rate - bpm / 90) < 1e-8);
+      assert.equal(cue.rate, previous.rate);
+      if (cue.loop === previous.loop) {
+        assert.ok(Math.abs(cue.time - previous.time - 1 / 90) < 1e-8);
+        const jitter = .055 * Math.sin(i / 20);
+        assert.deepEqual(filmPlayback(cue, previous, cue.time + jitter, true), { seek: false, rate: cue.rate });
+      } else {
+        assert.equal(cue.time, at(0).time);
+        assert.ok(canSwapFilm(cue, previous, at(0).time + .025));
+      }
+      previous = cue;
+    }
+    // The human gesture leads or follows the grid slightly. Keep all nine
+    // beats within the same short window, with no accumulating phase error.
+    for (const [index, seconds] of measured.entries()) {
+      const time = index === 9 ? at(9 - 1e-6).time : at(index).time;
+      assert.ok(Math.abs(time - seconds) < .14);
+    }
+    assert.equal(previous.loop, 3);
+  }
+});
+
+test("isolated three-beat strokes use their actual landing, even on the first frame and after replay", () => {
+  const lesson = findLesson("three-beat")!;
+  const film = lessonFilm(lesson.id, 3)!;
+  for (const [i, step] of lessonGuide(lesson, 3).steps.entries()) {
+    const at = (progress: number) => filmCue(film, { beat: step.from + progress * (step.to - step.from),
+      progress, playing: true }, lesson.id, 3, lesson.bpm, step);
+    const initial = at(0), held = at(1);
+    assert.ok(Math.abs(held.time - [6.885, 7.27, 5.87, 6.50, 7.27][i]) < 1e-8);
+    assert.equal(held.rate, 0);
+    for (const p of [.01, .5, .99]) {
+      assert.equal(at(p).rate, initial.rate);
+      assert.ok(Math.abs(at(p).time - ((1-p) * initial.time + p * held.time)) < 1e-8);
+    }
+    if (i > 0) assert.ok(canSwapFilm(initial, held, initial.time));
+  }
+});
+
+test("the three-beat backup needs one buffered interval including the hidden lead-in", () => {
+  const film = lessonFilm("three-beat", 3)!;
+  const ranges = (spans: number[][]): TimeRanges => ({
+    length: spans.length, start: i => spans[i][0], end: i => spans[i][1],
+  });
+  assert.equal(filmBuffered(film, ranges([[0, 5.6], [5.8, 12]]), .24), false);
+  assert.equal(filmBuffered(film, ranges([[5.1, 12]]), .24), false);
+  assert.equal(filmBuffered(film, ranges([[5.1, 12]])), true);
+  assert.equal(filmBuffered(film, ranges([[4.95, 11.25]]), .24), true);
+});
+
+test("only the tempo lesson intentionally varies speed through the same three-beat footage", () => {
+  const film = lessonFilm("tempo-change", 3)!;
+  const rate = (beat: number) => filmCue(film, { beat, progress: 0, playing: true }, "tempo-change", 3, 96).rate;
+  assert.ok(Math.abs(rate(6) / rate(0) - .65) < 1e-8);
+  assert.equal(rate(12), rate(0));
+  assert.ok(Math.abs(rate(9 - .001) - rate(9 + .001)) < .001);
 });
 
 test("the video lands on each marked beat, loops at a bar line and freezes on pause", () => {

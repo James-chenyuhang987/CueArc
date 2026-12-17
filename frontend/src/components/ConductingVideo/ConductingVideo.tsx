@@ -52,6 +52,11 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
   const standby = alternate ? first : second;
   const previous = useRef<FilmCue | null>(null);
   const nextCorrection = useRef(-Infinity);
+  // Decode a few hidden frames before a continuous three-beat loop turns.
+  // A decoder started on the visible downbeat can hold that pose for 100 ms.
+  const lead = continuous && cue.steady ? .24 : 0;
+  const parkAt = restart - lead;
+  const warming = useRef<HTMLVideoElement | null>(null);
   // Two framings share the decoder but have different loop markers.
   useLayoutEffect(() => {
     previous.current = null;
@@ -79,9 +84,9 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
   // playable. If preloading fails, the active video still works by itself.
   function prepare() {
     const player = standby.current;
-    if (blending || !player || player.readyState < 1 || player.error || player.seeking) return;
+    if (blending || !player || warming.current === player || player.readyState < 1 || player.error || player.seeking) return;
     if (!player.paused) player.pause();
-    if (Math.abs(player.currentTime - restart) > .055) player.currentTime = restart;
+    if (Math.abs(player.currentTime - parkAt) > .025) player.currentTime = parkAt;
   }
   useLayoutEffect(() => {
     if (!preload || blending) return;
@@ -93,7 +98,7 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
     }
     const timer = window.setTimeout(prepare, 32);
     return () => window.clearTimeout(timer);
-  }, [alternate, restart, preload, blending]);
+  }, [alternate, parkAt, preload, blending]);
   useEffect(() => {
     if (!blending) return;
     const id = window.setTimeout(() => setBlending(false), 260);
@@ -102,9 +107,17 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
 
   function follow() {
     const player = ref.current;
+    const next = standby.current;
+    const remaining = film.marks[film.marks.length - 1][1] - cue.time;
+    const warm = lead > 0 && cue.rate > 0 && remaining <= lead + .045 * cue.rate;
+    if (warming.current && (!player || failed || !cue.rate || previous.current?.revision !== cue.revision)) {
+      warming.current.pause();
+      warming.current = null;
+      prepare();
+    }
     if (!player || failed) return;
     if (!cue.rate && !player.paused) player.pause();
-    // The wide excerpt starts in the middle of the file. Seeking farther
+    // The excerpts start in the middle of the file. Seeking farther
     // ahead on every buffering delay can freeze the lesson for many beats.
     // Keep the synchronized hand visible while the browser fills this loop.
     if (film.bufferLoop && player.networkState === player.NETWORK_LOADING && !filmBuffered(film, player.buffered)) {
@@ -113,9 +126,12 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
       previous.current = null;
       return;
     }
-    const next = standby.current;
-    if (preload && !blending && next && next.readyState >= 3 && !next.seeking && !next.error &&
-        canSwapFilm(cue, previous.current, next.currentTime)) {
+    // An alternate decoder may have only a handful of frames even if the
+    // original is fully loaded. Never replace a playing clip with that stream.
+    const standbyReady = preload && !blending && next && next.readyState >= 3 && !next.seeking && !next.error;
+    if (standbyReady && canSwapFilm(cue, previous.current, next.currentTime) &&
+        (!film.bufferLoop || filmBuffered(film, next.buffered))) {
+      warming.current = null;
       player.pause();
       // Dissolve only across matching landings. A manual replay or a new
       // instructional step must show its own starting pose immediately.
@@ -125,6 +141,18 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
       pendingPlay.current = null;
       setAlternate(!alternate);
       return;
+    }
+    if (warming.current && !warm) {
+      warming.current = null;
+      prepare();
+    }
+    if (warm && standbyReady && (warming.current === next ||
+        Math.abs(next.currentTime - parkAt) < .025 && filmBuffered(film, next.buffered, lead))) {
+      if (Math.abs(next.playbackRate - cue.rate) > .001) next.playbackRate = cue.rate;
+      if (warming.current !== next) {
+        warming.current = next;
+        void next.play().catch(() => { if (warming.current === next) warming.current = null; });
+      }
     }
     if (player.readyState < 2 || player.seeking) return;
     // While the first clip is buffering, the diagram already works. Browsers
@@ -141,7 +169,7 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
       } else if (status !== "ready") {
         setStatus("ready");
       }
-      if (action.rate && Math.abs(player.playbackRate - action.rate) > .025) player.playbackRate = action.rate;
+      if (action.rate && Math.abs(player.playbackRate - action.rate) > (cue.steady ? .001 : .025)) player.playbackRate = action.rate;
       if (action.rate && player.paused && !pendingPlay.current) {
         const attempt = player.play();
         pendingPlay.current = attempt;
@@ -165,7 +193,7 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
   }, [status, disconnected]);
   useEffect(() => {
     const a = first.current, b = second.current;
-    return () => { a?.pause(); b?.pause(); };
+    return () => { warming.current = null; a?.pause(); b?.pause(); };
   }, [disconnected]);
   useEffect(() => {
     if (disconnected) {

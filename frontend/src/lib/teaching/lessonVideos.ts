@@ -6,8 +6,10 @@ export interface LessonFilm {
   focus: string;
   /** Use the hand animation until the selected excerpt can loop without stalling. */
   bufferLoop?: boolean;
-  /** Measured [lesson beat, seconds in the original]. The last marker is the loop boundary. */
+  /** [Lesson beat, seconds in the original]. The last marker is the loop boundary. */
   marks: readonly (readonly [number, number])[];
+  /** For a steady take, the first bar's actual stop frames for isolated steps. */
+  strokeMarks?: readonly number[];
   start: number;
 }
 
@@ -20,7 +22,14 @@ function bar(name: string, focus: string, seconds: number[], first = 0, start = 
 // Keep the silent lead-in and the conductor's release out of the loop.
 const patterns = {
   2: { ...bar("2-4-noupbeat", "二拍", [1.46, 2.07, 2.76, 3.42, 4.12, 4.76, 5.52, 6.15, 6.84, 7.48, 8.15, 8.78, 9.46]), bufferLoop: true },
-  3: bar("3-4-noupbeat", "三拍", [3.23, 3.82, 4.48, 5.30, 5.88, 6.44, 7.27, 7.85, 8.47, 9.25]),
+  // The return stroke is naturally longer than the two light strokes. Forcing
+  // each one onto a click made the film rush three times per loop. Play three
+  // consecutive bars (180 frames at 30 fps), cutting on matching hand poses.
+  3: {
+    ...bar("3-4-noupbeat", "三拍", Array.from({ length: 10 }, (_, i) => (157 + i * 20) / 30)),
+    strokeMarks: [5.30, 5.87, 6.50, 7.27],
+    bufferLoop: true,
+  },
   4: bar("4-4-noupbeat", "四拍", [2.43, 3.07, 3.64, 4.30, 5.03, 5.66, 6.32, 6.96, 7.68, 8.40, 9.03, 9.64, 10.32]),
 };
 const pickups = {
@@ -48,21 +57,21 @@ export interface DemoFrame {
   revision?: number;
 }
 
-export interface FilmCue { time: number; rate: number; loop: number; revision: number }
+export interface FilmCue { time: number; rate: number; loop: number; revision: number; steady?: boolean }
 
 /** A pair of buffered end points does not imply that the intervening
  * frames are available. Require one continuous range for the whole loop. */
-export function filmBuffered(film: LessonFilm, ranges: TimeRanges) {
+export function filmBuffered(film: LessonFilm, ranges: TimeRanges, lead = 0) {
   for (let i = 0; i < ranges.length; i++) {
-    if (ranges.start(i) <= film.marks[0][1] && ranges.end(i) >= film.marks[film.marks.length - 1][1]) return true;
+    if (ranges.start(i) <= film.marks[0][1] - lead && ranges.end(i) >= film.marks[film.marks.length - 1][1]) return true;
   }
   return false;
 }
 
-/** Hit the measured landings with a continuous playback rate between them. */
+/** Map the lesson clock to the recording without seeking at individual beats. */
 export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: Meter, bpm: number,
   step?: LessonStep): FilmCue {
-  const { marks, start } = film;
+  const { start, marks, strokeMarks } = film;
   const end = marks[marks.length - 1][0];
   const { beat, progress, playing } = frame;
   // A step holds on its destination. Never wrap the held last frame to a different pose.
@@ -70,6 +79,22 @@ export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: M
   let loop = step && beat < start ? 0 : Math.floor((beat - start) / length);
   if (step && beat === step.to && step.from < beat && beat === start + loop * length) loop--;
   const position = beat - loop * length;
+  const span = step ? step.to - step.from : 1;
+  const speed = span / Math.max(.85, span);
+  const tempo = playing && progress < 1 ? speed * demoTempo(beat, id, meter, bpm, step) / 60 : 0;
+  if (strokeMarks) {
+    // Always use the slope of the selected stroke, including its first frame.
+    if (step && span <= 1 && step.from >= 0 && step.to < strokeMarks.length) {
+      const i = Math.min(Math.floor(step.from), strokeMarks.length - 2);
+      const seconds = strokeMarks[i + 1] - strokeMarks[i];
+      return { time: strokeMarks[i] + (position - i) * seconds, rate: seconds * tempo,
+        loop, revision: frame.revision ?? 0, steady: true };
+    }
+    const first = marks[0][1];
+    const secondsPerBeat = (marks[marks.length - 1][1] - first) / length;
+    return { time: first + (position - start) * secondsPerBeat, rate: secondsPerBeat * tempo,
+      loop, revision: frame.revision ?? 0, steady: true };
+  }
   let i = 1;
   while (i < marks.length - 1 && marks[i][0] < position) i++;
   const [a, t1] = marks[i - 1], [b, t2] = marks[i];
@@ -91,9 +116,7 @@ export function filmCue(film: LessonFilm, frame: DemoFrame, id: string, meter: M
   const time = phase === 1 ? t2 : t1 + (t2 - t1) * phase * phase * (3 - 2 * phase) +
     spanBeats * phase * u * (u * before - phase * after);
   const velocity = slope * 6 * phase * u + before * u * (1 - 3 * phase) + after * phase * (3 * phase - 2);
-  const span = step ? step.to - step.from : 1;
-  const speed = span / Math.max(.85, span);
-  const rate = playing && progress < 1 ? velocity * speed * demoTempo(beat, id, meter, bpm, step) / 60 : 0;
+  const rate = velocity * tempo;
   return { time, rate, loop, revision: frame.revision ?? 0 };
 }
 
@@ -115,6 +138,9 @@ export function filmPlayback(cue: FilmCue, previous: FilmCue | null, currentTime
     cue.time < previous.time - .025;
   const seek = Math.abs(drift) > SYNC_DEADBAND &&
     (newSection || cue.rate === 0 || (seekAllowed && Math.abs(drift) > SEEK_DRIFT));
+  // Let the decoder run at the chosen tempo between boundaries. Minor drift
+  // disappears on the next handoff, without constantly changing playbackRate.
+  if (cue.steady) return { seek, rate: cue.rate };
   const correction = Math.abs(drift) <= SYNC_DEADBAND ? 0
     : Math.min(MAX_RATE_TRIM, Math.max(-MAX_RATE_TRIM, drift * .55));
   return { seek, rate: cue.rate * (seek ? 1 : 1 + correction) };
