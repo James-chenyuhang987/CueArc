@@ -61,6 +61,88 @@ test("calibration requires two distinct, stable hands and corrects reversed labe
   src.stop();
 });
 
+test("a left hand already visible when the camera opens cannot reverse a lesson", async () => {
+  for (const mode of ["left", "both"] as const) {
+    const { src, feed, hold } = await simulated(mode);
+    hold(left, null);
+    assert.equal(src.calibrationProgress, 0);
+    assert.equal(src.calibration, "right");
+    hold(null, right);
+    assert.equal(src.calibration, "left");
+    // The same hand changing labels on the right cannot complete the second step.
+    hold(right, null);
+    assert.equal(src.calibration, "left");
+    hold(left, null);
+    assert.equal(src.calibration, "ready");
+    assert.deepEqual(feed(left, null)?.expr, { x: .25, y: .375 });
+    assert.equal(feed(null, right)?.expr, null);
+    assert.equal(src.lastFrame?.right, right);
+    src.stop();
+  }
+});
+
+test("the centre can confirm a normal label but cannot establish an inverted camera", async () => {
+  const { src, feed, hold } = await simulated("both");
+  hold(point(.5), null);
+  assert.equal(src.calibration, "right");
+  feed(right, null);
+  feed(right, null);
+  assert.ok(src.calibrationProgress > 0);
+  feed(left, null);
+  assert.equal(src.calibrationProgress, 0);
+  hold(null, point(.49));
+  assert.equal(src.calibration, "left");
+  hold(point(.52), null);
+  assert.equal(src.calibration, "ready");
+  assert.equal(feed(left, right)?.expr?.x, .25);
+  src.stop();
+});
+
+test("left-only practice reports the visible right hand but never scores its motion", async () => {
+  const { src, feed, hold } = await simulated("left");
+  src.skipCalibration();
+  for (let i = 0; i < 80; i++) {
+    const hand = point(.25, .45 + .2 * Math.sin(i * .5));
+    const sample = feed(null, hand)!;
+    assert.equal(src.lastFrame?.right, hand);
+    assert.equal(src.lastFrame?.left, null);
+    assert.equal(sample.expr, null);
+    assert.equal(sample.beat, null);
+    assert.equal(sample.ictus, false);
+  }
+  hold(null, null);
+  // Outside calibration, crossing the centre does not change hand identity.
+  for (const x of [.8, .65, .5, .45, .33, .2]) {
+    const sample = feed(point(x), null)!;
+    assert.equal(sample.expr?.x, 1 - x);
+    assert.equal(sample.beat, null);
+  }
+  const both = feed(left, right)!;
+  assert.equal(both.beat, null);
+  assert.equal(both.expr?.x, .25);
+  src.stop();
+});
+
+test("manual direction correction takes effect on the next frame and clears old tracks", async () => {
+  const { src, feed, hold } = await simulated("left");
+  src.swapCalibration();
+  assert.equal(src.calibration, "right");
+  src.skipCalibration();
+  assert.equal(feed(null, left)?.expr, null);
+  src.swapCalibration();
+  assert.equal(src.lastFrame, null);
+  assert.equal(feed(null, left)?.expr?.x, .25);
+  assert.equal(feed(right, null)?.expr, null);
+  src.swapCalibration();
+  assert.equal(feed(left, null)?.expr?.x, .25);
+  src.restartCalibration();
+  hold(null, right);
+  hold(left, null);
+  assert.equal(src.calibration, "ready");
+  assert.equal(feed(left, right)?.expr?.x, .25);
+  src.stop();
+});
+
 test("a confirmed direction only survives in memory for the same camera", () => {
   const a = new TeachingHandTracker("both");
   a.useCamera("a");

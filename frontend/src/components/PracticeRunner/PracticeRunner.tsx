@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
-import { HandTracker } from "../../lib/camera/handTracker";
+import { HandTracker, STALE_FRAME_MS } from "../../lib/camera/handTracker";
 import { ExpressivePractice, type ExpressionResult } from "../../lib/teaching/expressivePractice";
 import { studyLength, studyPosition } from "../../lib/teaching/advanced";
 import { studyCue, studyGesture } from "../../lib/teaching/advancedGesture";
@@ -60,6 +60,19 @@ interface Props {
 
 type Phase = "idle" | "calibrate" | "arming" | "countIn" | "running" | "done" | "incomplete" | "error";
 
+function handCheck(source: CameraIntentSource): string {
+  const frame = source.lastFrame;
+  const fresh = frame && performance.now() - frame.t < STALE_FRAME_MS;
+  const left = fresh && frame.left;
+  const right = fresh && frame.right;
+  if (source.teachingHands === "left") {
+    if (left) return "已识别左手，右手休息";
+    return right ? "只识别到右手，请换左手" : "请举起左手";
+  }
+  if (left && right) return "已识别双手，右手准备打拍";
+  return left ? "已识别左手，请举起右手" : right ? "已识别右手，请举起左手" : "请举起双手";
+}
+
 export function PracticeRunner({
   meter, bpm, rubric, piece: preparedPiece = null, targetBars = 8,
   countInBars = countInBarsFor(meter), mode = "practice", lesson, independent = false, onComplete, onScored,
@@ -75,6 +88,7 @@ export function PracticeRunner({
   const study = lesson?.study;
   const [guideOpen, setGuideOpen] = useState(!independent);
   const [calibration, setCalibration] = useState<CalibrationStep>("right");
+  const [handStatus, setHandStatus] = useState("");
   const [response, setResponse] = useState("");
   const [feedback, setFeedback] = useState<ExpressionResult | null>(null);
   const backing = useRef<LessonPlayer | null>(null);
@@ -217,9 +231,13 @@ export function PracticeRunner({
     const track = (src.tracker.videoElement?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     track?.addEventListener("ended", interrupt, { signal: controller.signal });
     if (expressive) {
-      setCalibration(src.calibration);
+      const update = () => {
+        setCalibration(src.calibration);
+        if (src.calibration === "ready") setHandStatus(handCheck(src));
+      };
+      update();
       setPhase("calibrate");
-      tickRef.current = setInterval(() => setCalibration(src.calibration), 80);
+      tickRef.current = setInterval(update, 80);
     } else await begin(src);
   };
 
@@ -382,8 +400,9 @@ export function PracticeRunner({
       {calibrating && <div className={styles.calibration} role="status">
         <strong>{calibration === "right" ? "1 / 2　只举起右手，停留半秒"
           : calibration === "left" ? "2 / 2　放下右手，只举起左手，停留半秒"
-          : lesson?.hands === "left" ? "左手入镜，右手休息" : "双手入镜，右手准备打拍"}</strong>
-        <span>以你自己的左右为准</span>
+          : handStatus}</strong>
+        <span>{calibration === "right" ? "右手放在画面右侧" : calibration === "left" ? "左手放在画面左侧"
+          : lesson?.hands === "left" ? "金色光点跟随左手" : "左手金色 · 右手蓝色"}</span>
       </div>}
       {phase !== "done" && <div className={styles.stage}>
         <CameraPreview
@@ -446,8 +465,9 @@ export function PracticeRunner({
         {calibrating ? <>
           {calibration === "ready" ? <>
             <Button variant="primary" onClick={() => void begin(sourceRef.current)}>开始演奏</Button>
+            <Button onClick={() => { sourceRef.current?.swapCalibration(); setHandStatus("已对调，举手确认方向"); }}>对调左右手</Button>
             <Button onClick={() => { sourceRef.current?.restartCalibration(); setCalibration("right"); }}>重新校准</Button>
-          </> : <Button onClick={() => { sourceRef.current?.skipCalibration(); setCalibration("ready"); }}>跳过校准</Button>}
+          </> : <Button onClick={() => { sourceRef.current?.skipCalibration(); setCalibration("ready"); setHandStatus("请举手确认方向"); }}>跳过校准</Button>}
           <Button onClick={() => { cleanup(); setPhase("idle"); }}>取消</Button>
         </> : running ? (
           <Button onClick={() => finish()}>{mode === "exam" ? "提前结束考试" : lesson?.id === "finale" ? "提前结束演出" : phase === "countIn" ? "结束跟练" : "结束并评分"}</Button>

@@ -6,6 +6,9 @@ export type CalibrationStep = Side | "ready";
 
 const HOLD_MS = 350;
 const TRACK_MS = 340;
+// The preview is mirrored. A hand near its centre can confirm the model's
+// label, but cannot establish that a camera reverses BOTH labels.
+const CENTER_MARGIN = .06;
 const distance = (a: HandPoint, b: HandPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 type Track = { point: HandPoint; t: number; vx: number; vy: number };
 
@@ -42,11 +45,31 @@ export class TeachingHandTracker {
     this.tracks = {};
   }
 
+  private confirmDirection(inverted: boolean) {
+    this.inverted = inverted;
+    if (this.cameraId) cameraMappings.set(this.cameraId, inverted);
+    this.reset("ready");
+  }
+
+  swapDirection(): void {
+    if (this.step === "ready" && this.hands !== "right") this.confirmDirection(!this.inverted);
+  }
+
   private calibrate({ left, right, duplicate, t }: HandFrame) {
     const side = left ? "left" : "right";
     const hand = left ?? right;
     // 第二步必须换手。两手同框、手别不清或重复检出都不累计停留时间。
     if (!hand || (left && right) || duplicate || hand.score < .7 || side === this.first) {
+      this.hold = undefined;
+      return;
+    }
+    // The first hand seen may already be raised when the camera opens.
+    // Check the requested shoulder side before learning a direction. In the
+    // unmirrored input, the user's right is at low x. Never split live
+    // conducting by screen half: either hand may cross the centre mid-phrase.
+    const alignment = this.step === "right" ? .5 - hand.x : hand.x - .5;
+    const minimum = side === this.step ? -CENTER_MARGIN : CENTER_MARGIN;
+    if (!Number.isFinite(alignment) || alignment < minimum) {
       this.hold = undefined;
       return;
     }
@@ -62,9 +85,7 @@ export class TeachingHandTracker {
       this.step = "left";
       return;
     }
-    this.inverted = this.first === "left";
-    if (this.cameraId) cameraMappings.set(this.cameraId, this.inverted);
-    this.reset("ready");
+    this.confirmDirection(this.first === "left");
   }
 
   private remember(side: Side, point: HandPoint | null, t: number) {
@@ -118,6 +139,8 @@ export class TeachingHandTracker {
     }
     this.remember("left", left, t);
     this.remember("right", right, t);
-    return { t, capturedAt, left, right: this.hands === "left" ? null : right };
+    // Retain both identities for the preview. The lesson selects which
+    // observations enter the conducting model and score.
+    return { t, capturedAt, left, right };
   }
 }

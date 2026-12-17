@@ -69,6 +69,7 @@ export function CameraPreview({
     /* 每帧重取：主题可以随时切，写死在 effect 里抓一次的话，
        切过去之后这块 canvas 会保持上一套主题的颜色直到下次重挂。 */
     const strict = source.teachingHands === "both" || source.teachingHands === "left";
+    const leftOnly = source.teachingHands === "left";
     const beatColors = source.teachingHands ? TRAIL_STYLES.comet : undefined;
     const readColors = () => ({
       wave: (beatColors ?? TRAIL_STYLES[style]).core,
@@ -132,8 +133,8 @@ export function CameraPreview({
       const reduced = motion.matches;
       if (source.calibration !== "ready") {
         // 只显示当前步骤的停留进度，校准时不猜左右手，也不显示练习拍点。
-        const bar = Math.min(w * .6, 190);
-        const x = (w - bar) / 2;
+        const bar = Math.min(w * .4, 160);
+        const x = w * (source.calibration === "right" ? .75 : .25) - bar / 2;
         ctx.fillStyle = "rgba(10,16,28,.72)";
         ctx.fillRect(x - 4, h - 25, bar + 8, 13);
         ctx.fillStyle = source.calibration === "right" ? TRAIL_STYLES.comet.core : TRAIL_STYLES.stardust.core;
@@ -143,7 +144,7 @@ export function CameraPreview({
       }
       const raw = source.lastFrame;
       const frame = raw && now - raw.t < STALE_FRAME_MS ? raw : null;
-      const primaryHand = frame ? (swapHands ? frame.left : frame.right) : null;
+      const primaryHand = frame && !leftOnly ? (swapHands ? frame.left : frame.right) : null;
       const exprHand = frame ? (swapHands ? frame.right : frame.left) : null;
       const beatHand = strict ? primaryHand : primaryHand ?? exprHand;
       const side = !beatHand ? null : beatHand === frame?.right ? "right" : "left";
@@ -223,10 +224,11 @@ export function CameraPreview({
           // 双手的状态保持在镜像画面的两侧，避免文字追着手移动。
           ctx.font = canvasFont(12);
           for (const side of ["left", "right"] as const) {
-            if (side === "right" && source.teachingHands === "left") continue;
+            if (side === "right" && leftOnly) continue;
             const isLeft = side === "left";
             const pose = isLeft ? left : right;
-            const label = (isLeft ? "左手" : "右手") + (!frame[side] ? " 未入镜" : pose ? " " + pose : "");
+            const label = leftOnly && !frame.left && frame.right ? "只识别到右手"
+              : (isLeft ? "左手" : "右手") + (!frame[side] ? " 未入镜" : pose ? " " + pose : "");
             const width = Math.min(w / 2 - 32, ctx.measureText(label).width);
             if (width <= 0 || h <= 34) continue;
             const x = isLeft ? 8 : w - width - 28;

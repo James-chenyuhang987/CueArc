@@ -93,6 +93,12 @@ export class CameraIntentSource implements IntentSource {
     this.resetMotion();
   }
 
+  swapCalibration(): void {
+    if (!this.strictHands || this.calibration !== "ready") return;
+    this.hands?.swapDirection();
+    this.resetMotion();
+  }
+
   setOptions(opts: { swapHands: boolean }): void {
     if (this.hands) return;
     if (opts.swapHands !== undefined && this.swapHands !== opts.swapHands) {
@@ -131,8 +137,11 @@ export class CameraIntentSource implements IntentSource {
   }
 
   private readFrame = (raw: HandFrame): void => {
-    const frame = visibleHands(this.hands?.resolve(raw) ?? raw, this.region);
+    const preview = visibleHands(this.hands?.resolve(raw) ?? raw, this.region);
     if (this.calibration !== "ready") return;
+    // An idle right hand can explain a missing left hand in the preview.
+    // It must never drive the music, beat detector or score in a left-only lesson.
+    const frame = this.teachingHands === "left" && preview.right ? { ...preview, right: null } : preview;
     const primary = this.swapHands ? "left" : "right";
     const secondary = this.swapHands ? "right" : "left";
     const side = frame[primary] ? primary : !this.strictHands && frame[secondary] ? secondary : null;
@@ -146,7 +155,7 @@ export class CameraIntentSource implements IntentSource {
       this.beatSide = side;
       this.lastBeatHandAt = frame.t;
     }
-    this.lastFrame = frame;
+    this.lastFrame = preview;
     // 一只手都没看到时不产出意图 —— 让 useConductor 的「无数据」检测接管，
     // 而不是喂一串空意图把音量悄悄压下去。
     // 双手跟练显式记录遮挡，评分可跳过缺失区间。
