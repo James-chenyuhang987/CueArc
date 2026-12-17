@@ -4,6 +4,8 @@ import { studyCue, studyGesture } from "../../lib/teaching/advancedGesture";
 import type { LessonStep } from "../../lib/teaching/lessonGuide";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import { HandShapePractice } from "../HandShapePractice/HandShapePractice";
+import { LeftHandIllustration } from "../HandShapePractice/LeftHandIllustration";
+import type { LeftCue } from "../../lib/teaching/leftHandCue";
 import styles from "./StudyMusic.module.css";
 
 interface Props { study: Study; frame: DemoFrame; step?: LessonStep }
@@ -70,7 +72,7 @@ export function StudyMusic({ study, frame, step }: Props) {
   </section>;
 }
 
-export function StudyTrace({ study, frame, step, compact = false }: Props & { compact?: boolean }) {
+export function StudyTrace({ study, frame, step, compact = false, left }: Props & { compact?: boolean; left?: LeftCue }) {
   const pos = studyPosition(study, frame.beat, step);
   const { bar } = pos;
   const route = useMemo(() => Array.from({length: 145}, (_, i) => {
@@ -83,7 +85,10 @@ export function StudyTrace({ study, frame, step, compact = false }: Props & { co
   const setup = step && step.from === step.to;
   let base = bar.start;
   return <figure className={styles.trace} data-compact={compact} data-both={both}>
-    {!compact && both && <HandShapePractice pose={studyGesture(study, "left", frame.beat, frame.progress, step)} />}
+    {left && <div className={styles.leftDemo} role="img" aria-label={`左手示范，${left.title}，${left.hint}`}>
+      <LeftHandIllustration cue={left} />
+      <span>{left.title}</span>
+    </div>}
     {!compact && <HandShapePractice pose={right} />}
     <svg viewBox="0 0 288 162" role="img" aria-label={`${bar.signature} 右手轨迹`}>
       <polyline points={route} fill="none" stroke="var(--ink-58)" strokeWidth="1.65" strokeLinecap="round" />

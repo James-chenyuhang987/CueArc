@@ -3,6 +3,8 @@ import { test } from "node:test";
 import type { ConductSample } from "../src/lib/camera/cameraIntentSource";
 import { ExpressivePractice, expressiveRubric } from "../src/lib/teaching/expressivePractice";
 import { leftMotion } from "../src/lib/teaching/lessonGuide";
+import { leftHandCue } from "../src/lib/teaching/leftHandCue";
+import { findLesson } from "../src/lib/teaching/curriculum";
 import { beatTimePerf } from "../src/lib/teaching/metronome";
 
 const grid = { bpm: 76, meter: 4, originPerf: 4000 };
@@ -117,10 +119,12 @@ test("full performance responds to lift, hold and release, scores all 16 bars", 
 
 test("following all eight animated examples in a small area earns a reliable score", () => {
   for (const id of ["left-hand", "duet-cue", "left-dynamics", "dynamics", "left-release", "independence", "ensemble", "finale"]) {
+    const lesson = findLesson(id)!;
     const { result } = run(id, t => {
-      const { x, y } = leftMotion(id, t);
-      return { x: .15 + .18 * x, y: .22 + .22 * y };
-    });
+      const { x, pose } = leftHandCue(lesson, t < 0 ? null : t);
+      return { x: .15 + .18 * x, y: .22 + .22 * pose.lift };
+    }, { length: lesson.music.bars * 4 });
+    assert.equal(result?.complete, true, id);
     assert.ok(result!.total > 90, `${id}: ${result?.total}`);
   }
 });

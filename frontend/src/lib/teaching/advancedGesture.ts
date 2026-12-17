@@ -7,6 +7,17 @@ const smooth = (x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Hold on the downbeat, then land on its second eighth note. */
+export function offbeatHandBeat(t: number) {
+  return t >= 8 && t < 9 ? 3.5 + .5 * Math.max(0, (t - 8.3) / .7) : Math.max(0, (t - 1) / 2);
+}
+
+export function fermataMotion(t: number) {
+  const closing = smooth((t - 9.2) / .8);
+  const release = closing - smooth((t - 18) / 2);
+  return { x: .5 + .16 * release, prep: smooth(t / 4) - closing, release };
+}
+
 export function studyGesture(study: Study, side: HandSide, beat: number, progress = 0, step?: LessonStep): Technique {
   const pos = studyPosition(study, beat, step);
   const setup = !!step && step.from === step.to;
@@ -15,7 +26,7 @@ export function studyGesture(study: Study, side: HandSide, beat: number, progres
     if (study.kind === "offbeat") {
       // The prep, entry and recovery occur half a beat later than a downbeat cue.
       // Briefly hold the lifted wrist on "one", then finish the send on "and".
-      const phase = t >= 8 && t < 9 ? 3.5 + .5 * Math.max(0, (t - 8.3) / .7) : Math.max(0, (t - 1) / 2);
+      const phase = offbeatHandBeat(t);
       const pose = handTechnique("left-hand", "left", 4, phase, progress, setup ? step : undefined);
       const action = setup ? 0 : step && step.to - step.from <= 4 ? step.to * 2 : t;
       pose.focus = action < 7 ? "fingers" : action < 9 ? "thumb" : action < 10 ? "palm" : "wrist";
@@ -29,9 +40,7 @@ export function studyGesture(study: Study, side: HandSide, beat: number, progres
       return pose;
     }
     const pose = handTechnique("left-release", "left", 4, 0, progress, setup ? step : undefined);
-    const closing = smooth((t - 9.2) / .8);
-    const release = closing - smooth((t - 18) / 2);
-    const prep = smooth(t / 4) - closing;
+    const { release, prep } = fermataMotion(t);
     const close = t >= 9 && t < 11;
     pose.focus = (step ? step.from === 4.5 : close) ? "fingers" : "palm";
     pose.cue = close ? "收腕停音" : t >= 11 ? "放松" : t < 4 ? "准备托起" : "托住长音";

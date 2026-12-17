@@ -23,7 +23,8 @@ import { BeatPatternDemo } from "../BeatPatternDemo/BeatPatternDemo";
 import { StudyGuide } from "../VisualLessonDemo/StudyMusic";
 import { Button } from "../Button/Button";
 import { CameraPreview } from "../CameraPreview/CameraPreview";
-import { HandProfile, HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
+import { LeftHandGuide } from "./LeftHandGuide";
+import { HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
 import { ScoreReport } from "../ScoreReport/ScoreReport";
 import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
 import styles from "./PracticeRunner.module.css";
@@ -79,6 +80,7 @@ export function PracticeRunner({
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [beat, setBeat] = useState<number | null>(null);
+  const [practiceGrid, setPracticeGrid] = useState<BeatGrid | null>(null);
   const [ictusCount, setIctusCount] = useState(0);
   const [lastOffset, setLastOffset] = useState<number | null>(null);
   const [score, setScore] = useState<SessionScore | null>(null);
@@ -278,6 +280,7 @@ export function PracticeRunner({
     // 把校准出来的音画延迟加到网格原点上。不做这一步，戴蓝牙耳机的人每一拍
     // 都会被判成拖了两百毫秒（见 lib/teaching/latency.ts）。
     grid = shiftGrid(grid, getLatencyMs());
+    setPracticeGrid(grid);
 
     const rec = new SessionRecorder();
     recorderRef.current = rec;
@@ -349,7 +352,10 @@ export function PracticeRunner({
   const guideBeat = phase === "running" && beat !== null && beat >= 0 ? beat : null;
 
   const calibrating = phase === "calibrate";
-  const cue = study ? guideBeat === null ? "听预备拍" : studyCue(study, guideBeat)
+  const previewHeight = expressive
+    ? "min(clamp(220px, 49vh, 510px), max(155px, 100cqw / var(--camera-ratio)))"
+    : "clamp(220px, 49vh, 510px)";
+  const cue = expressive ? "" : study ? guideBeat === null ? "听预备拍" : studyCue(study, guideBeat)
     : lesson ? movementHint(lesson, guideBeat ?? 0, useMeter) : "";
   const hideGuide = independent && !guideOpen;
   const actualTempo = lesson?.id === "tempo-change" && guideBeat !== null
@@ -400,29 +406,33 @@ export function PracticeRunner({
           swapHands={false}
           quiet={mode === "practice"}
           showPosture={!!lesson}
-          height={lesson && (running || calibrating) ? "clamp(220px, 49vh, 510px)" : running ? undefined : 150}
+          height={lesson && (running || calibrating) ? previewHeight : running ? undefined : 150}
           placeholder={expressive ? "先校准左右手，再听预备拍" : "让打拍手完整入镜"}
         />
 
         {running && (
-          <div className={guideOpen ? styles.guide : styles.closedGuide}>
+          <div className={guideOpen ? styles.guide : styles.closedGuide}
+            data-expression={expressive && guideOpen ? lesson.hands : undefined}>
             <button
               type="button"
               className={styles.guideToggle}
               aria-expanded={guideOpen}
               onClick={() => setGuideOpen(open => !open)}
             >
-              {!guideOpen ? "显示提示" : study ? "收起提示" : expressive ? "左手提示" : useMeter === 1 ? "一小节打一拍" : `${useMeter}/4 拍型`}
+              {!guideOpen ? "显示提示" : expressive ? "左手提示" : study ? "收起提示" : useMeter === 1 ? "一小节打一拍" : `${useMeter}/4 拍型`}
             </button>
             {guideOpen && (
               <>
-                {study ? <StudyGuide study={study} beat={guideBeat} /> : lesson?.hands === "left" ? <div className={styles.cueClock} aria-label="两小节">
-                  {Array.from({ length: 8 }, (_, i) => <span key={i} data-current={guideBeat !== null && guideBeat % 8 === i}>{i % 4 + 1}</span>)}
-                </div> : <BeatPatternDemo meter={useMeter} bpm={actualTempo} playing compact beat={guideBeat} height={104} />}
-                {lesson && mode === "practice" && <HandCue lesson={lesson} beat={guideBeat} meter={useMeter} />}
-                <p className={styles.guideMnemonic} data-left={expressive}>
-                  {cue || (lesson ? LESSON_PATTERNS : PATTERNS)[useMeter].mnemonic.join(" → ")}
-                </p>
+                {study ? <StudyGuide study={study} beat={guideBeat} /> : lesson?.hands !== "left" &&
+                  <BeatPatternDemo meter={useMeter} bpm={actualTempo} playing compact beat={guideBeat} height={104} />}
+                {expressive
+                  ? practiceGrid && <LeftHandGuide lesson={lesson} grid={practiceGrid} totalBeats={totalBeats} />
+                  : <>
+                    {lesson && mode === "practice" && <RightHandCue lesson={lesson} beat={guideBeat} meter={useMeter} />}
+                    <p className={styles.guideMnemonic}>
+                      {cue || (lesson ? LESSON_PATTERNS : PATTERNS)[useMeter].mnemonic.join(" → ")}
+                    </p>
+                  </>}
               </>
             )}
           </div>
@@ -532,17 +542,15 @@ function OffsetMeter({ offsetMs, beatMs }: { offsetMs: number | null; beatMs: nu
 const clampPct = (v: number) => Math.max(-50, Math.min(50, v));
 
 /** A reference on the music clock, independent of camera input and scoring. */
-function HandCue({ lesson, beat, meter }: { lesson: Lesson; beat: number | null; meter: Meter }) {
-  const advanced = lesson.study && studyGesture(lesson.study, lesson.hands === "right" ? "right" : "left", beat ?? 0,
+function RightHandCue({ lesson, beat, meter }: { lesson: Lesson; beat: number | null; meter: Meter }) {
+  const advanced = lesson.study && studyGesture(lesson.study, "right", beat ?? 0,
     1, beat === null ? lesson.study.steps[0] : undefined);
-  const { pose, label, palm } = advanced
-    ? { pose: advanced, label: beat === null ? "手型准备" : advanced.cue, palm: advanced.focus === "palm" }
+  const { pose, label } = advanced
+    ? { pose: advanced, label: beat === null ? "手型准备" : advanced.cue }
     : practiceHand(lesson, meter, beat);
-  const left = pose.side === "left";
   return (
-    <div className={styles.handCue} data-left={left} role="img" aria-label={`${left ? "左手" : "右手"}示范，${label}`}>
-      {palm ? <HandProfile pose={pose} highlight="palm" />
-        : <HandShapeDiagram left={left} curl={pose.curl} spread={pose.spread} tilt={pose.tilt} />}
+    <div className={styles.handCue} role="img" aria-label={`右手示范，${label}`}>
+      <HandShapeDiagram left={false} curl={pose.curl} spread={pose.spread} tilt={pose.tilt} />
       <span>{label}</span>
     </div>
   );
@@ -551,19 +559,9 @@ function HandCue({ lesson, beat, meter }: { lesson: Lesson; beat: number | null;
 function movementHint(lesson: Lesson, beat: number, meter: Meter): string {
   const p = beat % 8;
   switch (lesson.id) {
-    case "left-dynamics": case "dynamics": return p < 4 ? "托起 · 渐强" : "放低 · 渐弱";
-    case "independence": return "左手放松，右手稳拍";
-    case "left-release": return p < 6 ? "托住长音" : p === 6 ? "准备收束" : "收腕放低";
-    case "ensemble": case "finale":
-      if (p >= 5) return p < 7 ? "保持长音" : "收束弦乐";
-      return cueHint(p);
-    case "left-hand": case "duet-cue": return cueHint(p);
     case "articulation": return p < 4 ? "连奏 · 平滑带过" : "断奏 · 轻快回弹";
     case "tempo-change": return beat % (4 * meter) < 2 * meter ? "渐慢" : "渐快";
     case "one-beat": return "心里数三拍";
     default: return "";
   }
-}
-function cueHint(p: number) {
-  return p < 2 ? "左手放松" : p === 2 ? "看向弦乐" : p === 3 ? "轻提预备" : p === 4 ? "送出提示" : "自然收回";
 }

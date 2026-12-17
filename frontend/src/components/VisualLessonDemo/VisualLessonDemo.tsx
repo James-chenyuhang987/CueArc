@@ -7,6 +7,7 @@ import { demoCount, demoTempo, leftMotion, lessonPointAt, type LessonStep } from
 import { HandStudy } from "../HandShapePractice/HandStudy";
 import { StudyTrace } from "./StudyMusic";
 import { handTechnique } from "../../lib/teaching/handTechnique";
+import { leftHandCue } from "../../lib/teaching/leftHandCue";
 import { HandShapePractice } from "../HandShapePractice/HandShapePractice";
 import styles from "./VisualLessonDemo.module.css";
 
@@ -147,7 +148,9 @@ const hints: Record<string, string> = {
 export function VisualLessonDemo(props: Props) {
   const { lesson, meter, bpm, frame, step } = props;
   if (lesson.study) {
-    const trace = <StudyTrace study={lesson.study} frame={frame} step={step} compact={props.inspect} />;
+    const left = lesson.hands === "both" && !props.inspect
+      ? leftHandCue(lesson, frame.beat, frame.progress, step) : undefined;
+    const trace = <StudyTrace study={lesson.study} frame={frame} step={step} compact={props.inspect} left={left} />;
     return props.inspect ? <HandStudy {...props}>{trace}</HandStudy> : trace;
   }
   if (lesson.hands !== "right") return props.inspect

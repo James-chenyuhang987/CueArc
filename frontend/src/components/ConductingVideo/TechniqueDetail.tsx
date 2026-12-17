@@ -1,9 +1,11 @@
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
-import { demoCount, leftMotion, lessonPointAt, type LessonStep } from "../../lib/teaching/lessonGuide";
+import { demoCount, lessonPointAt, type LessonStep } from "../../lib/teaching/lessonGuide";
 import type { DemoFrame } from "../../lib/teaching/lessonVideos";
 import { handTechnique } from "../../lib/teaching/handTechnique";
 import { HandProfile, HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
+import { LeftHandIllustration } from "../HandShapePractice/LeftHandIllustration";
+import { leftHandCue } from "../../lib/teaching/leftHandCue";
 import styles from "./ConductingVideo.module.css";
 
 interface Props { lesson: Lesson; frame: DemoFrame; step?: LessonStep; inspect?: boolean }
@@ -62,29 +64,24 @@ export function TechniqueDetail(props: Props) {
   const { lesson, frame: { beat } } = props;
   if (lesson.hands === "right") return <InnerBeats {...props} />;
   const both = lesson.hands === "both";
-  const left = leftMotion(lesson.id, beat);
-  const pose = handTechnique(lesson.id, "left", 4, beat, props.frame.progress, props.step);
+  const cue = leftHandCue(lesson, beat, props.frame.progress, props.step);
   const steady = handTechnique(lesson.id, "right", 4, beat, props.frame.progress, props.step);
   const setup = props.step && props.step.from === props.step.to;
-  const stage = setup ? pose.cue : props.step && props.frame.progress === 1 ? props.step.title : left.label;
+  const stage = lesson.id === "independence" ? "左手停在胸前"
+    : both && !cue.title.startsWith("左手") ? "左手 · " + cue.title : cue.title;
   const right = lessonPointAt(4, beat);
   const dynamics = lesson.id.includes("dynamics");
-  const profile = dynamics && !props.inspect;
   const center = both ? 98 : dynamics ? 164 : 190;
-  const width = profile ? (both ? 154 : 184) : both ? 100 : 114;
-  const level = (left.y - .22) / .56;
+  const level = (cue.pose.lift - .22) / .56;
   return (
     <svg className={styles.detail} viewBox="0 0 380 210" role="img"
-      aria-label={both ? "左手控制弦乐，右手打四拍" : "左手手型示范"}>
+      aria-label={both ? `${stage}，右手打四拍` : `左手示范，${stage}`}>
       <g color="var(--warn)">
-        <svg x={center - width / 2 + (left.x - .5) * (both ? 75 : 130)}
-          y={profile ? 102 - width * .34 - level * 43 : both ? 58 - level * 51 : 49 - level * 46}
-          width={width} height={width * (profile ? .78 : 1.1)}>
-          {profile ? <HandProfile pose={pose} highlight="palm" />
-            : <HandShapeDiagram left curl={pose.curl} tilt={pose.tilt} spread={pose.spread} />}
+        <svg x={center - 91} y="3" width="182" height="166">
+          <LeftHandIllustration cue={cue} />
         </svg>
         <text x={center} y="190" textAnchor="middle" className={styles.accent}>
-          左手 · {stage}
+          {stage}
         </text>
         {dynamics && !both && <>
           <text x="304" y="41" textAnchor="middle" className={styles.dynamic}>f</text>

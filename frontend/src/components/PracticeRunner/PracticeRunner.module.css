@@ -127,9 +127,7 @@
   grid-area: hand; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
   color: var(--accent); font-size: 13px; padding-block: 4px;
 }
-.handCue[data-left="true"] { color: var(--warn); }
 .handCue svg { width: min(44px, 100%); height: 48px; overflow: visible; }
-.handCue svg[data-hand-view="profile"] { width: min(60px, 100%); }
 
 /* 十分宽时才并排，侧栏或考试卡片内的窄画面仍然占满整行。 */
 @container (min-width: 720px) {
@@ -147,7 +145,6 @@
 
   .handCue { flex-direction: column; margin-top: 4px; padding-block: 7px; border-top: 1px solid var(--line); }
   .handCue svg { width: 66px; height: 72px; }
-  .handCue svg[data-hand-view="profile"] { width: 94px; }
   .guideMnemonic { text-align: center; }
 }
 
@@ -248,11 +245,90 @@
 .calibration { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
 .calibration strong { color: var(--accent); font-weight: 500; }
 .calibration span { font-size: 13px; color: var(--ink-65); }
-.cueClock { grid-area: diagram; display: grid; gap: 5px; grid-template-columns: repeat(4, 1fr); padding-block: 10px; }
-.cueClock span { display: grid; place-items: center; border-radius: 50%; aspect-ratio: 1; font-size: 13px; color: var(--ink-65); background: var(--ink-5); }
-.cueClock span[data-current="true"] { background: #efbb72; color: #20180e; }
-.guideMnemonic[data-left="true"], .voice { color: color-mix(in srgb, #eda94b 72%, var(--ink)); font-size: 14px; }
+.voice { color: color-mix(in srgb, #eda94b 72%, var(--ink)); font-size: 14px; }
 .closedGuide { display: flex; }
 .closedGuide .guideToggle { margin: 0; }
 .guideToggle { justify-self: center; }
-@container (min-width: 720px) { .cueClock { width: 100%; } }
+
+.guide[data-expression] {
+  --gold: color-mix(in srgb, var(--warn) 80%, var(--ink));
+  grid-template-areas: "hand toggle" "hand diagram" "hand mnemonic";
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: 8px;
+  gap: 6px;
+  align-items: center;
+  overflow: hidden;
+}
+.guide[data-expression] .guideToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 2px 6px;
+  border-color: transparent;
+  color: var(--ink-80);
+  font-size: 14px;
+}
+.guide[data-expression] .guideToggle:hover { background: var(--ink-5); }
+.guide[data-expression] canvas { max-width: 180px; justify-self: center; }
+.cueClock {
+  grid-area: diagram;
+  display: grid;
+  width: 100%;
+  justify-self: center;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  font: 14px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.cueClock span {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: min(100%, 25px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--ink-68);
+}
+.cueClock span[aria-current] { background: #efbb72; color: #20180e; }
+.leftPicture {
+  grid-area: hand;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 248 / 228;
+  max-height: 216px;
+  justify-self: center;
+  color: var(--gold);
+  border-radius: 8px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 58%, color-mix(in srgb, var(--warn) 13%, transparent), transparent 75%), var(--surface);
+}
+.leftInstruction {
+  grid-area: mnemonic;
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  text-align: center;
+  min-height: 66px;
+  padding: 4px 0;
+}
+.leftInstruction strong { color: var(--gold); font: 500 17px/1.35 var(--font-display); }
+.leftInstruction span { color: var(--ink-80); font-size: 12px; line-height: 1.45; }
+@container (min-width: 720px) {
+  .guide[data-expression] {
+    width: clamp(210px, 24cqw, 268px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "toggle" "diagram" "hand" "mnemonic";
+    padding: 10px 14px;
+    row-gap: 8px;
+  }
+  .guide[data-expression="both"] .leftPicture { max-height: 176px; }
+  .leftInstruction strong { font-size: 20px; }
+  .leftInstruction span { font-size: 14px; }
+  .cueClock {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 6px repeat(4, minmax(0, 1fr));
+    padding: 3px 0;
+  }
+  .cueClock span:nth-child(5) { grid-column: 6; }
+}
