@@ -51,6 +51,7 @@ export function expressiveLabel(id: string, dimension: RubricDimension): string 
 
 export interface ExpressionResult {
   total: number;
+  complete: boolean;
   evidence: string;
   measures: FeedbackMeasure[];
 }
@@ -204,7 +205,8 @@ export class ExpressivePractice {
   private recent: Point[] = [];
   private indication = "";
 
-  constructor(private readonly id: string, private readonly grid: BeatGrid, context?: AudioContext) {
+  constructor(private readonly id: string, private readonly grid: BeatGrid, context?: AudioContext,
+    private readonly bars = id === "finale" ? 16 : 8) {
     const task = profiles[id]?.task;
     if (!task) throw new Error("本课没有左手练习。");
     this.task = task;
@@ -218,7 +220,7 @@ export class ExpressivePractice {
     this.lastTime = sample.t;
     const beat = beatIndexAt(this.grid, sample.t);
     if (sample.beat && sample.ictus && sample.ictusAt !== null) this.beats.push(beatIndexAt(this.grid, sample.ictusAt));
-    if (beat < 0 || beat >= (this.id === "finale" ? 64 : 32)) return;
+    if (beat < 0 || beat >= this.bars * 4) return;
     const index = Math.floor(beat / 8);
     const at = beat - 8 * index;
     let p = this.phrases[this.phrases.length - 1];
@@ -288,7 +290,8 @@ export class ExpressivePractice {
     return {
       total: Math.round(measures.reduce((sum, m, i) => sum + m.score * rubric[i].weight, 0)),
       measures,
-      evidence: `已评估 ${phrases.length} 个乐句 · 每句 2 小节`,
+      complete: phrases.length * 2 === this.bars,
+      evidence: `已评估 ${phrases.length} 个乐句 · ${phrases.length * 2} / ${this.bars} 小节`,
     };
   }
 }

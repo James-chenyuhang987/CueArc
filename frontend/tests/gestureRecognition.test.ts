@@ -4,6 +4,7 @@ import { GestureRecognizer, type GestureMatch } from "../src/lib/gestureMusic/re
 import { handPosture, type HandPosture } from "../src/lib/camera/handPosture";
 import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../src/lib/teaching/patterns";
 import { motionPattern } from "../src/lib/teaching/motionTemplate";
+import { LESSON_PATTERNS } from "../src/lib/teaching/wristPatterns";
 
 const meters = [2, 3, 4] as const;
 function bar(pattern: BeatPattern, scale = 0.75, start = 0): Point[] {
@@ -110,6 +111,16 @@ test("recognizes the lesson diagrams and performing-plane forms across size, sam
           assert.deepEqual(perform(trace).map((m) => m.meter), [meter], `meter ${meter}, phase ${phase}, scale ${scale}`);
         }
       }
+    }
+  }
+});
+
+test("classroom motions work in composition from the preparatory lift or the first landing", () => {
+  for (const meter of meters) for (const source of ["pointer", "camera"] as const) {
+    for (const phase of [0, meter - .5]) {
+      const points = bar(LESSON_PATTERNS[meter], .33, phase);
+      const hits = perform(points, 20, -1, source, () => "半握");
+      assert.deepEqual(hits.map(m => m.meter), [meter], `${source} ${meter}/4 starting at ${phase}`);
     }
   }
 });

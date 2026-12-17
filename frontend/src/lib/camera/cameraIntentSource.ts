@@ -8,9 +8,9 @@ import type { ConductIntent } from "../gesture";
 import type { IntentSource, IntentSourceKind } from "../intentSource";
 import type { Point } from "../teaching/patterns";
 import { ConductingModel } from "./conductingModel";
-import { HandTracker, type HandFrame } from "./handTracker";
+import { HandTracker, STALE_FRAME_MS, type HandFrame } from "./handTracker";
 import { visibleHands, type RecognitionRegion } from "./recognitionRegion";
-import { TeachingHandTracker, type CalibrationStep, type TeachingHands } from "./teachingHands";
+import { calibratedFrame, TeachingHandTracker, type CalibrationStep, type TeachingHands } from "./teachingHands";
 export type { CalibrationStep, TeachingHands } from "./teachingHands";
 
 /**
@@ -81,6 +81,13 @@ export class CameraIntentSource implements IntentSource {
     return this.hands?.progress ?? 0;
   }
 
+  previewFrame(now: number): HandFrame | null {
+    const frame = this.lastFrame;
+    if (!frame || now - frame.t >= STALE_FRAME_MS) return null;
+    const display = this.hands?.preview(frame, now) ?? frame;
+    return display === frame ? frame : visibleHands(display, this.region);
+  }
+
   restartCalibration(): void {
     if (!this.hands) return;
     this.hands.reset("right");
@@ -131,13 +138,13 @@ export class CameraIntentSource implements IntentSource {
     const opening = this.tracker.start();
     if (!this.hands) return opening;
     return opening.then(() => {
-      const stream = this.tracker.videoElement?.srcObject as MediaStream | null;
-      this.hands?.useCamera(stream?.getVideoTracks()[0]?.getSettings?.().deviceId);
+      this.hands?.useCamera(this.tracker.deviceId);
     });
   }
 
   private readFrame = (raw: HandFrame): void => {
-    const preview = visibleHands(this.hands?.resolve(raw) ?? raw, this.region);
+    const resolved = this.hands?.resolve(raw) ?? calibratedFrame(raw, this.tracker.deviceId);
+    const preview = visibleHands(resolved, this.region);
     if (this.calibration !== "ready") return;
     // An idle right hand can explain a missing left hand in the preview.
     // It must never drive the music, beat detector or score in a left-only lesson.
@@ -147,7 +154,7 @@ export class CameraIntentSource implements IntentSource {
     const side = frame[primary] ? primary : !this.strictHands && frame[secondary] ? secondary : null;
     // Clearing the old hand's trajectory avoids inventing a beat on re-entry or handoff.
     if ((this.region !== "full" || this.teachingHands) && this.beatSide) {
-      const crossedBoundary = this.region !== "full" && raw[this.beatSide] && !frame[this.beatSide];
+      const crossedBoundary = this.region !== "full" && resolved[this.beatSide] && !frame[this.beatSide];
       const changedHand = side && side !== this.beatSide;
       if (crossedBoundary || changedHand || frame.t - this.lastBeatHandAt > 360) this.resetMotion();
     }

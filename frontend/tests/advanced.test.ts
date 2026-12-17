@@ -226,6 +226,22 @@ test("an interrupted or obscured exercise cannot become a new record", () => {
   assert.equal(run("seven", {hideRight: b => b > 4 && b < 4.1}).result?.complete, true);
 });
 
+test("a brief dropout at 144 BPM keeps an observed release but cannot create a cue", () => {
+  const brief = { bpm: 144, fps: 30, hideLeft: (b: number) => b >= 4.39 && b < 4.59 };
+  const clear = run("fermata", brief);
+  assert.ok(clear.states.has("弦乐已收束"));
+  assert.equal(clear.result?.complete, true);
+  assert.match(clear.result!.evidence, /已评 8 \/ 8 小节/);
+  for (const options of [{ ...brief, rest: true }, { ...brief, hideLeft: (b: number) => b >= 4.39 && b < 4.7 }]) {
+    const { result } = run("fermata", options);
+    assert.equal(result?.complete, false);
+    assert.match(result!.evidence, /已评 6 \/ 8 小节.*第 1–2 小节左手画面不连续/);
+  }
+  const partial = run("fermata", { hideRight: b => b >= 10 && b < 30 });
+  assert.match(partial.result!.evidence, /第 3–4 小节右手画面不连续（另有 1 处）/);
+  assert.doesNotMatch(run("fermata", { end: 16 }).result!.evidence, /画面不连续/);
+});
+
 test("basic and advanced records never overwrite each other", () => {
   const values = new Map<string, string>();
   const prior = Object.getOwnPropertyDescriptor(globalThis, "localStorage");

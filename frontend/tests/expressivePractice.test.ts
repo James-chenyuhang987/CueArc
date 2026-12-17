@@ -62,7 +62,19 @@ test("unobserved phrases are excluded, brief gaps and all count-in motion are ha
   assert.equal(run("left-hand", t => cue(t), { length: 5 }).result, null);
   const { result } = run("left-hand", t => t > 3 && t < 5 || t > 11 && t < 11.2 ? null : cue(t % 8), { length: 16 });
   assert.match(result!.evidence, /1 个乐句/);
+  assert.equal(result?.complete, false);
   assert.ok(result!.total >= 90);
+});
+
+test("missing a whole phrase cannot turn a high partial score into a course record", () => {
+  for (const id of ["left-hand", "duet-cue"]) {
+    const full = run(id, t => cue(t % 8), { length: 32 }).result!;
+    const interrupted = run(id, t => t >= 8 && t < 16 ? null : cue(t % 8), { length: 32 }).result!;
+    assert.equal(full.complete, true);
+    assert.equal(interrupted.complete, false);
+    assert.ok(interrupted.total >= 90);
+    assert.match(interrupted.evidence, /6 \/ 8 小节/);
+  }
 });
 
 test("duet cue grades the independent right beat and penalizes a right-hand stop around an otherwise good cue", () => {
@@ -99,6 +111,7 @@ test("full performance responds to lift, hold and release, scores all 16 bars", 
     assert.ok(feedback.includes("弦乐已收束"));
     assert.ok(result!.total >= 90);
     assert.ok(result!.evidence.includes(String(length / 8)));
+    assert.equal(result?.complete, true);
   }
 });
 

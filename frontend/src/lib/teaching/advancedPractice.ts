@@ -40,7 +40,7 @@ function detect(p: Phrase, offbeat: boolean, point: Sample) {
   }
 }
 
-export interface StudyResult extends ExpressionResult { complete: boolean }
+export type StudyResult = ExpressionResult;
 
 /** Unlike the basic four-beat exercises, a phrase here can be 1, 2 or 4
  * bars long and include nonuniform landing intervals and deliberate rests. */
@@ -125,14 +125,27 @@ export class StudyPractice {
     const length = this.duration;
     const end = beatIndexAt(this.grid, endedAt);
     const landings: number[] = [], spacing: number[] = [], left: number[] = [];
+    const missed: string[] = [];
     let assessed = 0, extra = 0, found = 0;
     let previous: { target: number; hit: number } | undefined;
-    for (const [i, p] of this.phrases) {
+    const barsPerPhrase = this.study.cycle.length;
+    for (let i = 0; i * barsPerPhrase < this.bars; i++) {
+      const p = this.phrases.get(i);
       const base = i * length;
-      const times = p.left.map(s => s.at);
-      const seen = observed(p.right, 0, length) && (!this.duet ||
-        observed(times, 0, length) && observed(times, this.offbeat ? 3.35 : 4.25, this.offbeat ? 4.85 : 5.35, .3));
-      if (base + length > end + 1e-6 || !seen) {
+      if (base + length > end + 1e-6) break;
+      const times = p?.left.map(s => s.at) ?? [];
+      // At 144 BPM a 3-frame dropout at 30 fps separates observations by
+      // .32 beats. Allow up to 150 ms at high tempos only if we actually
+      // observed the entrance/release. Never generate a missing gesture.
+      const cueGap = p?.event === undefined ? .30 : Math.max(.30, Math.min(.36, .15 * this.grid.bpm / 60));
+      const rightSeen = p && observed(p.right, 0, length);
+      const leftSeen = !this.duet || (observed(times, 0, length) &&
+        observed(times, this.offbeat ? 3.35 : 4.25, this.offbeat ? 4.85 : 5.35, cueGap));
+      if (!p || !rightSeen || !leftSeen) {
+        const first = i * barsPerPhrase + 1;
+        const range = barsPerPhrase === 1 ? String(first) : first + "–" + (first + barsPerPhrase - 1);
+        const hand = leftSeen ? "右手" : rightSeen ? "左手" : "双手";
+        missed.push("第 " + range + " 小节" + hand + "画面不连续");
         previous = undefined;
         continue;
       }
@@ -172,7 +185,9 @@ export class StudyPractice {
       : `${good(spacing)} / ${spacing.length} 个间隔符合乐句的分组。`;
     return {
       total: Math.round(LANDING_WEIGHT * first + (1 - LANDING_WEIGHT) * second),
-      evidence: `已评 ${assessed} / ${this.bars} 小节 · 命中 ${found} / ${landings.length} 拍` + (extra ? ` · 额外 ${extra} 拍` : ""),
+      evidence: `已评 ${assessed} / ${this.bars} 小节 · 命中 ${found} / ${landings.length} 拍` +
+        (extra ? ` · 额外 ${extra} 拍` : "") + (missed.length ? " · " + missed[0] : "") +
+        (missed.length > 1 ? `（另有 ${missed.length - 1} 处）` : ""),
       complete: assessed === this.bars,
       measures: [
         { label: studyRubric(this.study, true).label, score: first,

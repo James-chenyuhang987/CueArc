@@ -13,6 +13,7 @@ export class LevelAudio {
   private samples: AudioBuffer | null = null;
   private zero = 0;
   private beatSeconds = 1;
+  private deviceLatency = 0;
   private volume = 0.60;
   private dynamicsAnchor: { kind: "crescendo" | "diminuendo"; volume: number } | null = null;
 
@@ -43,6 +44,7 @@ export class LevelAudio {
     const ctx = this.context;
     if (!ctx) return;
     this.beatSeconds = 60 / bpm;
+    this.deviceLatency = outputLatency(ctx);
     this.zero = ctx.currentTime + 0.10 + level.meter * this.beatSeconds;
     const mix = ctx.createGain();
     mix.gain.value = level.recording ? 0.78 : 0.60;
@@ -86,8 +88,9 @@ export class LevelAudio {
   beat(latency: number, frameAgeMs = 0) {
     const ctx = this.context;
     if (!ctx) return 0;
+    this.deviceLatency = outputLatency(ctx, this.deviceLatency);
     return levelBeatAt(ctx.currentTime - this.zero, this.beatSeconds,
-      latency + outputLatency(ctx) * 1000, frameAgeMs);
+      latency + this.deviceLatency * 1000, frameAgeMs);
   }
 
   async pause(): Promise<void> {

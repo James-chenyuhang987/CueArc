@@ -1,8 +1,7 @@
 import { isInRegion } from "../camera/recognitionRegion";
 import type { HandFrame } from "../camera/handTracker";
-import { motionPattern } from "../teaching/motionTemplate";
-import { WRIST_PATTERNS } from "../teaching/wristPatterns";
-import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
+import { recognitionPatterns } from "../teaching/motionTemplate";
+import { patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
 import { JUDGMENT_GRACE_BEATS, type ConductingLevel, type GameMeter, type LevelAction } from "./levelChart";
 
 export type LevelGrade = "standard" | "close" | "miss";
@@ -46,7 +45,7 @@ function template(pattern: BeatPattern) {
 }
 
 const METERS = [2, 3, 4] as const;
-const TEMPLATES = METERS.flatMap(meter => [PATTERNS[meter], motionPattern(meter), WRIST_PATTERNS[meter]].map(pattern => ({
+const TEMPLATES = METERS.flatMap(meter => recognitionPatterns(meter).map(pattern => ({
   meter, points: template(pattern),
 })));
 

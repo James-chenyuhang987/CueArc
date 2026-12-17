@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MeteorTrail, type TrailHandle } from "../../components/MeteorTrail/MeteorTrail";
 import { poseLabel } from "../../lib/camera/handPosture";
 import { HandTracker, STALE_FRAME_MS, type HandPoint } from "../../lib/camera/handTracker";
+import { TeachingHandTracker } from "../../lib/camera/teachingHands";
 import { useAppStore } from "../../state/store";
 import { readLatencyMs } from "../../lib/teaching/latency";
 import {
@@ -19,6 +20,7 @@ import styles from "./GestureLevelMode.module.css";
 type PlayState = "ready" | "starting" | "playing" | "paused" | "finished";
 interface Run {
   tracker: HandTracker;
+  roles: TeachingHandTracker;
   events: AbortController;
   track?: MediaStreamTrack;
   judge: LevelJudgment;
@@ -175,7 +177,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     const tracker = new HandTracker({ minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.45 });
     const events = new AbortController();
     const { signal } = events;
-    const run: Run = { tracker, events, judge: new LevelJudgment(level), level, accepting: Infinity,
+    const run: Run = { tracker, events, judge: new LevelJudgment(level), roles: new TeachingHandTracker("both"), level, accepting: Infinity,
       paused: false, switching: false, result: {} };
     runRef.current = run;
     setState("starting");
@@ -185,22 +187,24 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     }, { signal });
     window.addEventListener("pagehide", cancel, { signal });
 
-    tracker.onFrame((frame) => {
+    tracker.onFrame((raw) => {
       if (runRef.current !== run || !run.buffer) return;
-      const at = cameraFrameTime(frame.t, frame.capturedAt);
+      const at = cameraFrameTime(raw.t, raw.capturedAt);
       if (at < run.accepting || run.paused || run.switching) return;
       const now = performance.now();
       if (now - at > STALE_FRAME_MS) return;
+      const frame = run.roles.resolve(raw);
       const value = audio.beat(latency ?? 0, now - at);
-      const left = screenHalf(frame.left), right = screenHalf(frame.right);
+      const display = run.roles.preview(frame, now);
+      const left = screenHalf(display.left), right = screenHalf(display.right);
       lastFrame.current = now;
       setHands(old => old.left === left && old.right === right ? old : { left, right });
       const side = levelActionAt(run.level, value).hand;
       const hand = frame[side];
       if (hand) trail.current?.move({ x: 1 - hand.x, y: hand.y, t: now }, side);
-      else trail.current?.clear();
-      const leftPose = frame.left?.posture ? poseLabel(frame.left.posture) : "";
-      const rightPose = frame.right?.posture ? poseLabel(frame.right.posture) : "";
+      else if (!display[side]) trail.current?.clear();
+      const leftPose = display.left?.posture ? poseLabel(display.left.posture) : "";
+      const rightPose = display.right?.posture ? poseLabel(display.right.posture) : "";
       setPosture(old => old.left === leftPose && old.right === rightPose ? old : { left: leftPose, right: rightPose });
       const updates = run.judge.update(frame, value);
       const dynamics = run.judge.dynamics;
@@ -236,6 +240,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
       track.addEventListener("mute", updateCamera, { signal });
       track.addEventListener("unmute", updateCamera, { signal });
       run.track = track;
+      run.roles.useCamera(tracker.deviceId, "ready");
       run.buffer = buffer;
       audio.start(level, bpm, buffer);
       run.accepting = performance.now();
@@ -266,6 +271,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
         }
         if (runRef.current !== run) return;
         run.paused = true;
+        run.roles.reset("ready");
         run.judge.interrupt();
         resetDisplay();
         setBeat(audio.beat(latency ?? 0));
@@ -293,6 +299,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
       if (runRef.current !== run) return;
       run.accepting = Infinity;
       run.judge = new LevelJudgment(run.level);
+      run.roles.reset("ready");
       run.result = {};
       clearPresentation();
       audio.start(run.level, bpm, run.buffer);

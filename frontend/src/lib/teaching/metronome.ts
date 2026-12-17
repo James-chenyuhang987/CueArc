@@ -43,10 +43,13 @@ export interface BeatGrid {
  * （只含渲染量子那一段，偏小但聊胜于无）；都没有就按 20ms 估 —— 桌面设备的
  * 典型值，比当 0 更接近事实。
  */
-export function outputLatency(ctx: AudioContext): number {
+export function outputLatency(ctx: AudioContext, previous = 0): number {
   const o = (ctx as AudioContext & { outputLatency?: number }).outputLatency;
-  if (typeof o === "number" && o > 0) return o;
-  if (typeof ctx.baseLatency === "number" && ctx.baseLatency > 0) return ctx.baseLatency;
+  if (typeof o === "number" && Number.isFinite(o) && o > 0) return o;
+  // Chrome may report zero briefly after resuming. Keep the last valid
+  // delay for this round so the beat clock cannot jump ahead and back.
+  if (Number.isFinite(previous) && previous > 0) return previous;
+  if (Number.isFinite(ctx.baseLatency) && ctx.baseLatency > 0) return ctx.baseLatency;
   return 0.02;
 }
 

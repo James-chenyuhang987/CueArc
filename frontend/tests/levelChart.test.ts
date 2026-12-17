@@ -7,6 +7,8 @@ import {
 } from "../src/lib/gestureMusic/levelChart";
 import { LevelJudgment, levelProgress, type LevelGrade, type LevelUpdate } from "../src/lib/gestureMusic/levelJudgment";
 import { motionPattern } from "../src/lib/teaching/motionTemplate";
+import { LESSON_PATTERNS, lessonPointAt } from "../src/lib/teaching/wristPatterns";
+import { outputLatency } from "../src/lib/teaching/metronome";
 import { PATTERNS, patternPointAt, type Point } from "../src/lib/teaching/patterns";
 
 test("all three games are playable and the Sousa cue chart uses two large beats", () => {
@@ -69,6 +71,27 @@ function trial(level: ConductingLevel, action: LevelAction, path: (beat: number)
   return { grade: results[0].grade, motion };
 }
 
+test("a temporary zero device delay on resume does not jump forward or drop a 144 BPM bar", () => {
+  const ctx = (delay: number) => ({ outputLatency: delay, baseLatency: .0058 }) as AudioContext;
+  const level = createLevel("patterns", 2);
+  const judge = new LevelJudgment(level);
+  const seconds = 60 / 144;
+  let delay = 0;
+  const results: LevelUpdate[] = [];
+  for (let i = -4; i <= 31; i++) {
+    if (i === 9) judge.interrupt();
+    const b = i * .08;
+    delay = outputLatency(ctx(i === 9 ? 0 : .16), delay);
+    const clock = levelBeatAt(b * seconds + .16, seconds, delay * 1000);
+    assert.ok(Math.abs(clock - b) < 1e-6);
+    results.push(...judge.update(input({ right: lessonPointAt(2, b) }, b), clock), ...judge.expire(clock));
+  }
+  assert.deepEqual(results.map(result => result.grade), ["standard"]);
+  assert.equal(outputLatency(ctx(NaN), delay), .16);
+  assert.equal(outputLatency(ctx(.035), delay), .035);
+  assert.equal(outputLatency(ctx(0)), .0058);
+});
+
 test("timed pattern accepts both textbook and physical forms for every meter", () => {
   for (const meter of [2, 3, 4] as const) {
     const level = createLevel("patterns", meter);
@@ -85,7 +108,7 @@ test("timed pattern accepts both textbook and physical forms for every meter", (
 test("precise loops stay standard across a mid-bar pause at different speeds and frame rates", () => {
   for (const meter of [2, 3, 4] as const) {
     const level = createLevel("patterns", meter);
-    for (const template of [PATTERNS[meter], motionPattern(meter)]) {
+    for (const template of [PATTERNS[meter], motionPattern(meter), LESSON_PATTERNS[meter]]) {
       for (const bpm of [60, 76, 84, 119, 144]) {
         for (const fps of [12, 15, 24, 30, 60]) {
           const judge = new LevelJudgment(level);
@@ -105,6 +128,17 @@ test("precise loops stay standard across a mid-bar pause at different speeds and
         }
       }
     }
+  }
+});
+
+test("the two-beat swing taught in class also lands in the 6/8 concert", () => {
+  const level = createLevel("concert", 2);
+  assert.equal(level.actions.length, 8);
+  for (const action of level.actions) {
+    const play = (beat: number) => lessonPointAt(2, beat - action.from);
+    assert.equal(trial(level, action, play).grade, "standard");
+    assert.equal(trial(level, action, play, "left").grade, "miss");
+    assert.equal(trial(level, action, b => play(-b)).grade, "miss");
   }
 });
 

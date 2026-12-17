@@ -6,6 +6,7 @@ export type CalibrationStep = Side | "ready";
 
 const HOLD_MS = 350;
 const TRACK_MS = 340;
+export const PREVIEW_HOLD_MS = 140;
 // The preview is mirrored. A hand near its centre can confirm the model's
 // label, but cannot establish that a camera reverses BOTH labels.
 const CENTER_MARGIN = .06;
@@ -14,6 +15,13 @@ type Track = { point: HandPoint; t: number; vx: number; vy: number };
 
 // 仅在本页复用同一摄像头的标签方向。不保存任何图像或手部坐标。
 const cameraMappings = new Map<string, boolean>();
+
+/** Reuse an explicit calibration without assigning a beat hand or changing screen coordinates. */
+export function calibratedFrame(frame: HandFrame, cameraId?: string): HandFrame {
+  return cameraId && cameraMappings.get(cameraId)
+    ? { ...frame, left: frame.right, right: frame.left }
+    : frame;
+}
 
 /** 校准左右标签后，短时用运动连续性消除遮挡、交叉时的标签跳变。 */
 export class TeachingHandTracker {
@@ -32,10 +40,10 @@ export class TeachingHandTracker {
     return this.hold ? (this.hold.last - this.hold.since) / HOLD_MS : 0;
   }
 
-  useCamera(id?: string): void {
+  useCamera(id?: string, step?: CalibrationStep): void {
     this.cameraId = id;
     this.inverted = !!id && !!cameraMappings.get(id);
-    this.reset();
+    this.reset(step);
   }
 
   reset(step: CalibrationStep = this.hands === "right" ? "ready" : "right"): void {
@@ -105,6 +113,21 @@ export class TeachingHandTracker {
     if (dt < 0 || dt > TRACK_MS) return Infinity;
     const lead = Math.min(dt, 65);
     return Math.hypot(hand.x - track.point.x - lead * track.vx, hand.y - track.point.y - lead * track.vy);
+  }
+
+  /** Display only. Briefly keep the last marker through a missed frame.
+   * Never draw a second hand on top of a palm that just crossed the first. */
+  preview(frame: HandFrame, now: number): HandFrame {
+    if (this.step !== "ready" || this.hands === "right" || (frame.left && frame.right)) return frame;
+    const recent = (side: Side, other: HandPoint | null) => {
+      const track = this.tracks[side];
+      if (!track || now < track.t || now - track.t > PREVIEW_HOLD_MS) return null;
+      if (other && distance(other, track.point) < .12) return null;
+      return track.point;
+    };
+    const left = frame.left ?? recent("left", frame.right);
+    const right = frame.right ?? (this.hands === "both" ? recent("right", frame.left) : null);
+    return left === frame.left && right === frame.right ? frame : { ...frame, left, right };
   }
 
   resolve(frame: HandFrame): HandFrame {

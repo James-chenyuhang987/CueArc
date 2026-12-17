@@ -1,8 +1,7 @@
 import { resample } from "../camera/beatPattern";
 import type { HandPosture } from "../camera/handPosture";
-import { motionPattern } from "../teaching/motionTemplate";
-import { WRIST_PATTERNS } from "../teaching/wristPatterns";
-import { PATTERNS, patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
+import { recognitionPatterns } from "../teaching/motionTemplate";
+import { patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
 
 type GameMeter = 2 | 3 | 4;
 interface Sample extends Point { t: number; posture?: HandPosture }
@@ -75,7 +74,7 @@ function makeTemplate(pattern: BeatPattern, startBeat: number): Signature {
   })));
 }
 
-const templates = METERS.map((meter) => [PATTERNS[meter], motionPattern(meter), WRIST_PATTERNS[meter]].flatMap((p) =>
+const templates = METERS.map((meter) => recognitionPatterns(meter).flatMap((p) =>
   // Both the first landing and the preparatory lift are natural places to start.
   [0, meter - 0.5].map((phase) => makeTemplate(p, phase)),
 ));

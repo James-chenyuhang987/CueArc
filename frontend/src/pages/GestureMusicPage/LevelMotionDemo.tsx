@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { GameMeter, LevelAction } from "../../lib/gestureMusic/levelChart";
 import { patternPointAt, samplePattern, type Point } from "../../lib/teaching/patterns";
-import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
+import { LESSON_PATTERNS } from "../../lib/teaching/wristPatterns";
 import styles from "./GestureLevelMode.module.css";
 
 const plot = ({ x, y }: Point) => ({ x: 19 + x * 198, y: 123 - y * 107 });
@@ -10,9 +10,9 @@ const pathPoints = (points: Point[]) => points.map((point) => {
   return pos.x.toFixed(1) + "," + pos.y.toFixed(1);
 }).join(" ");
 const traces = {
-  2: pathPoints(samplePattern(WRIST_PATTERNS[2], 28)),
-  3: pathPoints(samplePattern(WRIST_PATTERNS[3], 28)),
-  4: pathPoints(samplePattern(WRIST_PATTERNS[4], 28)),
+  2: pathPoints(samplePattern(LESSON_PATTERNS[2], 28)),
+  3: pathPoints(samplePattern(LESSON_PATTERNS[3], 28)),
+  4: pathPoints(samplePattern(LESSON_PATTERNS[4], 28)),
 };
 
 type Keyframe = Point & { phase: number; label: string };
@@ -76,7 +76,7 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
 
   const offset = preview ? previewBeat : beat - action.from;
   const phase = Math.max(0, Math.min(1, offset / duration));
-  const pattern = WRIST_PATTERNS[meter];
+  const pattern = LESSON_PATTERNS[meter];
   const auxiliary = action.kind === "pattern" ? [] : keyframes(action);
   const cursor = plot(action.kind === "pattern" ? patternPointAt(pattern, phase * meter) : sampleKeyframes(auxiliary, phase));
   const nearestBeat = Math.round(phase * meter);
@@ -99,7 +99,7 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
             const active = showPulse && nearestBeat % meter === i;
             return <g key={i} data-active={active}>
               <circle className={styles.beatDot} cx={pos.x} cy={pos.y} r={active ? 6 : 4} />
-              <text className={styles.diagramText} x={pos.x} y={pos.y + (i === meter - 1 ? -11 : 18)}>{i + 1}</text>
+              <text className={styles.diagramText} x={pos.x} y={pos.y + (meter > 2 && i === meter - 1 ? -11 : 18)}>{i + 1}</text>
             </g>;
           })}
         </>

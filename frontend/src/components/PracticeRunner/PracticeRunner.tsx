@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
-import { HandTracker, STALE_FRAME_MS } from "../../lib/camera/handTracker";
+import { HandTracker } from "../../lib/camera/handTracker";
 import { ExpressivePractice, type ExpressionResult } from "../../lib/teaching/expressivePractice";
 import { studyLength, studyPosition } from "../../lib/teaching/advanced";
 import { studyCue, studyGesture } from "../../lib/teaching/advancedGesture";
@@ -61,10 +61,9 @@ interface Props {
 type Phase = "idle" | "calibrate" | "arming" | "countIn" | "running" | "done" | "incomplete" | "error";
 
 function handCheck(source: CameraIntentSource): string {
-  const frame = source.lastFrame;
-  const fresh = frame && performance.now() - frame.t < STALE_FRAME_MS;
-  const left = fresh && frame.left;
-  const right = fresh && frame.right;
+  const frame = source.previewFrame(performance.now());
+  const left = frame?.left;
+  const right = frame?.right;
   if (source.teachingHands === "left") {
     if (left) return "已识别左手，右手休息";
     return right ? "只识别到右手，请换左手" : "请举起左手";
@@ -149,27 +148,18 @@ export function PracticeRunner({
       setPhase("incomplete");
       return;
     }
-    if (study) {
-      if (!result || !("complete" in result)) {
-        setError(`本轮未计分。请让${expressive ? "双手" : "右手"}连续入镜，跟着重音打满 ${study.cycle.length} 小节。`);
+    if (study || expressive) {
+      if (!result) {
+        const hand = lesson?.hands === "left" ? "左手" : expressive ? "双手" : "右手";
+        const prompt = study ? `跟着重音打满 ${study.cycle.length} 小节` : "至少练完两个小节";
+        setError(`本轮未计分。请让${hand}连续入镜，${prompt}。`);
         setPhase("error");
         return;
       }
       const complete = autoFinished && result.complete;
-      setFeedback(complete ? result : { ...result, evidence: result.evidence + " · 未完成整轮，成绩未保存" });
+      const note = autoFinished ? "本轮成绩未保存" : "提前结束，成绩未保存";
+      setFeedback(complete ? result : { ...result, complete, evidence: result.evidence + " · " + note });
       if (complete) onComplete?.(result.total);
-      setPhase("done");
-      return;
-    }
-    if (expressive) {
-      if (!result) {
-        setError(lesson.hands === "left" ? "本轮未计分。请让左手连续入镜，至少练完两个小节。"
-          : "本轮未计分。请让双手连续入镜，至少练完两个小节。");
-        setPhase("error");
-        return;
-      }
-      setFeedback(result);
-      if (autoFinished) onComplete?.(result.total);
       setPhase("done");
       return;
     }
@@ -296,7 +286,7 @@ export function PracticeRunner({
       try {
         expression.current = study
           ? new StudyPractice(study, grid, useBars, backing.current.context)
-          : new ExpressivePractice(lesson.id, grid, backing.current.context);
+          : new ExpressivePractice(lesson.id, grid, backing.current.context, useBars);
         src.onSample(expression.current.push);
       } catch {
         cleanup();

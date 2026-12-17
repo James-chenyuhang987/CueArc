@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CameraIntentSource, type ConductSample, type TeachingHands } from "../src/lib/camera/cameraIntentSource";
-import { TeachingHandTracker } from "../src/lib/camera/teachingHands";
+import { calibratedFrame, TeachingHandTracker } from "../src/lib/camera/teachingHands";
 import type { HandFrame, HandPoint } from "../src/lib/camera/handTracker";
 
 const point = (x: number, y = .5, score = .95): HandPoint => ({ x, y, score, spread: .5 });
 const left = point(.75, .625);
 const right = point(.25, .375);
 
-async function simulated(teachingHands?: TeachingHands) {
+async function simulated(teachingHands?: TeachingHands, deviceId?: string) {
   const src = new CameraIntentSource({ teachingHands });
+  if (deviceId) Object.defineProperty(src.tracker, "deviceId", { value: deviceId });
   let emit!: (frame: HandFrame) => void;
   src.tracker.onFrame = cb => { emit = cb; };
   src.tracker.start = async () => {};
@@ -155,6 +156,70 @@ test("a confirmed direction only survives in memory for the same camera", () => 
   b.useCamera("b");
   b.reset("ready");
   assert.equal(b.resolve({ t: 1020, left: left, right: null }).left, left);
+});
+
+test("one calibration applies to the same camera in play, composition and free conducting", async () => {
+  const id = "reversed camera";
+  const lesson = await simulated("both", id);
+  lesson.hold(right, null);
+  lesson.hold(null, left);
+  assert.equal(lesson.src.calibration, "ready");
+  lesson.src.stop();
+  const input = { t: 1000, left: right, right: left, capturedAt: 976 };
+  const game = new TeachingHandTracker("both");
+  game.useCamera(id, "ready");
+  const expected = { ...input, left, right };
+  assert.deepEqual(game.resolve(input), expected);
+  assert.deepEqual(calibratedFrame(input, id), expected);
+  assert.equal(calibratedFrame(input, "a different camera"), input);
+  assert.equal(calibratedFrame(input), input);
+  const free = await simulated(undefined, id);
+  assert.equal(free.feed(right, left)?.beat?.x, .75);
+  free.src.setOptions({ swapHands: true });
+  assert.equal(free.feed(right, left)?.beat?.x, .25);
+  free.src.setRegion("right");
+  assert.equal(free.feed(right, left)?.beat?.x, .75);
+  free.src.stop();
+  const correction = await simulated("left", id);
+  correction.src.skipCalibration();
+  correction.src.swapCalibration();
+  assert.equal(calibratedFrame(input, id), input);
+  correction.src.stop();
+});
+
+test("preview markers survive brief gaps without entering the beat or expression samples", async () => {
+  for (const mode of ["both", "left"] as const) {
+    const { src, feed } = await simulated(mode);
+    src.skipCalibration();
+    feed(left, right);
+    const time = src.lastFrame!.t;
+    const lost = feed(null, null)!;
+    assert.equal(lost.beat, null);
+    assert.equal(lost.expr, null);
+    assert.equal(lost.ictus, false);
+    assert.equal(src.lastFrame?.left, null);
+    assert.equal(src.previewFrame(time + 110)?.left, left);
+    assert.equal(src.previewFrame(time + 110)?.right, mode === "both" ? right : null);
+    assert.equal(src.previewFrame(time + 141)?.left, null);
+    assert.equal(src.previewFrame(time + 400), null);
+    feed(left, right);
+    src.swapCalibration();
+    feed(null, null);
+    assert.equal(src.previewFrame(src.lastFrame!.t)?.left, null);
+    src.stop();
+  }
+});
+
+test("a briefly held marker cannot cross into the inactive half of a preview", async () => {
+  const { src, feed } = await simulated("both");
+  src.skipCalibration();
+  feed(left, right);
+  src.setRegion("right");
+  feed(left, right);
+  const shown = src.previewFrame(src.lastFrame!.t);
+  assert.equal(shown?.left, null);
+  assert.equal(shown?.right, right);
+  src.stop();
 });
 
 test("an expressive hand never produces a beat, even with a long right-hand occlusion", async () => {

@@ -39,6 +39,8 @@ export interface Point {
 
 export interface BeatPattern {
   meter: Meter;
+  /** 左右摆动的二拍在两侧放慢，经过中央时给出落点。 */
+  curve?: "swing";
   /**
    * 拍点位置，按第 1 拍到第 n 拍排列。第 1 拍最低、末拍最高（见文件头
    * 「拍点在图上逐拍升高」）—— 这是**图**的高度，不是手该走的高度。
@@ -217,6 +219,13 @@ export function patternPointAt(p: BeatPattern, beat: number): Point {
   // -- 2 / 3 / 4 拍：通用逻辑 --
   const wrapped = ((beat % n) + n) % n;
   const i = Math.floor(wrapped);
+  if (n === 2 && p.curve === "swing") {
+    const part = wrapped - i;
+    const point = p.ictus[part < .5 ? i : 1 - i];
+    const top = p.rebound[i];
+    const u = Math.sin(Math.PI * part);
+    return { x: point.x + (top.x - point.x) * u, y: point.y + (top.y - point.y) * u ** 1.5 };
+  }
   const t = easeThroughRebound(wrapped - i);
   const a = p.ictus[i];
   const b = p.ictus[(i + 1) % n];

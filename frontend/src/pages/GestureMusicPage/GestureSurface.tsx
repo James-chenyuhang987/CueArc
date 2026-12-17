@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { HandTracker, STALE_FRAME_MS, type HandFrame } from "../../lib/camera/handTracker";
+import { calibratedFrame, PREVIEW_HOLD_MS } from "../../lib/camera/teachingHands";
 import { isInRegion, visibleHands, type RecognitionRegion } from "../../lib/camera/recognitionRegion";
 import { OrchestraScene } from "../../components/OrchestraScene/OrchestraScene";
 import { MeteorTrail, type TrailHandle } from "../../components/MeteorTrail/MeteorTrail";
@@ -9,7 +10,7 @@ import { GestureRecognizer, type GestureMatch } from "../../lib/gestureMusic/rec
 import { HAND_GAP_MS, PlayingHandTracker } from "../../lib/gestureMusic/playingHand";
 import { GUIDE_HEIGHT as PLOT_HEIGHT, GUIDE_SIZE, guideAnchor, guideProjection } from "../../lib/gestureMusic/guideLayout";
 import { PATTERNS, patternPointAt, samplePattern, type Point } from "../../lib/teaching/patterns";
-import { WRIST_PATTERNS } from "../../lib/teaching/wristPatterns";
+import { LESSON_PATTERNS } from "../../lib/teaching/wristPatterns";
 import styles from "./GestureSurface.module.css";
 
 type GestureMeter = 2 | 3 | 4;
@@ -22,6 +23,7 @@ interface Props {
   onGesture: (bar: MusicBar, match: GestureMatch) => void;
   onMiss: () => void;
   onActivate: () => void;
+  onCameraChange: (active: boolean) => void;
   resetKey: number;
 }
 
@@ -29,7 +31,7 @@ const DEFAULT_RATIO = 4 / 3;
 const DEMO_BEAT_MS = 620;
 const POINTS_PER_BEAT = 32;
 
-export function GestureSurface({ meter, guided, region, cue, enabled, onGesture, onMiss, onActivate, resetKey }: Props) {
+export function GestureSurface({ meter, guided, region, cue, enabled, onGesture, onMiss, onActivate, onCameraChange, resetKey }: Props) {
   const [cameraStatus, setCameraStatus] = useState<"off" | "opening" | "on" | "muted">("off");
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [videoRatio, setRatio] = useState(DEFAULT_RATIO);
@@ -76,8 +78,13 @@ export function GestureSurface({ meter, guided, region, cue, enabled, onGesture,
 
   const width = PLOT_HEIGHT * plotRatio;
   const cameraOn = cameraStatus === "on" || cameraStatus === "muted";
+  useLayoutEffect(() => {
+    if (!cameraOn) return;
+    onCameraChange(true);
+    return () => onCameraChange(false);
+  }, [cameraOn, onCameraChange]);
   const cameraGuide = guided && cameraOn;
-  const pattern = cameraGuide ? WRIST_PATTERNS[meter] : PATTERNS[meter];
+  const pattern = cameraGuide ? LESSON_PATTERNS[meter] : PATTERNS[meter];
   const project = useMemo(() => guideProjection(pattern, width, region,
     cameraGuide ? { size: guideSize, anchor } : undefined), [pattern, width, region, cameraGuide, guideSize, anchor]);
   const path = useMemo(() => samplePattern(pattern, POINTS_PER_BEAT).map((p, i) => {
@@ -307,9 +314,12 @@ export function GestureSurface({ meter, guided, region, cue, enabled, onGesture,
       handPosition.current = { x: 1 - beat.x, y: beat.y };
       feed(handPosition.current, frame.t, cameraRecognizer, beat.posture);
     } else {
+      // Let the existing trail fade through a short dropout. No samples are
+      // added to either the trail or the phrase recognizer until the hand returns.
+      const gap = lastHandAt.current === null ? Infinity : frame.t - lastHandAt.current;
+      if (gap <= PREVIEW_HOLD_MS) return;
       clearTrace();
-      const recent = lastHandAt.current !== null && frame.t - lastHandAt.current <= HAND_GAP_MS;
-      setTracking(recent ? "recovering" : "waiting");
+      setTracking(gap <= HAND_GAP_MS ? "recovering" : "waiting");
     }
   }
 
@@ -323,7 +333,7 @@ export function GestureSurface({ meter, guided, region, cue, enabled, onGesture,
     tracker.current = active;
     setCameraStatus("opening");
     active.onFrame((frame) => {
-      if (tracker.current === active) cameraFrame(frame);
+      if (tracker.current === active) cameraFrame(calibratedFrame(frame, active.deviceId));
     });
     try {
       await active.start();
@@ -424,8 +434,8 @@ export function GestureSurface({ meter, guided, region, cue, enabled, onGesture,
                 return <g key={i}>
                   <circle cx={at.x} cy={at.y} r={cameraGuide ? i === 0 ? 4.5 : 3 : i === 0 ? 6.5 : 4} className={styles.waypoint} />
                   {cameraGuide ? (
-                    <text x={at.x + (i && !last ? (p.x < .5 ? -11 : 11) : 0)}
-                      y={at.y + (i === 0 ? 19 : last ? -9 : 5)} textAnchor="middle"
+                    <text x={at.x + (meter === 2 ? (i ? 3 : -3) : i && !last ? (p.x < .5 ? -11 : 11) : 0)}
+                      y={at.y + (i === 0 || meter === 2 ? 19 : last ? -9 : 5)} textAnchor="middle"
                       className={styles.beatLabel}>{i + 1}</text>
                   ) : (
                     <text x={at.x + (p.x > .75 ? 11 : -11)} y={at.y + (i === 0 ? 15 : 4)}
@@ -458,6 +468,7 @@ export function GestureSurface({ meter, guided, region, cue, enabled, onGesture,
         <p>{cameraStatus === "opening" ? "请在浏览器中允许使用摄像头。"
           : cameraStatus === "muted" ? "恢复画面后继续挥拍，或关闭摄像头在画板上描画。"
           : !guided ? cameraOn ? "挥完一小节回到起点，另一只手轻抬可加和声。" : "按住舞台画一圈拍型，回到起点松开。"
+          : cameraOn && meter === 2 ? "向右摆，向左回。每次经过中央轻点一拍。"
           : cameraOn ? `胸前轻挥 ${beatOrder}，回到起点稍停。点画面可移动起点。`
           : `按住起点，沿 ${beatOrder} 描画，回到起点后松开。`}</p>
         {guided && <button type="button" className={styles.pause} aria-pressed={demoPaused} onClick={() => setDemoPaused(!demoPaused)}>

@@ -6,6 +6,7 @@ import { poseLabel } from "../../lib/camera/handPosture";
 import type { GestureMatch } from "../../lib/gestureMusic/recognition";
 import { usePluginEnabled } from "../../lib/plugins";
 import { PATTERNS, samplePattern } from "../../lib/teaching/patterns";
+import { LESSON_PATTERNS } from "../../lib/teaching/wristPatterns";
 import { GestureSurface } from "./GestureSurface";
 import { RegionSelector } from "../../components/OrchestraScene/RegionSelector";
 import { StageFullscreenButton } from "../../components/OrchestraScene/StageFullscreenButton";
@@ -33,8 +34,15 @@ function readGuide(hasDraft: boolean): Guide {
   return { guided: !hasDraft, step: 0, hit: false };
 }
 
-const paths = meters.map((meter) => samplePattern(PATTERNS[meter], 24).map((point, i) =>
-  `${i === 0 ? "M" : "L"}${(7 + point.x * 49).toFixed(1)} ${(3 + (1 - point.y) * 43).toFixed(1)}`).join(" "));
+function melodyCards(patterns: typeof PATTERNS) {
+  return meters.map(meter => ({
+    path: samplePattern(patterns[meter], 24).map((point, i) =>
+      `${i === 0 ? "M" : "L"}${(7 + point.x * 49).toFixed(1)} ${(3 + (1 - point.y) * 43).toFixed(1)}`).join(" "),
+    mnemonic: patterns[meter].mnemonic.join("、"),
+  }));
+}
+const paperCards = melodyCards(PATTERNS);
+const cameraCards = melodyCards(LESSON_PATTERNS);
 function beginTravel(animation: SVGAnimateMotionElement | null) {
   animation?.beginElement();
 }
@@ -43,6 +51,7 @@ export function GestureMusicPage() {
   const stage = useRef<HTMLElement>(null);
   const levelEnabled = usePluginEnabled("gesture-level");
   const [levelMode, setLevelMode] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
   const [reference, setReference] = useState<Meter>(2);
   const [region, setRegion] = useState<RecognitionRegion>("full");
   const [replaceAt, setReplaceAt] = useState<number | null>(null);
@@ -172,7 +181,7 @@ export function GestureMusicPage() {
           }} />}
           <GestureSurface meter={target} guided={guided} region={guided ? "full" : region} cue={audio.sounding?.id} resetKey={resetKey}
             enabled={!audio.replaying && (guided || !full || replaceAt !== null)}
-            onActivate={audio.activate} onGesture={onGesture}
+            onActivate={audio.activate} onGesture={onGesture} onCameraChange={setCameraOn}
             onMiss={() => {
               setRecognized(null);
               setFeedback("差一点，按拍型挥一圈再回到起点。");
@@ -194,19 +203,20 @@ export function GestureMusicPage() {
           <div className={styles.paletteHead}><div><p className="eyebrow">旋律卡</p><h2>林间清晨</h2></div>
             <span>{guided ? "点卡试听" : "选一张试听"}</span></div>
           {meters.map((meter, i) => {
+            const card = (cameraOn ? cameraCards : paperCards)[i];
             const sounding = audio.sounding?.bar.meter === meter ? audio.sounding : null;
             return <button key={meter} type="button" className={styles.card} data-meter={meter} data-reference={target === meter}
               data-recognized={recognized === meter} aria-label={`试听${names[meter]} · ${instruments[meter]}${guided ? "" : "，查看挥拍方向"}`} onClick={() => audition(meter)}>
               <svg viewBox="0 0 64 50" aria-hidden="true">
-                <path d={paths[i]} fill="none" stroke="currentColor" strokeWidth="1.7" />
+                <path d={card.path} fill="none" stroke="currentColor" strokeWidth="1.7" />
                 {!guided && !sounding && target === meter && <circle r="3.4" fill="currentColor" className={styles.travel}>
-                  <animateMotion path={paths[i]} dur={`${.72 * meter}s`} repeatCount="indefinite" />
+                  <animateMotion path={card.path} calcMode="linear" dur={`${.72 * meter}s`} repeatCount="indefinite" />
                 </circle>}
                 {sounding && <circle key={sounding.id} r="3.6" fill="currentColor" className={styles.travel}>
-                  <animateMotion ref={beginTravel} begin="indefinite" path={paths[i]} dur={`${60 * meter / sounding.bar.bpm}s`} fill="freeze" />
+                  <animateMotion ref={beginTravel} begin="indefinite" path={card.path} calcMode="linear" dur={`${60 * meter / sounding.bar.bpm}s`} fill="freeze" />
                 </circle>}
               </svg>
-              <span className={styles.cardText}><strong>{instruments[meter]}</strong><small>{names[meter]} · {PATTERNS[meter].mnemonic.join("、")}</small></span>
+              <span className={styles.cardText}><strong>{instruments[meter]}</strong><small>{names[meter]} · {card.mnemonic}</small></span>
               <span className={styles.cardPlay}>{sounding ? "演奏中" : <PlayIcon size={14} />}</span>
             </button>;
           })}

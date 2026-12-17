@@ -73,6 +73,7 @@ export class HandTracker {
 
   private landmarker: HandLandmarker | null = null;
   private stream: MediaStream | null = null;
+  private cameraId?: string;
   private video: HTMLVideoElement | null = null;
   private startup: AbortController | null = null;
   private pendingStart: Promise<void> | null = null;
@@ -101,6 +102,10 @@ export class HandTracker {
   /** 供 UI 显示画面用。启动完成后才公开预览。 */
   get videoElement(): HTMLVideoElement | null {
     return this.running ? this.video : null;
+  }
+
+  get deviceId(): string | undefined {
+    return this.cameraId;
   }
 
   start(): Promise<void> {
@@ -159,6 +164,7 @@ export class HandTracker {
       signal.throwIfAborted();
     }
     this.stream = stream;
+    this.cameraId = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
 
     const video = document.createElement("video");
     this.video = video;
@@ -260,6 +266,7 @@ export class HandTracker {
     this.videoFrame = 0;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
+    this.cameraId = undefined;
     if (this.video) {
       this.video.srcObject = null;
       this.video = null;

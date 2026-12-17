@@ -5,7 +5,6 @@ import { OrchestraScene } from "../OrchestraScene/OrchestraScene";
 import { cssVar, withAlpha } from "../../lib/canvasColor";
 import styles from "./CameraPreview.module.css";
 import { canvasFont } from "../../lib/canvasFont";
-import { STALE_FRAME_MS } from "../../lib/camera/handTracker";
 import { drawMeteor, pushTrail, TRAIL_STYLES, type TrailPoint } from "../../lib/camera/meteor";
 import { useTrail } from "../MeteorTrail/MeteorTrail";
 import { postureCaption } from "../../lib/camera/handPosture";
@@ -143,7 +142,7 @@ export function CameraPreview({
         return;
       }
       const raw = source.lastFrame;
-      const frame = raw && now - raw.t < STALE_FRAME_MS ? raw : null;
+      const frame = source.previewFrame(now);
       const primaryHand = frame && !leftOnly ? (swapHands ? frame.left : frame.right) : null;
       const exprHand = frame ? (swapHands ? frame.right : frame.left) : null;
       const beatHand = strict ? primaryHand : primaryHand ?? exprHand;
@@ -154,7 +153,7 @@ export function CameraPreview({
         flashAt = 0;
         previousSide = side;
       }
-      if (beatHand && frame && frame.t !== lastFrameT) {
+      if (beatHand && frame && side && beatHand === raw?.[side] && frame.t !== lastFrameT) {
         lastFrameT = frame.t;
         pushTrail(trail, { x: 1 - beatHand.x, y: beatHand.y, t: frame.t });
       }
@@ -202,7 +201,9 @@ export function CameraPreview({
       // 左手专项和双手练习使用同款尾焰的暖金配色。自由指挥保留原来的小点。
       if (strict) {
         if (exprHand && frame) {
-          pushTrail(exprTrail, { x: 1 - exprHand.x, y: exprHand.y, t: frame.t });
+          if (exprHand === raw?.left || exprHand === raw?.right) {
+            pushTrail(exprTrail, { x: 1 - exprHand.x, y: exprHand.y, t: frame.t });
+          }
           drawMeteor(ctx, exprTrail, now, w, h, style, reduced, 0, TRAIL_STYLES.stardust);
         } else {
           exprTrail.length = 0;
