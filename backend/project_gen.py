@@ -41,6 +41,47 @@ _ROLE_HINTS = {
     "rhythm": "add rhythmic drive that locks in with",
 }
 
+# ACE-Step 的 lego 任务会参考整段伴奏。没有“只输出目标声部”的文字约束时，
+# 模型很容易把伴奏里的钢琴、鼓和另一组弦乐一起写回结果，听起来就像一条
+# 浑浊的全曲音频。这里把每件乐器的目标写成稳定的英文短语，和项目里的中文
+# 显示名称分开，避免中文名称影响模型对音色的判断。
+_STEM_LABELS = {
+    "brass": "brass",
+    "woodwind": "woodwinds",
+    "percussion": "orchestral percussion",
+    "strings": "string section",
+    "violin": "solo violin",
+    "cello": "solo cello",
+    "trumpet": "solo trumpet",
+    "trombone": "trombone",
+    "french_horn": "French horn",
+    "oboe": "solo oboe",
+    "flute": "solo flute",
+    "clarinet": "solo clarinet",
+    "timpani": "timpani",
+}
+
+_STEM_CONSTRAINTS = {
+    "brass": "isolated brass stem only, acoustic brass ensemble, clear attacks",
+    "woodwind": "isolated woodwind stem only, acoustic woodwinds, clear breath and articulation",
+    "percussion": "isolated orchestral percussion stem only, clean rhythmic attacks",
+    "strings": "isolated bowed string stem only, acoustic string ensemble, smooth section blend",
+    "violin": "isolated solo violin stem only, close-miked acoustic bow sound, clear intonation",
+    "cello": "isolated solo cello stem only, warm acoustic bow sound, clear low-register articulation",
+    "trumpet": "isolated solo trumpet stem only, acoustic trumpet tone, clean brass attacks",
+    "trombone": "isolated trombone stem only, acoustic low-brass tone, clean articulation",
+    "french_horn": "isolated French horn stem only, warm acoustic horn tone, controlled attacks",
+    "oboe": "isolated solo oboe stem only, acoustic reed tone, clear expressive phrasing",
+    "flute": "isolated solo flute stem only, acoustic breathy tone, clear melodic articulation",
+    "clarinet": "isolated solo clarinet stem only, warm acoustic woodwind tone, clean legato",
+    "timpani": "isolated timpani stem only, acoustic orchestral drum tone, defined rhythmic hits",
+}
+
+_STEM_EXCLUSIONS = (
+    "no vocals, no spoken words, no piano, no drums, no guitar, no synth, "
+    "no other instruments, no full-mix rendering"
+)
+
 _project_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -54,14 +95,32 @@ def _project_lock(project_id: str) -> asyncio.Lock:
 
 def _build_prompt(project: dict, instrument: dict, others: list[dict]) -> str:
     spec = get_instrument_spec(instrument["library_key"])
-    base = spec["prompt"].format(style=project["style_description"])
+    library_key = instrument["library_key"]
+    label = _STEM_LABELS.get(library_key, library_key.replace("_", " "))
+    constraint = _STEM_CONSTRAINTS.get(
+        library_key,
+        f"isolated {label} stem only, clear acoustic articulation",
+    )
+    style = (project.get("style_description") or "cinematic instrumental").strip()
+    base = (
+        f"{spec['prompt'].format(style=style)}. {constraint}. {_STEM_EXCLUSIONS}. "
+        "Render one clean, independent stem with natural dynamics and a clear beginning."
+    )
+    extra = (instrument.get("prompt_extra") or "").strip()
+    if extra:
+        base += f" Additional direction: {extra}."
     if not others:
         return base
-    existing_names = "、".join(o["display_name"] for o in others)
+    existing_names = ", ".join(
+        _STEM_LABELS.get(o["library_key"], o["library_key"].replace("_", " "))
+        for o in others
+    )
     role_hint = _ROLE_HINTS.get(instrument.get("role", "harmony"), _ROLE_HINTS["harmony"])
     return (
-        f"{base}. On top of the existing {existing_names}, {role_hint} them, "
-        f"same tempo and key throughout."
+        f"{base} Use the existing {existing_names} backing audio only for timing, "
+        f"harmony, and phrasing. {role_hint} the backing track while keeping the "
+        f"result as the {label} stem alone, with the backing instruments excluded. "
+        "Keep the same tempo, key, and time signature throughout."
     )
 
 

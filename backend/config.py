@@ -6,8 +6,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # ACE-Step API 地址（与 README 中一致，默认 8001）
 ACESTEP_API_URL = os.environ.get("ACESTEP_API_URL", "http://localhost:8001")
-# 1.5 Base 默认用 50 步，连接 Turbo 服务时可设为 8。
-ACESTEP_INFERENCE_STEPS = int(os.environ.get("ACESTEP_INFERENCE_STEPS", "50"))
+# 1.5 Base 用 64 步，在速度和音色细节之间取一个稳妥的平衡。
+# 连接 Turbo 服务时仍可通过环境变量设为 8。
+ACESTEP_INFERENCE_STEPS = int(os.environ.get("ACESTEP_INFERENCE_STEPS", "64"))
+# 本机安装了 5Hz LM 时，让 ACE-Step 先整理提示词和音乐语义，再进入扩散生成。
+# 没有 LM 的外部服务会按 ACE-Step 自己的兼容逻辑自动退回基础生成。
+ACESTEP_USE_LM = os.environ.get("ACESTEP_USE_LM", "1").lower() not in (
+    "0", "false", "off", "no",
+)
 
 # 生成后端选择：
 #   local —— 本机/局域网跑着的 ACE-Step（默认）

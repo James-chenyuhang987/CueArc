@@ -57,6 +57,24 @@ class ProjectGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second_take["params"]["referenced_instruments"], [self.flute_id])
         self.assertTrue(backend.reference.is_file())
 
+    async def test_generated_prompt_explicitly_isolates_target_stem(self):
+        captured = {}
+        audio = self.audio
+
+        class Backend:
+            async def text2music(self, **kwargs):
+                captured.update(kwargs)
+                return audio
+
+        cello = project.add_instrument(
+            self.project, "cello", prompt_extra="long, warm notes",
+        )
+        await project_gen.generate_instrument(self.project, cello["id"], Backend())
+        prompt = captured["prompt"]
+        self.assertIn("isolated solo cello stem only", prompt)
+        self.assertIn("no other instruments", prompt)
+        self.assertIn("Additional direction: long, warm notes", prompt)
+
     async def test_failed_repaint_keeps_current_take_when_fallback_is_enabled(self):
         take = project.add_take(self.project, self.flute_id, self.audio, "text2music", {})
 
@@ -229,7 +247,7 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["time_signature"], "3")
                 self.assertEqual(payload["audio_duration"], 10)
                 self.assertEqual(payload["batch_size"], 1)
-                self.assertFalse(payload["thinking"])
+                self.assertEqual(payload["thinking"], generator.ACESTEP_USE_LM)
                 return httpx.Response(200, json={"data": {"task_id": "new-take"}})
             if request.url.path == "/query_result":
                 self.assertEqual(json.loads(request.content)["task_id_list"], ["new-take"])
@@ -260,6 +278,10 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(src.read_bytes(), request.content)
                     self.assertNotIn(str(src).encode(), request.content)
                     self.assertIn(b'name="track_name"\r\n\r\nwoodwinds', request.content)
+                    self.assertIn(
+                        b'name="instruction"\r\n\r\nGenerate the woodwinds track based on the audio context:',
+                        request.content,
+                    )
                     return httpx.Response(200, json={"data": {"task_id": "lego"}})
                 result = json.dumps([{"status": 2, "error": "model unavailable"}])
                 return httpx.Response(200, json={"data": [{"status": 2, "result": result}]})
@@ -268,6 +290,14 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(generator, "ALLOW_SYNTH_FALLBACK", False):
                 with self.assertRaisesRegex(RuntimeError, "model unavailable"):
                     await self.gen.generate_with_reference("Solo flute", str(src), instrument_hint="flute")
+
+    def test_overdriven_wav_is_safely_reduced(self):
+        audio = io.BytesIO()
+        sf.write(audio, np.array([[-1.0], [1.0], [0.5]], dtype="float32"), 8000,
+                 format="WAV", subtype="FLOAT")
+        normalized = generator._project_wav(audio.getvalue(), None)
+        samples, _ = sf.read(io.BytesIO(normalized), dtype="float32")
+        self.assertLessEqual(float(np.max(np.abs(samples))), 0.93)
 
     async def test_health_requires_initialized_model(self):
         status = {"status": "ok", "service": "ACE-Step API", "models_initialized": False}

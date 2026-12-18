@@ -22,15 +22,16 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
+import numpy as np
 import soundfile as sf
 
 try:
-    from .config import (ACESTEP_API_URL, ACESTEP_INFERENCE_STEPS, ALLOW_SYNTH_FALLBACK,
-                         get_instrument_spec)
+    from .config import (ACESTEP_API_URL, ACESTEP_INFERENCE_STEPS, ACESTEP_USE_LM,
+                         ALLOW_SYNTH_FALLBACK, get_instrument_spec)
     from . import synth
 except Exception:
-    from config import (ACESTEP_API_URL, ACESTEP_INFERENCE_STEPS, ALLOW_SYNTH_FALLBACK,
-                        get_instrument_spec)
+    from config import (ACESTEP_API_URL, ACESTEP_INFERENCE_STEPS, ACESTEP_USE_LM,
+                        ALLOW_SYNTH_FALLBACK, get_instrument_spec)
     import synth
 
 logger = logging.getLogger(__name__)
@@ -57,15 +58,29 @@ TASK_COMPLETE = "complete"
 
 
 def _project_wav(data: bytes, duration: Optional[float]) -> bytes:
-    """保留采样率和声道，转为 CueArc 混音器可读的 PCM16，并按项目时长裁剪。"""
+    """保留采样率和声道，转为 CueArc 混音器可读的 PCM16，并按项目时长裁剪。
+
+    ACE-Step 偶尔会返回接近满幅的峰值。逐轨播放时这类文件会在浏览器合奏或
+    指挥调大力度时产生刺耳削波，所以只在峰值超过 0.98 时轻微留出 0.92 的
+    余量，正常文件的动态范围保持不变。
+    """
     with sf.SoundFile(io.BytesIO(data)) as src:
         if not src.frames or src.format not in ("WAV", "WAVEX"):
             raise ValueError("ACE-Step 没有返回有效的 WAV 音轨")
         frames = src.frames if duration is None else min(src.frames, round(src.samplerate * duration))
         if frames == src.frames and src.subtype == "PCM_16" and src.format == "WAV":
-            return data
+            samples = src.read(frames, dtype="float32")
+            peak = float(np.max(np.abs(samples))) if samples.size else 0.0
+            if peak <= 0.98:
+                return data
+            samples *= 0.92 / peak
+        else:
+            samples = src.read(frames, dtype="float32")
+            peak = float(np.max(np.abs(samples))) if samples.size else 0.0
+            if peak > 0.98:
+                samples *= 0.92 / peak
         out = io.BytesIO()
-        sf.write(out, src.read(frames, dtype="float32"), src.samplerate,
+        sf.write(out, samples, src.samplerate,
                  format="WAV", subtype="PCM_16")
         return out.getvalue()
 
@@ -122,6 +137,7 @@ class ACEStepGenerator:
                       inference_steps: int = ACESTEP_INFERENCE_STEPS, guidance_scale: float = 7.0,
                       src_audio_path: Optional[str] = None,
                       reference_audio_path: Optional[str] = None,
+                      instruction: Optional[str] = None,
                       audio_cover_strength: Optional[float] = None,
                       repainting_start: Optional[float] = None,
                       repainting_end: Optional[float] = None,
@@ -131,8 +147,8 @@ class ACEStepGenerator:
             "task_type": task_type,
             "prompt": prompt,
             "lyrics": lyrics,
-            "thinking": False,
-            "use_cot_caption": False,
+            "thinking": ACESTEP_USE_LM,
+            "use_cot_caption": ACESTEP_USE_LM,
             "use_cot_language": False,
             "audio_format": "wav",
             # batch_size 原生默认是 2；这里显式覆盖为 1，是最直接的显存/算力节省点。
@@ -142,6 +158,8 @@ class ACEStepGenerator:
             "seed": seed,
             "use_random_seed": seed is None or seed < 0,
         }
+        if instruction:
+            payload["instruction"] = instruction
         if bpm is not None:
             payload["bpm"] = bpm
         if key is not None:
@@ -212,7 +230,17 @@ class ACEStepGenerator:
         try:
             if task_type in (TASK_LEGO, TASK_EXTRACT) and instrument_hint:
                 family = get_instrument_spec(instrument_hint).get("family", instrument_hint)
-                kwargs["track_name"] = "woodwinds" if family == "woodwind" else family
+                track_name = "woodwinds" if family == "woodwind" else family
+                kwargs["track_name"] = track_name
+                if task_type == TASK_LEGO:
+                    kwargs.setdefault(
+                        "instruction",
+                        f"Generate the {track_name} track based on the audio context:",
+                    )
+                else:
+                    kwargs.setdefault(
+                        "instruction", f"Extract the {track_name} track from the audio:",
+                    )
             task_id = await self.submit(task_type, **kwargs)
             result = await self.wait_result(task_id)
             file_ref = result["file"]

@@ -44,7 +44,7 @@ npm --prefix frontend run dev
 
 模型、权重和运行环境需单独安装。Apple 芯片 Mac 默认从 `~/.local/share/cuearc/ACE-Step-1.5` 读取 `.venv/bin/acestep-api`，并检查 `checkpoints` 中的 Base、VAE 和 Qwen3 Embedding 文件。安装在其他位置时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 根目录。
 
-使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 Base 模型，也可以在「设置」中提前启动。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。使用其他系统或自定义地址时，请自行启动音乐服务。
+使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 Base 模型，也可以在「设置」中提前启动。Apple 芯片 Mac 检测到 20 GB 以上统一内存和已安装的 5Hz LM 时，会同时初始化 `acestep-5Hz-lm-1.7B` 或 `acestep-5Hz-lm-0.6B`。可以设置 `CUEARC_ACESTEP_INIT_LLM=false` 关闭，或者设置为 `true` 强制开启。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。使用其他系统或自定义地址时，请自行启动音乐服务。
 
 `GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
 
