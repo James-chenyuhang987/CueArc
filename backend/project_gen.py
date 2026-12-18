@@ -66,7 +66,7 @@ _STEM_CONSTRAINTS = {
     "woodwind": "isolated woodwind stem only, acoustic woodwinds, clear breath and articulation",
     "percussion": "isolated orchestral percussion stem only, clean rhythmic attacks",
     "strings": "isolated bowed string stem only, acoustic string ensemble, smooth section blend, no low brass or bass accompaniment",
-    "violin": "isolated high-register solo violin stem only, single melodic line above middle C, close-miked acoustic bow sound, clear intonation, no bass register",
+    "violin": "isolated bright high-register solo violin stem only, monophonic melody in the G4 to E7 range, prominent rosin and bow articulation, close-miked acoustic violin tone, clear intonation, no low strings",
     "cello": "isolated solo cello stem only, warm acoustic bow sound, clear low-register articulation, no piano or bass accompaniment",
     "trumpet": "isolated solo trumpet stem only, acoustic trumpet tone, clean brass attacks",
     "trombone": "isolated trombone stem only, acoustic low-brass tone, clean articulation",

@@ -201,7 +201,7 @@ INSTRUMENT_LIBRARY = {
                 "prompt": "Small string ensemble, violins and violas, legato and expressive, {style}"},
     "violin": {"display_name": "小提琴", "family": "strings", "role": "melody",
                "gm_program": 40, "range": (55, 96),
-               "prompt": "Solo violin lead, classical chamber soloist, singing bowed tone, expressive vibrato, {style}"},
+               "prompt": "Solo violin lead, bright high-register classical violin, G4 to E7, prominent bowed-string rosin, nimble legato melody, expressive vibrato, {style}"},
     "cello": {"display_name": "大提琴", "family": "strings", "role": "bass",
               "gm_program": 42, "range": (36, 76),
               "prompt": "Solo cello, classical chamber soloist, warm bowed tone, supportive low melody, {style}"},
