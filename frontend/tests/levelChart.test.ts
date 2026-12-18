@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { HandFrame, HandPoint } from "../src/lib/camera/handTracker";
 import {
-  cameraFrameTime, createLevel, levelActionAt, levelBarAt, levelBeatAt, musicEndBeat,
+  cameraFrameTime, createLevel, levelActionAt, levelBarAt, levelBeatAt, musicEndBeat, LEVELS,
   type ConductingLevel, type LevelAction,
 } from "../src/lib/gestureMusic/levelChart";
 import { LevelJudgment, levelProgress, type LevelGrade, type LevelUpdate } from "../src/lib/gestureMusic/levelJudgment";
@@ -343,4 +343,26 @@ test("replaying an interrupted bar preserves previous hits and misses exactly on
     updates.push(...judge.update(input({ right }, beat), beat), ...judge.expire(beat));
   }
   assert.deepEqual(updates.map(u => [u.action.id, u.grade]), [["bar-3", "standard"], ["bar-4", "standard"]]);
+});
+
+test("the first game is a short single-hand round, with one score per completed bar", () => {
+  const first = LEVELS[0];
+  assert.equal(first.id, "patterns");
+  assert.equal(first.bpm, 76);
+  for (const meter of [2, 3, 4] as const) {
+    const level = createLevel(first.id, meter);
+    assert.equal(level.actions.length, 4);
+    const judge = new LevelJudgment(level, first.bpm);
+    const results: Record<string, LevelGrade> = {};
+    for (let beat = -.25; beat < level.totalBeats; beat += first.bpm / 60 / 30) {
+      const hand = beat > meter + .2 && beat < 2 * meter - .2 ? {} : { right: lessonPointAt(meter, beat) };
+      const events = [...judge.update(input(hand, beat), beat), ...judge.expire(beat)];
+      for (const { action, grade } of events) {
+        assert.equal(results[action.id], undefined);
+        results[action.id] = grade;
+      }
+    }
+    assert.deepEqual(Object.values(results), ["standard", "miss", "standard", "standard"]);
+    assert.deepEqual(levelProgress(level, results), { points: 300, hits: 3, combo: 2, bestCombo: 2, stars: 2 });
+  }
 });

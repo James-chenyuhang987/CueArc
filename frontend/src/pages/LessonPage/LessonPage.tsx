@@ -244,7 +244,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
           {!mirror && lesson.hands === "right" && !setup && !lesson.study && <Button onClick={() => setMirror("beat")}>对镜练习</Button>}
           <Button variant={lesson.unit === 5 ? "ghost" : "primary"} aria-label="摄像头跟练" onClick={() => goToPractice(false)}>开始跟练</Button>
           <Button variant={lesson.unit === 5 ? "primary" : "ghost"} onClick={() => goToPractice(true)}>独立指挥</Button>
-          {!step && lesson.unit === 1 && meter !== 1 && <Button onClick={() => setActivePage("gesture-music")}>用拍型奏响旋律</Button>}
+          {!step && lesson.unit === 1 && meter !== 1 && <Button onClick={() => setActivePage("gesture-music")}>挑战本课拍型</Button>}
         </div>
       </>}
 

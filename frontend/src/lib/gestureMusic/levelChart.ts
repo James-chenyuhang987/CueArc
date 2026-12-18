@@ -34,7 +34,7 @@ export const LEVELS: ReadonlyArray<{ id: LevelMode; title: string; description: 
 ];
 
 export const HAND_LABEL = { left: "左手", right: "右手" } as const;
-const patternNames = { 2: "两拍", 3: "三拍", 4: "四拍" };
+const patternNames = { 2: "二拍", 3: "三拍", 4: "四拍" };
 
 function bars(meter: GameMeter, count: number): LevelAction[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -45,7 +45,7 @@ function bars(meter: GameMeter, count: number): LevelAction[] {
     hand: "right",
     region: "full",
     title: patternNames[meter],
-    hint: "跟着编号挥拍，回到第 1 拍完成一圈。",
+    hint: meter === 2 ? "右手向右摆、向左回，经过中央时轻点一拍。" : "跟着编号挥拍，回到第 1 拍完成一圈。",
   }));
 }
 

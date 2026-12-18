@@ -33,7 +33,7 @@
 import { PATTERNS, type BeatPattern, type Meter } from "./patterns";
 import { LESSON_PATTERNS, WRIST_PATTERNS } from "./wristPatterns";
 
-/** 关卡和手势作曲都接受课堂演示、手绘图式和原有的小幅腕部动作。 */
+/** 指挥关卡接受课堂演示、手绘图式和原有的小幅腕部动作。 */
 export function recognitionPatterns(meter: 2 | 3 | 4): BeatPattern[] {
   const patterns = [LESSON_PATTERNS[meter], PATTERNS[meter], motionPattern(meter)];
   // 四拍课只换了口诀，轨迹没有改变。
