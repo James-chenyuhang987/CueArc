@@ -35,7 +35,7 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 18px;
   align-items: start;
 }
@@ -46,6 +46,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
+  min-width: 0;
   padding: 20px 22px 18px;
   display: flex;
   flex-direction: column;
@@ -114,6 +115,68 @@
   font-size: 12px;
   line-height: 1.6;
   color: var(--wine);
+}
+
+/* 语言模型的保存状态与实际连接结果分开显示。 */
+.llmFoot, .llmActions, .testSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.llmActions {
+  margin-left: auto;
+}
+
+.llmActions button {
+  padding: 9px 13px;
+  font-size: 13px;
+  min-height: 38px;
+}
+
+.saveStatus, .testTime {
+  color: var(--ink-62);
+  font-size: 12px;
+}
+
+.testResult {
+  display: grid;
+  gap: 6px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  padding: 11px 13px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.testResult .errorNote {
+  color: color-mix(in srgb, var(--wine) 64%, var(--ink));
+}
+
+.testSummary .dot {
+  margin: 0;
+}
+
+.testTime {
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+
+.testSummary .testing {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .testSummary .testing { animation: checking 1.3s ease-in-out infinite alternate; }
+  @keyframes checking { to { opacity: 0.4; } }
+}
+
+@media (max-width: 550px) {
+  .body { padding: 24px 16px 52px; }
+  .field input { min-width: 0; }
+  .fieldLabel { flex-wrap: wrap; }
 }
 
 /* ---------- 状态行 ---------- */

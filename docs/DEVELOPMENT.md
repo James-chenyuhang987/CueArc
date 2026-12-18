@@ -34,6 +34,12 @@ npm --prefix frontend run dev
 | 语言模型 | 在「设置 → 生成 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
 | 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。音频转换用 ffmpeg，天琴模式不支持局部重绘。 |
 
+### 语言模型连接测试
+
+`GET /api/llm/config` 的 `ready` 表示配置已填写且服务地址已获允许。`POST /api/llm/test` 使用本机保存的配置发送一条固定短句，不携带项目、乐谱或对话记录。TrueMaaS 使用 Responses，其他服务使用 Chat Completions。测试超时为 20 秒，每次测试计入语言模型调用限额。
+
+设置页使用 `X-CueArc-Config` 标明配置版本，版本变化时忽略旧结果。测试结果 `last_test` 仅保留在本次服务运行中。打开设置或刷新页面只读取状态，不会自动产生新调用。
+
 ### 本地 ACE-Step
 
 模型、权重和运行环境需单独安装。Apple 芯片 Mac 默认从 `~/.local/share/cuearc/ACE-Step-1.5` 读取 `.venv/bin/acestep-api`，并检查 `checkpoints` 中的 Base、VAE 和 Qwen3 Embedding 文件。安装在其他位置时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 根目录。

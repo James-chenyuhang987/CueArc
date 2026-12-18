@@ -119,7 +119,17 @@ export interface AgentContext {
   state?: unknown;
 }
 
+export interface LLMConnectionTest {
+  ok: boolean;
+  message: string;
+  latency_ms: number;
+  checked_at: number;
+}
+
 export interface LLMStatus {
+  revision: string;
+  last_test: LLMConnectionTest | null;
+  testing?: boolean;
   has_key: boolean;
   key_masked: string;
   base_url: string;
@@ -529,7 +539,12 @@ export const api = {
     }),
 
   // ---- BYOK 语言模型 ----
-  llmConfig: () => req<LLMStatus>("/api/llm/config"),
+  llmConfig: () => req<LLMStatus>("/api/llm/config", { cache: "no-store" }),
+  testLlmConnection: (revision: string) =>
+    req<LLMConnectionTest>("/api/llm/test", {
+      method: "POST",
+      headers: { "X-CueArc-Config": revision },
+    }),
   saveLlmConfig: (body: { base_url?: string; model?: string; api_key?: string }) =>
     req<LLMStatus>("/api/llm/config", {
       method: "POST",

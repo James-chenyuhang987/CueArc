@@ -626,15 +626,38 @@ class FormationRefineRequest(BaseModel):
     scope: Optional[str] = None
 
 
+_llm_tests: set[str] = set()
+
+
 @app.get("/api/llm/config")
 async def get_llm_config():
-    return llmlib.public_status()
+    status = llmlib.public_status()
+    return {**status, "testing": status["revision"] in _llm_tests}
 
 
 @app.post("/api/llm/config")
 async def set_llm_config(req: LLMConfigRequest):
     llmlib.save_config(**req.model_dump(exclude_unset=True))
     return llmlib.public_status()
+
+
+@app.post("/api/llm/test")
+async def test_llm_connection(revision: Optional[str] = Header(default=None, alias="X-CueArc-Config")):
+    current = llmlib.config_revision()
+    if revision is not None and revision != current:
+        raise HTTPException(409, "配置已更改，请重新打开设置后测试。")
+    if current in _llm_tests:
+        raise HTTPException(409, "正在测试这份配置，请稍后查看结果。")
+    _llm_tests.add(current)
+    try:
+        result = await llmlib.test_connection()
+        if current != llmlib.config_revision():
+            raise HTTPException(409, "配置已更改，请重新打开设置后测试。")
+        return result
+    except llmlib.LLMError as exc:
+        raise HTTPException(400, str(exc)) from None
+    finally:
+        _llm_tests.discard(current)
 
 
 class AgentChatRequest(BaseModel):

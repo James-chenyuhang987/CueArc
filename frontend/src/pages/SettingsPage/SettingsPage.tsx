@@ -3,7 +3,7 @@ import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
 import { TrailPicker } from "../../components/MeteorTrail/MeteorTrail";
 import { LatencyCalibration } from "../../components/LatencyCalibration/LatencyCalibration";
-import { api, type LokrOption, type LLMStatus, type ScoreStatus } from "../../lib/api";
+import { api, ApiError, type LokrOption, type LLMStatus, type ScoreStatus } from "../../lib/api";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { composerNames, rendererNames } from "../../lib/musicLabels";
@@ -54,6 +54,10 @@ function Card({ title, note, children, wide }: {
       {children}
     </div>
   );
+}
+
+function formatTestDuration(ms: number) {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} 秒`;
 }
 
 function serviceOrigin(address: string) {
@@ -122,6 +126,55 @@ export function SettingsPage() {
   const [llmError, setLlmError] = useState<string | null>(null);
   const [llmNotice, setLlmNotice] = useState<string | null>(null);
   const llmSaveInFlight = useRef(false);
+  const [testingHere, setLlmTesting] = useState(false);
+  const llmTesting = testingHere || !!llm?.testing;
+  const [testError, setTestError] = useState("");
+  const testingRevision = useRef<string | null>(null);
+  const lastTest = !llmEdited && llm?.ready ? llm.last_test : null;
+
+  // 测试中离开设置页再回来时，只读取结果，避免再次产生模型调用。
+  useEffect(() => {
+    if (!llm?.testing) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await api.llmConfig();
+        if (!active || latest.testing) return;
+        if (latest.revision === llm.revision) setLlm(latest);
+        else {
+          setLlm({ ...llm, testing: false });
+          setTestError("配置已更改，请重新打开设置。");
+        }
+      } catch {
+        if (active) {
+          setLlm({ ...llm, testing: false });
+          setTestError("未能读取测试结果，请重试。");
+        }
+      }
+    }, 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [llm]);
+
+  const testLlm = async (saved: LLMStatus) => {
+    if (!saved.ready || testingRevision.current === saved.revision) return;
+    testingRevision.current = saved.revision;
+    setLlmTesting(true);
+    setTestError("");
+    try {
+      const result = await api.testLlmConnection(saved.revision);
+      setLlm((current) => current?.revision === saved.revision ? { ...current, last_test: result } : current);
+    } catch (e) {
+      if (testingRevision.current === saved.revision) {
+        setTestError(e instanceof ApiError && (e.status === 400 || e.status === 409)
+          ? e.message : "测试未完成，请检查 CueArc 本机服务后重试。");
+      }
+    } finally {
+      if (testingRevision.current === saved.revision) {
+        testingRevision.current = null;
+        setLlmTesting(false);
+      }
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -141,7 +194,7 @@ export function SettingsPage() {
   }, []);
 
   const saveLlm = async (automatic = false) => {
-    if (llmLoading || llmSaveInFlight.current) return;
+    if (llmLoading || llmSaveInFlight.current || !llmEdited) return;
     if (!origin && (apiKey.trim() || baseUrl.trim())) {
       setLlmError("请先填写完整的 http:// 或 https:// 服务地址。");
       return;
@@ -153,13 +206,18 @@ export function SettingsPage() {
     try {
       // 在同一服务上切换模型时，可以留空沿用已保存的 key。
       const s = await api.saveLlmConfig({ base_url: baseUrl, model, api_key: apiKey });
+      // 保存完成立即清空密钥输入框。测试失败不会撤销保存，也不会覆盖新配置。
+      testingRevision.current = null;
+      setLlmTesting(false);
+      setTestError("");
       setLlm(s);
       setBaseUrl(s.base_url);
       setModel(s.model);
       setApiKey("");
       if (!s.host_allowed) setLlmError(s.host_reason);
-      else if (llm?.has_key && !s.has_key) setLlmNotice("已更换服务，请填写新密钥");
+      else if (llm?.has_key && !s.has_key) setLlmNotice("已保存，请填写新密钥");
       else setLlmNotice(automatic ? "已自动保存" : "已保存");
+      if (s.ready) void testLlm(s);
       // 告诉常驻的助手面板重新查一次 —— 它那句「还没配 key」只在收到这个信号时才更新
       bumpLlmConfig();
       void refreshHealth();
@@ -254,6 +312,7 @@ export function SettingsPage() {
               <input value={model} disabled={llmBusy} onChange={(e) => {
                 setModel(e.target.value);
                 setLlmNotice(null);
+                setLlmError(null);
               }} placeholder="填写服务商提供的模型名称" />
             </label>
             <label className={styles.field}>
@@ -270,20 +329,45 @@ export function SettingsPage() {
                 placeholder={canReuseKey ? "同一服务可留空沿用密钥" : "粘贴服务商提供的 API 密钥"} />
             </label>
 
-            {llmError && <p className={styles.errorNote}>{llmError}</p>}
+            {llmError && <p className={styles.errorNote} role="alert">{llmError}</p>}
 
             <p className={styles.fineprint}>{llm?.has_key && !canReuseKey
-              ? "更换服务后，保存配置会清除旧密钥。请填写新服务的密钥。"
-              : "输入密钥后移开光标，会自动保存到这台电脑。"}</p>
+              ? "更换服务后需填写新密钥，保存时会清除旧密钥。"
+              : "移开光标后自动保存密钥。配置完整后会自动测试，可能消耗少量 API 额度。"}</p>
 
-            <div className={styles.cardFoot}>
-              <span className={styles.statLabel}>
-                <span className={`${styles.dot} ${llm?.ready && !llmEdited ? styles.dotOk : styles.dotErr}`} />
-                {llmLoading ? "正在读取…" : llmEdited ? "尚未保存" : llm ? (llm.ready ? "配置完整" : "待配置") : "配置状态未知"}
+            <div className={`${styles.cardFoot} ${styles.llmFoot}`}>
+              <span role="status" className={styles.saveStatus}>
+                {llmLoading ? "正在读取…" : llmSaving ? "保存中…" : llmEdited ? "尚未保存"
+                  : llmNotice || (llm?.ready ? "已保存" : llm ? "待配置" : "配置状态未知")}
               </span>
-              {llmNotice && <span className={styles.statValue} role="status">{llmNotice}</span>}
-              <Button onClick={() => void saveLlm()} disabled={llmBusy}>{llmSaving ? "保存中…" : "保存配置"}</Button>
+              <div className={styles.llmActions}>
+                <Button onClick={() => llm && void testLlm(llm)}
+                  disabled={llmBusy || llmTesting || !!llmEdited || !llm?.ready}>
+                  {llmTesting && !llmEdited ? "测试中…" : lastTest || (testError && !llmEdited) ? "重新测试" : "测试连接"}
+                </Button>
+                <Button variant={llmEdited ? "primary" : "ghost"}
+                  onClick={() => void saveLlm()} disabled={llmBusy || !llmEdited}>保存配置</Button>
+              </div>
             </div>
+            {llm?.ready && !llmEdited && !llmSaving && (
+              <div className={styles.testResult} role="status" aria-live="polite" aria-atomic="true">
+                <div className={styles.testSummary}>
+                  <span className={`${styles.dot} ${llmTesting ? styles.testing
+                    : testError || lastTest?.ok === false ? styles.dotErr : lastTest?.ok ? styles.dotOk : ""}`} />
+                  <span>{llmTesting ? "正在等待模型回复…" : testError ? "测试未完成"
+                    : !lastTest ? "尚未测试连接" : lastTest.ok ? "连接成功" : "连接失败"}</span>
+                  {!llmTesting && !testError && lastTest && (
+                    <span className={styles.testTime}>
+                      {lastTest.ok && `${formatTestDuration(lastTest.latency_ms)} · `}
+                      {new Date(lastTest.checked_at * 1000).toLocaleTimeString("zh-CN", { hour12: false })}
+                    </span>
+                  )}
+                </div>
+                {!llmTesting && (testError || lastTest?.message) && (
+                  <p className={styles.errorNote}>{testError || lastTest?.message}</p>
+                )}
+              </div>
+            )}
           </Card>
 
           {score && (

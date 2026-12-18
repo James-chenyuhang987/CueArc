@@ -19,6 +19,7 @@ schema + 校验重试兜底，这是已知取舍。
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -63,6 +64,9 @@ ALLOWED_HOSTS = {
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 REQUEST_TIMEOUT = 90.0
+PROBE_TIMEOUT = 20.0
+# 测试结果只保留在本次运行中，配置文件变更后即失效。
+_last_probe: tuple[str, dict] | None = None
 MAX_JSON_RETRIES = 2
 
 # ---- 限流 ----
@@ -146,11 +150,23 @@ def _mask(key: str) -> str:
     return f"{key[:4]}{'*' * 6}{key[-4:]}"
 
 
+def config_revision() -> str:
+    # save_config 每次原子替换文件。版本号不包含密钥或密钥的摘要。
+    try:
+        info = Path(LLM_CONFIG_PATH).stat()
+        return f"{info.st_ino}-{info.st_mtime_ns}"
+    except OSError:
+        return "missing"
+
+
 def public_status() -> dict:
     """给「设置」页看的状态。**绝不包含明文 key。**"""
     cfg = load_config()
     host_ok, host_reason = (True, "") if not cfg["base_url"] else _check_host(cfg["base_url"])
+    revision = config_revision()
     return {
+        "revision": revision,
+        "last_test": _last_probe[1] if _last_probe and _last_probe[0] == revision else None,
         "has_key": bool(cfg["api_key"]),
         "key_masked": _mask(cfg["api_key"]),
         "base_url": cfg["base_url"],
@@ -378,6 +394,58 @@ async def _request_text(client: httpx.AsyncClient, cfg: dict, url: str, messages
         resp = await client.post(url, json=payload, headers=headers)
     resp.raise_for_status()
     return (resp.json()["choices"][0]["message"]["content"] or "").strip()
+
+
+def _probe_http_message(code: int) -> str:
+    # 不向浏览器转发服务商响应，部分服务会在错误内容中回显认证信息。
+    hint = {
+        400: "请检查模型名称和接口是否兼容。",
+        401: "密钥验证失败，请检查 API 密钥。",
+        402: "请检查账户余额和可用额度。",
+        403: "没有访问权限，请检查密钥和模型授权。",
+        404: "找不到接口或模型，请检查服务地址和模型名称。",
+        408: "服务响应超时，请稍后重试。",
+        429: "请求过于频繁或额度不足，请检查额度后重试。",
+    }.get(code, "服务暂时不可用，请稍后重试。" if code >= 500 else "请检查服务地址和接口配置。")
+    return f"{hint}（HTTP {code}）"
+
+
+async def test_connection() -> dict:
+    """用已保存的配置做一次独立短对话，复用正常对话的白名单、限流和协议。"""
+    global _last_probe
+    revision = config_revision()
+    cfg, url = _prepare_call()
+    started = time.monotonic()
+    error = ""
+    try:
+        async with httpx.AsyncClient(timeout=PROBE_TIMEOUT, follow_redirects=False) as client:
+            text = await asyncio.wait_for(
+                _request_text(client, cfg, url, [{"role": "user", "content": "Reply only with OK."}],
+                              temperature=0.4, max_tokens=128),
+                timeout=PROBE_TIMEOUT,
+            )
+            if not text.strip():
+                error = "模型返回了空回复，请检查模型名称或重试。"
+    except (asyncio.TimeoutError, httpx.TimeoutException):
+        error = "连接超时，请检查网络或稍后重试。"
+    except httpx.HTTPStatusError as exc:
+        error = _probe_http_message(exc.response.status_code)
+    except (httpx.RequestError, httpx.InvalidURL):
+        error = "无法连接服务，请检查网络和服务地址。"
+    except LLMError as exc:
+        # Responses 流解析器只抛出本地定义的提示，不包含响应正文。
+        error = str(exc)
+    except (ValueError, TypeError, IndexError, KeyError, AttributeError):
+        error = "服务回复格式异常，请确认接口与模型兼容。"
+    result = {
+        "ok": not error,
+        "message": error,
+        "latency_ms": round((time.monotonic() - started) * 1000),
+        "checked_at": int(time.time()),
+    }
+    if revision == config_revision():
+        _last_probe = (revision, result)
+    return result
 
 
 async def chat_text(messages: list[dict], *, temperature: float = 0.4,
