@@ -10,7 +10,8 @@ import { api, type FormationWarning, type Project, type ProjectScore } from "../
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
-import { currentTake, findInstrument, useAppStore } from "../../state/store";
+import { currentTake, trackCount } from "../../lib/projectFlow";
+import { findInstrument, useAppStore } from "../../state/store";
 import styles from "./GeneratePage.module.css";
 
 function formatTime(sec: number): string {
@@ -32,6 +33,7 @@ function repairsOf(params: Record<string, unknown> | undefined): FormationWarnin
 
 export function GeneratePage() {
   const project = useAppStore((s) => s.project);
+  const setActivePage = useAppStore((s) => s.setActivePage);
   const setProject = useAppStore((s) => s.setProject);
   const refreshProject = useAppStore((s) => s.refreshProject);
   const selectedInstrumentId = useAppStore((s) => s.selectedInstrumentId);
@@ -91,10 +93,12 @@ export function GeneratePage() {
     };
   }, [projectId, isScoreMode, takeStamp]);
 
+  const instrument = findInstrument(project, selectedInstrumentId);
+  const take = currentTake(instrument);
   useEffect(() => {
     setIsPlaying(false);
-    sharedAudioEngine.stop();
-  }, [selectedInstrumentId]);
+    return () => sharedAudioEngine.stop();
+  }, [selectedInstrumentId, take?.take_id]);
 
   // 只驱动"时间"这行文字的刷新（波形播放头自己在 canvas 内部用 rAF 画，不受影响）。
   const [, setTick] = useState(0);
@@ -104,10 +108,9 @@ export function GeneratePage() {
     return () => clearInterval(id);
   }, [isPlaying]);
 
-  const instrument = findInstrument(project, selectedInstrumentId);
-  const take = currentTake(instrument);
+  const readyCount = trackCount(project);
   const trackId = instrument?.id ?? "__none__";
-  const { peaks, error: trackError, retry: retryTrack } = useInstrumentTrack(trackId, take, 0);
+  const { peaks, ready, error: trackError, retry: retryTrack } = useInstrumentTrack(trackId, take, 0);
   const isPending = instrument ? pendingInstruments.has(instrument.id) : false;
   const duration = take ? sharedAudioEngine.duration(trackId) : project?.segment_duration ?? 0;
 
@@ -148,7 +151,7 @@ export function GeneratePage() {
   if (!project) {
     return (
       <div>
-        <PageHeader eyebrow="CueArc" title="生成" tutorial="generate" />
+        <PageHeader eyebrow="CueArc" title="生成" step="generate" />
         <div className={styles.emptyState}>在「文件」页新建或打开项目后，即可生成音轨。</div>
       </div>
     );
@@ -156,7 +159,7 @@ export function GeneratePage() {
 
   const commitProject = async (patch: Partial<Project>) => {
     const updated = await api.updateProject(project.project_id, patch);
-    setProject(updated);
+    if (useAppStore.getState().project?.project_id === project.project_id) setProject(updated);
   };
 
   const handleAdd = async (libraryKey: string) => {
@@ -208,11 +211,12 @@ export function GeneratePage() {
   };
 
   const togglePlay = () => {
-    if (!take) return;
+    if (!take || !ready) return;
     if (isPlaying) {
       sharedAudioEngine.stop();
       setIsPlaying(false);
     } else {
+      void sharedAudioEngine.resume();
       sharedAudioEngine.playOne(trackId);
       setIsPlaying(true);
     }
@@ -220,7 +224,10 @@ export function GeneratePage() {
 
   return (
     <div>
-      <PageHeader eyebrow={project.name || "CueArc"} title="生成" tutorial="generate" />
+      <PageHeader eyebrow={project.name || "CueArc"} title="生成" step="generate"
+        meta={<span className="mono-chip">{readyCount} / {project.instruments.length} 条音轨</span>}
+        actions={readyCount > 0 && <Button onClick={() => setActivePage("browse")}>去试听 →</Button>}
+      />
 
       <div className={styles.body}>
         <div className={styles.panelCard}>
@@ -277,7 +284,7 @@ export function GeneratePage() {
               state={isPending ? "pending" : take && !trackError ? "ready" : "empty"}
               isPlaying={isPlaying}
               getProgress={() => (duration ? sharedAudioEngine.playheadSeconds(trackId) / duration : 0)}
-              onClick={take && !isPending ? togglePlay : undefined}
+              onClick={ready && !isPending ? togglePlay : undefined}
               height={140}
             />
 
@@ -293,7 +300,7 @@ export function GeneratePage() {
             )}
 
             <div className={styles.transportRow}>
-              <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!take || isPending} onClick={togglePlay}>
+              <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!ready || isPending} onClick={togglePlay}>
                 {isPlaying ? <StopIcon /> : <PlayIcon />}
               </button>
               {isPending ? (

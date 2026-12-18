@@ -1,109 +1,208 @@
 .demo {
   display: grid;
   place-items: center;
-  width: 100%;
   min-width: 0;
-  padding: 8px 0;
-  background-color: var(--surface-2);
-  background-image: radial-gradient(var(--ink-10) .7px, transparent .8px);
-  background-size: 14px 14px;
+  padding: 10px 6px;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--ink-10) .6px, transparent .8px),
+    radial-gradient(ellipse at 64% 12%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 75%);
+  background-size: 16px 16px, cover;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: inherit;
 }
 
-.demo svg {
+.demo > svg {
   display: block;
-  width: min(100%, 384px);
+  width: min(100%, 444px);
   font-family: var(--font-body);
   font-size: 15px;
   fill: var(--ink);
 }
 
-.label { fill: var(--ink-70); font-size: 13px; }
-.field, .phone { fill: var(--surface); stroke: var(--accent); }
+.label { fill: var(--ink-82); font-size: 13px; }
+.small { fill: var(--ink-72); font-size: 11px; }
+.field { fill: var(--surface); stroke: var(--accent); }
 .action { fill: var(--accent); }
 .actionText { fill: var(--bg); font-size: 14px; font-weight: 600; }
-.playIcon { fill: var(--accent); }
 
-.fineLine, .accentLine, .wave, .playhead, .caret {
+.fineLine, .accentLine, .wave, .check, .caret, .allHead, .soloHead {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .fineLine { stroke: var(--ink-36); }
-.accentLine, .caret { stroke: var(--accent); stroke-width: 1.8; }
+.accentLine, .check, .caret { stroke: var(--accent); stroke-width: 1.8; }
 .wave { stroke: var(--accent); stroke-width: 3; }
-.playhead { stroke: var(--ink); stroke-width: 1.5; }
-.beatMark { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
-.tip { fill: var(--ink); }
+.bars { fill: var(--accent); }
+.adjust, .beatMark, .level { fill: var(--gold); }
 
-.entry {
-  transform-box: fill-box;
-  animation: typeName 3.4s steps(2, end) -.9s infinite;
+.cursor {
+  animation: 6s ease-in-out infinite;
+  fill: var(--ink);
+  stroke: var(--bg);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
 }
 
-@keyframes typeName {
-  0%, 12% { clip-path: inset(0 100% 0 0); }
-  40%, 100% { clip-path: inset(0 -2px 0 0); }
+.cursor circle {
+  opacity: 0;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 2;
+  animation: tap 6s ease-out infinite;
 }
 
-.bars {
-  fill: var(--accent);
-  transform-box: fill-box;
-  transform-origin: bottom;
-  animation: raiseBars 3.4s ease-out -.9s infinite;
+@keyframes tap {
+  0%, 16%, 48%, 76%, 100% { opacity: 0; transform: scale(.25); }
+  17%, 49%, 77% { opacity: 1; transform: scale(.25); }
+  24%, 56%, 84% { opacity: 0; transform: scale(1.45); }
 }
 
-@keyframes raiseBars {
-  0%, 15% { transform: scaleY(.12); }
-  48%, 100% { transform: scaleY(1); }
+/* 输入、选生成方式、确认创建。用两个完整的字，暂停时不截断字形。 */
+.fileCursor { animation-name: file; }
+@keyframes file {
+  0%, 100% { transform: translate(124px, 54px); opacity: 0; }
+  12%, 26% { transform: translate(92px, 52px); opacity: 1; }
+  45%, 55% { transform: translate(207px, 94px); }
+  74%, 88% { transform: translate(307px, 133px); opacity: 1; }
+  94% { transform: translate(311px, 134px); opacity: 0; }
+}
+.firstChar { animation: typeFirst 6s step-end infinite; }
+.lastChar { animation: typeLast 6s step-end infinite; }
+.caret { animation: typing 6s step-end infinite; }
+@keyframes typeFirst { 0%, 98% { opacity: 0; } 21% { opacity: 1; } }
+@keyframes typeLast { 0%, 98% { opacity: 0; } 29% { opacity: 1; } }
+@keyframes typing {
+  0%, 44% { opacity: 0; }
+  16% { opacity: 1; }
+  21% { opacity: 1; transform: translateX(15px); }
+  29% { opacity: 1; transform: translateX(30px); }
 }
 
-.violinTab rect, .celloTab rect { stroke: var(--ink-24); fill: var(--surface); }
-.violinTab rect { animation: activeTab 6s step-end -1.4s infinite; }
-.celloTab rect { animation: activeTab 6s step-end -4.4s infinite; }
+.tab, .violinTab rect, .celloTab rect { stroke: var(--ink-24); fill: var(--surface); }
+.selectedMode { stroke: var(--accent); fill: var(--surface-3); animation: selectMode 6s step-end infinite; }
+@keyframes selectMode { 0%, 98% { stroke: var(--ink-24); fill: var(--surface); } 49% { stroke: var(--accent); fill: var(--surface-3); } }
 
+/* 选中室内乐后，光标与主题段的柱顶一起上移。 */
+.formationCursor { animation-name: arrange; }
+@keyframes arrange {
+  0%, 100% { transform: translate(46px, 99px); opacity: 0; }
+  12%, 24% { transform: translate(83px, 69px); opacity: 1; }
+  44%, 49% { transform: translate(209px, 51px); }
+  59%, 63% { transform: translate(209px, 21px); }
+  75%, 88% { transform: translate(311px, 133px); opacity: 1; }
+  95% { transform: translate(313px, 134px); opacity: 0; }
+}
+
+.check, .bars { animation: appear 6s ease-out infinite; }
+@keyframes appear { 0%, 16%, 100% { opacity: .15; } 22%, 94% { opacity: 1; } }
+.adjust { transform-box: fill-box; transform-origin: bottom; animation: drag 6s ease-in-out infinite; }
+@keyframes drag { 0%, 49%, 100% { transform: scaleY(.5); } 59%, 94% { transform: scaleY(1); } }
+
+/* 两次点击「生成」，中间切换乐器。 */
+.generateCursor { animation-name: generate; }
+@keyframes generate {
+  0%, 100% { transform: translate(244px, 95px); opacity: 0; }
+  12%, 30%, 74%, 88% { transform: translate(308px, 132px); opacity: 1; }
+  46%, 55% { transform: translate(201px, 32px); }
+  95% { transform: translate(312px, 134px); opacity: 0; }
+}
+.violinTab rect { animation: activeTab 6s step-end infinite; }
+.celloTab rect { animation: activeTab 6s step-end -3s infinite; }
 @keyframes activeTab {
   0% { stroke: var(--accent); fill: var(--surface-3); }
   50% { stroke: var(--ink-24); fill: var(--surface); }
 }
-
-.firstWave, .secondWave {
-  transform-box: fill-box;
-  animation: drawWave 6s linear -1.4s infinite;
-}
-
-.secondWave { animation-delay: -4.4s; }
-
+.violinTab circle, .celloTab circle { fill: var(--accent); animation: ready 6s step-end infinite; }
+.celloTab circle { animation-name: lastReady; }
+@keyframes ready { 0% { fill: var(--ink-30); } 37% { fill: var(--accent); } }
+@keyframes lastReady { 0% { fill: var(--ink-30); } 95% { fill: var(--accent); } }
+.firstWave, .secondWave { transform-box: fill-box; animation: drawWave 6s linear infinite; }
 @keyframes drawWave {
-  0%, 8% { clip-path: inset(-2px 100% -2px 0); }
-  30%, 49.99% { clip-path: inset(-2px -2px); }
-  50%, 100% { clip-path: inset(-2px 100% -2px 0); }
+  0%, 17%, 50%, 100% { clip-path: inset(-2px 101% -2px -2px); }
+  37%, 49.9% { clip-path: inset(-2px); }
+}
+.secondWave { animation-name: drawSecond; }
+@keyframes drawSecond {
+  0%, 77% { clip-path: inset(-2px 101% -2px -2px); }
+  95%, 100% { clip-path: inset(-2px); }
 }
 
-.playhead { animation: listen 3.4s linear infinite; }
+.browseCursor { animation-name: listen; }
+.browseCursor circle { animation-name: listenTap; }
 @keyframes listen {
-  0%, 10% { transform: translateX(0); }
-  90%, 100% { transform: translateX(157px); }
+  0%, 100% { transform: translate(271px, 88px); opacity: 0; }
+  12%, 32% { transform: translate(305px, 74px); opacity: 1; }
+  46%, 58% { transform: translate(308px, 30px); opacity: 1; }
+  65%, 98% { transform: translate(316px, 36px); opacity: 0; }
+}
+@keyframes listenTap {
+  0%, 16%, 48%, 100% { opacity: 0; transform: scale(.25); }
+  17%, 49% { opacity: 1; transform: scale(.25); }
+  24%, 56% { opacity: 0; transform: scale(1.45); }
+}
+.playIcon { fill: var(--accent); }
+.soloStop, .allStop { fill: var(--accent); stroke: var(--surface); stroke-width: 3; paint-order: stroke; }
+.soloHead, .allHead { stroke: var(--gold); stroke-width: 2; }
+.soloHead { animation: soloHead 6s linear infinite; }
+.allHead { animation: allHead 6s linear infinite; }
+@keyframes soloHead {
+  0%, 16% { opacity: 0; transform: translateX(0); }
+  17% { opacity: 1; transform: translateX(0); }
+  48.9% { opacity: 1; transform: translateX(110px); }
+  49% { transform: translateX(0); }
+  98%, 100% { transform: translateX(168px); }
+}
+@keyframes allHead {
+  0%, 48% { opacity: 0; transform: translateX(0); }
+  49% { opacity: 1; transform: translateX(0); }
+  98%, 100% { transform: translateX(168px); }
+}
+.soloStop { animation: solo 6s step-end infinite; }
+.stop, .allStop { animation: mix 6s step-end infinite; }
+.play { animation: mix 6s step-end -3s infinite; }
+@keyframes solo { 0% { opacity: 0; } 17% { opacity: 1; } }
+@keyframes mix { 0% { opacity: 0; } 49% { opacity: 1; } 99% { opacity: 0; } }
+
+/* 与教学共用手型图。腕部落到拍点时出现光圈，表情手与音量同步。 */
+.hand { color: var(--accent); }
+.lift .hand { color: var(--gold); }
+.lift { animation: lift 6s ease-in-out infinite; }
+.level { transform-box: fill-box; transform-origin: bottom; animation: level 6s ease-in-out infinite; }
+@keyframes lift { 0%, 100% { transform: none; } 55%, 65% { transform: translateY(-43px); } }
+@keyframes level { 0%, 100% { transform: scaleY(.2); } 55%, 65% { transform: scaleY(1); } }
+
+.baton {
+  transform: translate(233px, 110px);
+  animation: beat 1.5s ease-in-out infinite;
+}
+@keyframes beat {
+  0%, 100% { transform: translate(212px, 54px) rotate(-7deg); }
+  40% { transform: translate(233px, 110px) rotate(8deg); }
+  72% { transform: translate(267px, 61px) rotate(12deg); }
 }
 
-.movingPoint {
-  offset-distance: 65%;
-  offset-rotate: 0deg;
-  animation: gesture 1.6s ease-in-out infinite;
+.pulse {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 1.5s ease-out infinite;
 }
-
-@keyframes gesture {
-  0% { offset-distance: 0%; }
-  90%, 100% { offset-distance: 100%; }
+@keyframes pulse {
+  0%, 38%, 100% { opacity: 0; transform: scale(.25); }
+  40% { opacity: 1; transform: scale(.25); }
+  63% { opacity: 0; transform: scale(1.2); }
 }
 
 .demo[data-playing="false"] * { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
   .demo[data-playing] * { animation: none; }
+  .cursor, .caret, .secondWave, .stop, .soloStop, .allStop { display: none; }
   .violinTab rect { stroke: var(--accent); }
-  .secondWave { display: none; }
-  .playhead { transform: translateX(78px); }
+  .soloHead, .allHead { transform: translateX(83px); }
+  .lift { transform: translateY(-43px); }
 }

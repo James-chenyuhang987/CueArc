@@ -1,60 +1,82 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { projectSteps, resumeStep, stepDestination, trackCount, type ProjectStep } from "../../lib/projectFlow";
 import { useAppStore } from "../../state/store";
-import { Button } from "../Button/Button";
-import { CloseIcon, PlayIcon, TeachIcon } from "../icons";
-import { TutorialDemo, type TutorialStepId } from "./TutorialDemo";
+import { CloseIcon, PlayIcon, StopIcon } from "../icons";
+import { TutorialDemo } from "./TutorialDemo";
 import styles from "./ExperienceTutorial.module.css";
 
-interface Step {
-  id: TutorialStepId;
-  page: string;
-  title: string;
-  instruction: string;
-  action: string;
+function MusicMark() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M8 17V7l12-3v11M8 10l12-3" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <g fill="currentColor">
+        <ellipse cx="5.4" cy="17.6" rx="3.5" ry="2.7" transform="rotate(-22 5.4 17.6)" />
+        <ellipse cx="17.4" cy="15.4" rx="3.5" ry="2.7" transform="rotate(-22 17.4 15.4)" />
+        <path d="M4 1q.3 3 3 3-2.7.2-3 3-.3-2.8-3-3 2.7 0 3-3Z" />
+      </g>
+    </svg>
+  );
 }
 
-const steps: Step[] = [
-  { id: "file", page: "文件", title: "创建音乐项目", action: "去创建",
-    instruction: "输入项目名称，选「分轨生成」或「写谱演奏」，再点「创建项目」。" },
-  { id: "formation", page: "构型", title: "选择配器模板", action: "去选模板",
-    instruction: "在「从模板开始」选一套配器，再点「应用到生成页」。" },
-  { id: "generate", page: "生成", title: "生成第一条音轨", action: "去生成音轨",
-    instruction: "选一件乐器，点「生成」。要听合奏，再为另一件乐器生成音轨。" },
-  { id: "browse", page: "浏览", title: "试听合奏", action: "去试听",
-    instruction: "点乐器旁的 ▶ 试听单轨，点「播放全部」听合奏。" },
-  { id: "output", page: "输出", title: "挥出第一拍", action: "去指挥",
-    instruction: "点「开始指挥」并允许使用摄像头。打拍手落下再回弹，另一只手慢慢抬高，让音乐渐强。" },
-];
-
-export function ExperienceTutorial({ initialStep }: { initialStep: TutorialStepId }) {
+export function ExperienceTutorial({ sidebar = false }: { sidebar?: boolean }) {
   const [open, setOpen] = useState(false);
+  const activePage = useAppStore((s) => s.activePage);
+  const current = projectSteps.find((s) => s.id === activePage);
   return (
     <>
-      <button type="button" className={styles.launcher} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <TeachIcon size={17} />新手教程
+      <button type="button" className={styles.launcher} data-sidebar={sidebar || undefined}
+        aria-haspopup="dialog" aria-expanded={open} aria-current={current ? "true" : undefined}
+        title="创作与指挥" onClick={() => setOpen(true)}>
+        <svg className={styles.rim} aria-hidden="true" width="100%" height="100%">
+          <rect width="100%" height="100%" rx="10" pathLength="100" />
+          <rect width="100%" height="100%" rx="10" pathLength="100" />
+        </svg>
+        <MusicMark />
+        <span>创作与指挥</span>
+        <svg width="13" height="13" viewBox="0 0 14 14" className={styles.arrow} aria-hidden="true">
+          <path d="m5 2 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        </svg>
       </button>
-      {open && <TutorialDialog initialStep={initialStep} onDismiss={() => setOpen(false)} />}
+      {open && createPortal(
+        <TutorialDialog initialStep={current?.id} onDismiss={() => setOpen(false)} />, document.body,
+      )}
     </>
   );
 }
 
-function TutorialDialog({ initialStep, onDismiss }: { initialStep: TutorialStepId; onDismiss: () => void }) {
+function TutorialDialog({ initialStep, onDismiss }: { initialStep?: ProjectStep; onDismiss: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [index, setIndex] = useState(() => steps.findIndex((step) => step.id === initialStep));
-  const [playing, setPlaying] = useState(true);
   const project = useAppStore((s) => s.project);
   const mode = useAppStore((s) => s.conductMode);
   const setActivePage = useAppStore((s) => s.setActivePage);
-  const step = steps[index];
+  const [index, setIndex] = useState(() => projectSteps.findIndex((s) => s.id === (initialStep ?? resumeStep(project))));
+  const [playing, setPlaying] = useState(true);
+  const [tour, setTour] = useState(false);
+  const step = projectSteps[index];
   const phone = step.id === "output" && mode === "stage";
+  const count = trackCount(project);
 
   useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => dialog?.close();
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>('button[aria-current="step"]')?.focus({ preventScroll: true });
+    return () => dialog.close();
   }, []);
 
-  const visit = (page: TutorialStepId, anchor?: string) => {
+  useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const stopTour = () => { if (motion.matches) setTour(false); };
+    const pause = () => { if (document.hidden) setPlaying(false); };
+    motion.addEventListener("change", stopTour);
+    document.addEventListener("visibilitychange", pause);
+    return () => {
+      motion.removeEventListener("change", stopTour);
+      document.removeEventListener("visibilitychange", pause);
+    };
+  }, []);
+
+  const visit = (page: ProjectStep, anchor?: string) => {
     onDismiss();
     setActivePage(page);
     requestAnimationFrame(() => {
@@ -64,61 +86,95 @@ function TutorialDialog({ initialStep, onDismiss }: { initialStep: TutorialStepI
     });
   };
 
-  let destination = step.id;
-  let anchor: string | undefined;
-  let action = step.action;
-  if (!project && step.id !== "file") {
-    destination = "file";
-    anchor = "tutorial-library";
-    action = "先打开项目";
-  } else if ((step.id === "browse" || step.id === "output") && !project?.instruments.some((i) => i.current_take_id)) {
-    destination = "generate";
-    action = "先生成一条音轨";
-  } else if (phone) {
-    anchor = "tutorial-pairing";
-  }
+  // 连播时主操作保持不动，避免刚要点击就换成另一页。
+  const destination = tour ? resumeStep(project) : stepDestination(step.id, project);
+  const action = tour || destination === step.id ? projectSteps.find((item) => item.id === destination)!.action
+    : destination === "file" ? "先创建项目"
+    : destination === "formation" ? (project?.formation ? "先应用配器" : "先选配器")
+    : "先生成音轨";
+  const showLibrary = destination === "file";
 
   return (
-    <dialog ref={dialogRef} aria-label="新手教程" className={styles.dialog}
-      onCancel={(event) => { event.preventDefault(); onDismiss(); }}>
+    <dialog ref={dialogRef} aria-labelledby="project-guide-title" className={styles.dialog}
+      onCancel={(event) => { event.preventDefault(); onDismiss(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onDismiss(); }}>
       <div className={styles.shell}>
         <header className={styles.header}>
-          <span><TeachIcon size={18} />指挥体验 · 新手教程</span>
-          <button type="button" autoFocus className={styles.iconButton} aria-label="关闭教程" onClick={onDismiss}>
+          <h2 id="project-guide-title"><MusicMark />创作与指挥</h2>
+          <button type="button" className={styles.tour} aria-pressed={tour}
+            onClick={() => {
+              if (!tour) { setIndex(0); setPlaying(true); }
+              setTour(!tour);
+            }}>
+            {tour ? <StopIcon size={14} /> : <PlayIcon size={14} />}
+            {tour ? "结束连播" : "连播五步"}
+          </button>
+          <button type="button" className={styles.iconButton} aria-label="关闭流程" onClick={onDismiss}>
             <CloseIcon size={15} />
           </button>
         </header>
-        <nav className={styles.steps} aria-label="教程步骤">
-          {steps.map((item, i) => (
-            <button type="button" key={item.id} aria-current={i === index ? "step" : undefined} onClick={() => setIndex(i)}>
-              {item.page}
-            </button>
-          ))}
-        </nav>
-        <section className={styles.content} aria-live="polite" aria-atomic="true">
-          <h2>{phone ? "把手机当作指挥棒" : step.title}</h2>
-          <p>{phone
-            ? "在电脑开启分享，手机扫码后点「开始指挥」并允许动作访问。在电脑上也点「开始指挥」，再轻挥手机。"
-            : step.instruction}</p>
-        </section>
-        <div className={styles.demo}>
-          <TutorialDemo key={step.id} step={step.id} mode={mode} playing={playing} />
-          <button type="button" className={styles.playback} aria-label={playing ? "暂停演示" : "播放演示"}
-            title={playing ? "暂停演示" : "播放演示"} onClick={() => setPlaying(!playing)}>
-            {playing ? <span className={styles.pauseIcon} /> : <PlayIcon size={13} />}
-          </button>
+        <div className={styles.body}>
+          <nav className={styles.steps} aria-label="创作步骤"
+            onKeyDown={(event) => {
+              const delta = ["ArrowDown", "ArrowRight"].includes(event.key) ? 1
+                : ["ArrowUp", "ArrowLeft"].includes(event.key) ? -1 : 0;
+              if (!delta) return;
+              event.preventDefault();
+              const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+              const next = (buttons.indexOf(event.target as HTMLButtonElement) + delta + buttons.length) % buttons.length;
+              buttons[next].focus();
+              buttons[next].click();
+            }}>
+            {projectSteps.map((item, i) => (
+              <button type="button" key={item.id} aria-current={i === index ? "step" : undefined}
+                onClick={() => {
+                  if (i !== index) setPlaying(true);
+                  setIndex(i);
+                  setTour(false);
+                }}>
+                <span className={styles.number} aria-hidden="true">0{i + 1}</span>
+                <span className={styles.name}>{item.label}<small>{item.purpose}</small></span>
+              </button>
+            ))}
+          </nav>
+          <section className={styles.content}>
+            <div className={styles.demo}>
+              <TutorialDemo key={step.id + tour} step={step.id} mode={mode} playing={playing} />
+              {tour && <div key={step.id} className={styles.timer} style={{ animationPlayState: playing ? "running" : "paused" }}
+                onAnimationEnd={() => {
+                  if (index + 1 < projectSteps.length) setIndex(index + 1);
+                  else setTour(false);
+                }} />}
+            </div>
+            <div className={styles.caption}>
+              <div aria-live="polite" aria-atomic="true">
+                <h3>{phone ? "用手机带领乐队" : step.title}</h3>
+                <p>{phone
+                  ? "在电脑开启分享，手机扫码配对。两端都点「开始指挥」，再轻挥手机打拍。"
+                  : step.instruction}</p>
+              </div>
+              <button type="button" className={styles.playback} aria-label={playing ? "暂停演示" : "播放演示"}
+                title={playing ? "暂停演示" : "播放演示"} onClick={() => setPlaying(!playing)}>
+                {playing ? <span className={styles.pauseIcon} /> : <PlayIcon size={14} />}
+              </button>
+            </div>
+          </section>
         </div>
-        {step.id === "file" && (
-          <p className={styles.shortcut}>
-            <button type="button" onClick={() => visit("file", "tutorial-library")}>先用内置曲目</button>
-            <span>选好曲目后，去「输出」开始指挥。</span>
-          </p>
-        )}
         <footer className={styles.footer}>
-          <Button onClick={() => visit(destination, anchor)}>{action}</Button>
-          {index === steps.length - 1
-            ? <Button variant="primary" onClick={onDismiss}>完成</Button>
-            : <Button variant="primary" onClick={() => setIndex(index + 1)}>下一步 <span aria-hidden="true">→</span></Button>}
+          {project ? (
+            <div className={styles.project}>
+              <strong title={project.name}>{project.name || "当前项目"}</strong>
+              <span>{count ? `${count} 条音轨可试听` : project.instruments.length ? `${project.instruments.length} 件乐器待生成` : "待安排配器"}</span>
+            </div>
+          ) : <span className={styles.intro}>先做一首乐曲，再亲手指挥。</span>}
+          <div className={styles.actions}>
+            {showLibrary && <button type="button" className={styles.library}
+              onClick={() => visit("file", "tutorial-library")}>已有项目 / 内置曲目</button>}
+            <button type="button" className={styles.action}
+              onClick={() => visit(destination, destination === "output" && mode === "stage" ? "tutorial-pairing" : undefined)}>
+              {action}<span aria-hidden="true">→</span>
+            </button>
+          </div>
         </footer>
       </div>
     </dialog>

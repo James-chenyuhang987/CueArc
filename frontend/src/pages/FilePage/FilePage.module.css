@@ -181,3 +181,13 @@
   font-weight: 600;
   color: var(--ink-78);
 }
+
+.formCard, .body > section { min-width: 0; }
+.openCard { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .body { padding: 20px 16px 60px; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .formCard, .card { padding: 16px; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .field input { min-width: 0; width: 100%; }
+  .cardFooter { flex-wrap: wrap; gap: 8px; }
+}

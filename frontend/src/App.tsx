@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { AgentPanel } from "./components/AgentPanel/AgentPanel";
 import { UpdateNotice } from "./components/UpdateNotice/UpdateNotice";
 import { Sidebar } from "./components/Sidebar/Sidebar";
@@ -47,6 +48,9 @@ function isDebugConduct(): boolean {
 export function App() {
   const activePage = useAppStore((s) => s.activePage);
   const Page = PAGES[activePage];
+  const main = useRef<HTMLElement>(null);
+  // 切换制作步骤时，上一页滚动到的段落不应把下一页的操作挤出视野。
+  useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [activePage]);
 
   // DEV 判断必须内联在这里，不能藏进 isDebugConduct()：Vite 会把 import.meta.env.DEV
   // 替换成字面量 false，整个分支才会被判成死代码、DebugConductPage 才摇得掉。
@@ -60,7 +64,7 @@ export function App() {
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       <Sidebar />
-      <main style={{ flex: 1, overflowY: "auto", position: "relative", minWidth: 0 }}>
+      <main ref={main} style={{ flex: 1, overflowY: "auto", position: "relative", minWidth: 0 }}>
         <WaveBackdrop />
         <div style={{ position: "relative", zIndex: 1 }}>
           <Page />

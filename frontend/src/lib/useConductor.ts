@@ -4,7 +4,7 @@ import { sharedAudioEngine } from "./audioEngine";
 import { mixIntent, type GestureParams, type InstrumentRole } from "./gesture";
 import { VOLUME_GAMMA } from "./gestureConstants";
 import type { IntentSource } from "./intentSource";
-import { currentTake } from "../state/store";
+import { currentTake } from "./projectFlow";
 
 export type ConductorStatus = "idle" | "requesting" | "waiting" | "active" | "nodata" | "error";
 
@@ -53,6 +53,7 @@ export function useConductor() {
    * 它持有的 `cameraRef` 一起卸载了，就再也没有任何东西能停下这台摄像头。
    */
   const runIdRef = useRef(0);
+  const tracksRef = useRef<AbortController | null>(null);
 
   /**
    * M4b：每个乐器每帧只写一次音量。
@@ -96,18 +97,24 @@ export function useConductor() {
     // 没反应」，而真实交响乐有十四条轨、撞上的概率是单条的十四倍。
     // 逐条串行加载不改：十几条同时解码正是解码器最容易失手的时候。
     const failed: string[] = [];
+    const controller = new AbortController();
+    tracksRef.current = controller;
+    // 每次指挥只播放本次成功装入的音轨，避免上次的版本在重试失败时混进来。
+    sharedAudioEngine.keepOnly([]);
     for (const inst of project.instruments) {
       const take = currentTake(inst);
       if (!take) continue;
       try {
-        await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0);
+        await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0, controller.signal);
       } catch (e) {
+        if (cancelled()) return;
         failed.push(inst.display_name || inst.id);
         console.error("指挥前加载音轨失败", inst.id, e);
       }
       // 十四条轨串行下载解码，是整个启动流程里最长的一段等待
       if (cancelled()) return;
     }
+    tracksRef.current = null;
     if (failed.length && sharedAudioEngine.trackIds().length === 0) {
       setStatus("error");
       throw new Error(`音轨加载失败（${failed.join("、")}）。请到「浏览」重试。`);
@@ -170,6 +177,8 @@ export function useConductor() {
   const stop = () => {
     // 先作废在飞的那次 start()，再收摊。顺序反了的话，它还能走完剩下的 await 起播。
     runIdRef.current++;
+    tracksRef.current?.abort();
+    tracksRef.current = null;
     if (noDataTimerRef.current) {
       clearTimeout(noDataTimerRef.current);
       noDataTimerRef.current = null;

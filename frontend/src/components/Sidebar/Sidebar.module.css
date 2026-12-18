@@ -229,13 +229,13 @@
 }
 
 @media (max-width: 680px) {
-  .rail[data-compact] {
+  .rail {
     width: 64px;
     flex-basis: 64px;
     padding: 16px 5px;
   }
 
-  .rail[data-compact] :is(.section, .item, .brand) {
+  .rail :is(.section, .item, .brand) {
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -244,8 +244,8 @@
     padding: 6px 2px;
   }
 
-  .rail[data-compact] :is(.itemLabel, .sectionLabel) { font-size: 11px; }
-  .rail[data-compact] :is(.tree, .brandName, .sectionHint) { display: none; }
+  .rail :is(.itemLabel, .sectionLabel) { font-size: 11px; }
+  .rail :is(.tree, .brandName, .sectionHint) { display: none; }
 }
 .unitLabel {
   display: flex; align-items: center; justify-content: space-between;

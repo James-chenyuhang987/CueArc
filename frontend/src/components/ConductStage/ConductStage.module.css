@@ -5,8 +5,8 @@
 */
 .stage {
   position: relative;
-  width: calc(100% + 80px);
-  margin-inline: -40px;
+  width: calc(100% + 2 * var(--stage-padding, 40px));
+  margin-inline: calc(-1 * var(--stage-padding, 40px));
   display: flex;
   align-items: stretch;
   gap: 0;
@@ -233,7 +233,6 @@
 
 /*
   窄屏：两侧的条子收窄，画面优先。
-  再窄（手机竖屏）就不该用这一页了 —— 指挥台假设人是站在电脑前面的。
 */
 @media (max-width: 900px) {
   .rail {
@@ -253,4 +252,11 @@
   .hudNum {
     font-size: 30px;
   }
+}
+
+@media (max-width: 600px) {
+  .center { padding-inline: 2px; }
+  .rail { padding-inline: 4px; gap: 3px; }
+  .meterTrack { width: 9px; }
+  .viewport { height: clamp(220px, 72vw, 340px); }
 }

@@ -124,7 +124,7 @@ interface AppState {
   setActivePage: (page: PageId) => void;
   /**
    * 侧栏当前展开的一级。跳到训练/设置这种 global 页时**保持不变** —— 从「输出」点
-   * 「设置」再看侧栏，二级列表还应该是指挥体验那五项，否则回不去。
+   * 「设置」再看侧栏，保留「创作与指挥」入口，方便回到作品。
    */
   navSection: Exclude<Section, "global">;
 
@@ -316,13 +316,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       sharedAudioEngine.stop();
       sharedAudioEngine.keepOnly(project?.instruments.map((i) => i.id) ?? []);
     }
-    set({ project, selectedInstrumentId: project?.instruments[0]?.id ?? null });
+    const selected = findInstrument(project, get().selectedInstrumentId);
+    set({ project, selectedInstrumentId: selected?.id ?? project?.instruments[0]?.id ?? null });
   },
   refreshProject: async () => {
     const current = get().project;
     if (!current) return;
     const fresh = await api.getProject(current.project_id);
-    set({ project: fresh });
+    if (get().project?.project_id === current.project_id) set({ project: fresh });
   },
 
   selectedInstrumentId: null,
@@ -366,9 +367,4 @@ export const useAppStore = create<AppState>((set, get) => ({
 export function findInstrument(project: Project | null, instrumentId: string | null): Instrument | null {
   if (!project || !instrumentId) return null;
   return project.instruments.find((i) => i.id === instrumentId) ?? null;
-}
-
-export function currentTake(instrument: Instrument | null) {
-  if (!instrument?.current_take_id) return null;
-  return instrument.takes.find((t) => t.take_id === instrument.current_take_id) ?? null;
 }

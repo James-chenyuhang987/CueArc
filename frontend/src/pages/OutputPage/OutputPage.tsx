@@ -13,6 +13,7 @@ import { StageFullscreenButton } from "../../components/OrchestraScene/StageFull
 import type { RecognitionRegion } from "../../lib/camera/recognitionRegion";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { api, type ConductRoom, type LanShareStatus, type NetworkInfo, type TunnelStatus } from "../../lib/api";
+import { trackCount } from "../../lib/projectFlow";
 import { useAppStore } from "../../state/store";
 import styles from "./OutputPage.module.css";
 
@@ -56,7 +57,7 @@ export function OutputPage() {
   const linkRef = useRef<ConductLink | null>(null);
   const running = status !== "idle" && status !== "error";
 
-  const readyCount = project?.instruments.filter((i) => i.current_take_id).length ?? 0;
+  const readyCount = trackCount(project);
   // 拍号的分子就是每小节几拍。拿不到就按 4 拍走 —— 指示器少一格好过整块不显示
   const beatsPerBar = Math.max(1, parseInt(project?.time_signature?.split("/")[0] ?? "4", 10) || 4);
 
@@ -229,7 +230,7 @@ export function OutputPage() {
       <PageHeader
         eyebrow={project?.name || "CueArc"}
         title="输出"
-        tutorial="output"
+        step="output"
         meta={<span className="mono-chip">{readyCount} 件乐器就绪</span>}
       />
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
 import { EmotionChart } from "../../components/EmotionChart/EmotionChart";
@@ -40,13 +40,13 @@ export function FormationPage() {
   const refreshProject = useAppStore((s) => s.refreshProject);
   const setActivePage = useAppStore((s) => s.setActivePage);
 
+  const applyRow = useRef<HTMLDivElement>(null);
   const [templates, setTemplates] = useState<FormationTemplate[]>([]);
   const [formation, setFormation] = useState<MusicFormation | null>(null);
   const [llmReady, setLlmReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [applied, setApplied] = useState<string | null>(null);
 
   // 骨架表单
   const [style, setStyle] = useState("");
@@ -57,7 +57,8 @@ export function FormationPage() {
   const [refineText, setRefineText] = useState("");
 
   useEffect(() => {
-    api.formationTemplates().then((r) => setTemplates(r.templates)).catch(() => {});
+    api.formationTemplates().then((r) => setTemplates(r.templates))
+      .catch(() => setError("无法加载模板，可先手动添加乐器。"));
     api.llmConfig()
       .then((s) => setLlmReady(s.ready))
       .catch(() => setLlmReady(false));
@@ -65,6 +66,7 @@ export function FormationPage() {
 
   useEffect(() => {
     setFormation(project?.formation ?? null);
+    setTemplateId(project?.formation?.source_template_id ?? "");
     setStyle(project?.style_description ?? "");
   }, [project?.project_id]);
 
@@ -80,7 +82,7 @@ export function FormationPage() {
   if (!project) {
     return (
       <>
-        <PageHeader eyebrow="CueArc" title="构型" tutorial="formation" />
+        <PageHeader eyebrow="CueArc" title="构型" step="formation" />
         <div className={styles.body}>
           <p className={styles.empty}>在「文件」页新建或打开项目后，即可安排段落和乐器。</p>
         </div>
@@ -108,6 +110,7 @@ export function FormationPage() {
       setSelectedId(null);
       setFormation(fm);
       await refreshProject();
+      applyRow.current?.scrollIntoView({ block: "nearest" });
     });
 
   const generate = () =>
@@ -122,6 +125,7 @@ export function FormationPage() {
       setSelectedId(null);
       setFormation(fm);
       await refreshProject();
+      applyRow.current?.scrollIntoView({ block: "nearest" });
     });
 
   const refine = () =>
@@ -167,77 +171,26 @@ export function FormationPage() {
     run("应用", async () => {
       if (formation) await api.saveFormation(project.project_id, formation);
       const r = await api.applyFormation(project.project_id);
+      if (useAppStore.getState().project?.project_id !== project.project_id) return;
       setProject(r.project);
-      setApplied(
-        `已添加 ${r.created} 件乐器` +
-        (r.unmatched.length ? `，另保留原有乐器 ${r.unmatched.length} 件` : ""),
-      );
-      setActivePage("generate");
+      if (useAppStore.getState().activePage === "formation") setActivePage("generate");
     });
 
   return (
     <>
-      <PageHeader eyebrow="CueArc" title="构型" tutorial="formation" meta={`${fmt(total)} · ${project.name}`} />
+      <PageHeader eyebrow="CueArc" title="构型" step="formation" meta={`${fmt(total)} · ${project.name}`} />
       <div className={styles.body}>
-
-        {/* ---- AI 加速器（可选）---- */}
         <section className={styles.card}>
           <div className={styles.cardHead}>
-            <h2 className={styles.cardTitle}>用 AI 生成构型</h2>
-            {!llmReady && (
-              <button className={styles.link} onClick={() => setActivePage("settings")}>
-                去设置连接语言模型
-              </button>
-            )}
+            <h2 className={styles.cardTitle} id="tutorial-formation" tabIndex={-1}>从模板开始</h2>
+            <button type="button" className={styles.link} disabled={!!busy} onClick={() => setActivePage("generate")}>
+              {project.instruments.length ? "沿用现有乐器" : "手动添加乐器"} →
+            </button>
           </div>
-          <p className={styles.lead}>
-            描述你想要的乐曲，AI 会安排段落和乐器。也可以直接选用下方模板。
-          </p>
-
-          <label className={styles.field}>
-            <span>乐曲风格</span>
-            <textarea rows={2} value={style} onChange={(e) => setStyle(e.target.value)}
-              placeholder="庄严的电影配乐，铜管在后半段加入" />
-          </label>
-          <div className={styles.grid3}>
-            <label className={styles.field}>
-              <span>情绪关键词</span>
-              <input value={moods} onChange={(e) => setMoods(e.target.value)} placeholder="庄严、希望" />
-            </label>
-            <label className={styles.field}>
-              <span>编制类型</span>
-              <select value={ensemble} onChange={(e) => setEnsemble(e.target.value)}>
-                <option value="solo">独奏</option>
-                <option value="chamber">室内乐</option>
-                <option value="orchestral">管弦乐</option>
-                <option value="cinematic">电影配乐</option>
-              </select>
-            </label>
-            <label className={styles.field}>
-              <span>高潮位置</span>
-              <select value={climaxHint} onChange={(e) => setClimaxHint(e.target.value)}>
-                <option value="">不指定</option>
-                <option value="前段">前段</option>
-                <option value="中段">中段</option>
-                <option value="后段">后段</option>
-                <option value="没有明显高潮">没有明显高潮</option>
-              </select>
-            </label>
-          </div>
-          <div className={styles.actions}>
-            <Button variant="primary" onClick={generate} disabled={!llmReady || !!busy}>
-              {busy === "AI" ? "生成中…" : "生成构型"}
-            </Button>
-          </div>
-        </section>
-
-        {/* ---- 模版（保底路径）---- */}
-        <section className={styles.card}>
-          <h2 className={styles.cardTitle} id="tutorial-formation" tabIndex={-1}>从模板开始</h2>
-          <p className={styles.lead}>选择模板后，段落会按项目时长排列。</p>
+          <p className={styles.lead}>选一套配器，段落会按乐曲时长排列。</p>
           <div className={styles.templates}>
             {templates.map((t) => (
-              <button key={t.id} onClick={() => useTemplate(t.id)} disabled={!!busy}
+              <button key={t.id} aria-pressed={templateId === t.id} onClick={() => useTemplate(t.id)} disabled={!!busy}
                 className={`${styles.template} ${templateId === t.id ? styles.templateActive : ""}`}>
                 <strong>{t.name}</strong>
                 <span className={styles.templateMeta}>
@@ -250,8 +203,58 @@ export function FormationPage() {
           </div>
         </section>
 
-        {error && <div className={styles.error}>{error}</div>}
-        {applied && <div className={styles.ok}>{applied}</div>}
+        {/* ---- AI 加速器（可选）---- */}
+        <details className={styles.ai}>
+          <summary>用 AI 生成构型</summary>
+          <div className={styles.card}>
+            {!llmReady && (
+              <button type="button" className={styles.link} onClick={() => setActivePage("settings")}>
+                去设置连接语言模型
+              </button>
+            )}
+            <p className={styles.lead}>
+              描述你想要的乐曲，AI 会安排段落和乐器。
+            </p>
+
+            <label className={styles.field}>
+              <span>乐曲风格</span>
+              <textarea rows={2} value={style} onChange={(e) => setStyle(e.target.value)}
+                placeholder="庄严的电影配乐，铜管在后半段加入" />
+            </label>
+            <div className={styles.grid3}>
+              <label className={styles.field}>
+                <span>情绪关键词</span>
+                <input value={moods} onChange={(e) => setMoods(e.target.value)} placeholder="庄严、希望" />
+              </label>
+              <label className={styles.field}>
+                <span>编制类型</span>
+                <select value={ensemble} onChange={(e) => setEnsemble(e.target.value)}>
+                  <option value="solo">独奏</option>
+                  <option value="chamber">室内乐</option>
+                  <option value="orchestral">管弦乐</option>
+                  <option value="cinematic">电影配乐</option>
+                </select>
+              </label>
+              <label className={styles.field}>
+                <span>高潮位置</span>
+                <select value={climaxHint} onChange={(e) => setClimaxHint(e.target.value)}>
+                  <option value="">不指定</option>
+                  <option value="前段">前段</option>
+                  <option value="中段">中段</option>
+                  <option value="后段">后段</option>
+                  <option value="没有明显高潮">没有明显高潮</option>
+                </select>
+              </label>
+            </div>
+            <div className={styles.actions}>
+              <Button variant="primary" onClick={generate} disabled={!llmReady || !!busy}>
+                {busy === "AI" ? "生成中…" : "生成构型"}
+              </Button>
+            </div>
+          </div>
+        </details>
+
+        {error && <div role="alert" className={styles.error}>{error}</div>}
 
         {formation && (
           <>
@@ -279,6 +282,14 @@ export function FormationPage() {
               )}
             </section>
 
+            <div className={styles.footer} ref={applyRow}>
+              <Button variant="primary" onClick={applyToGenerate} disabled={!!busy}>
+                {busy === "应用" ? "应用中…" : "应用到生成页"}
+              </Button>
+              <span className={styles.meta}>
+                应用后会更新项目的调性、拍号、速度、时长、风格和乐器。
+              </span>
+            </div>
             {/* ---- 段落 ---- */}
             <section className={styles.card}>
               <h2 className={styles.cardTitle}>段落</h2>
@@ -354,15 +365,6 @@ export function FormationPage() {
                 </Button>
               </div>
             </section>
-
-            <div className={styles.footer}>
-              <Button variant="primary" onClick={applyToGenerate} disabled={!!busy}>
-                {busy === "应用" ? "应用中…" : "应用到生成页"}
-              </Button>
-              <span className={styles.meta}>
-                应用后会更新项目的调性、拍号、速度、时长、风格和乐器。
-              </span>
-            </div>
           </>
         )}
       </div>

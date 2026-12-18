@@ -4,6 +4,7 @@ import { Button } from "../../components/Button/Button";
 import { api, type GenerationMode, type Project, type RenderProgress, type RepertoireItem } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
+import { resumeStep } from "../../lib/projectFlow";
 import { useAppStore } from "../../state/store";
 import styles from "./FilePage.module.css";
 
@@ -70,7 +71,7 @@ export function FilePage() {
   /**
    * 打开一首内置曲目：后端把 MIDI 逐轨渲染成 take，造出一个正常的项目。
    *
-   * 造完这个项目就存在了，和自己建的没有区别 —— 所以这里造完直接进「生成」页，
+   * 造完这个项目就存在了，和自己建的没有区别 —— 所以这里造完就能试听和指挥，
    * 不做特殊对待。
    *
    * 造项目那条端点是**阻塞的**（十几个声部要逐条渲染落盘），一路上拿不到中途
@@ -78,7 +79,7 @@ export function FilePage() {
    * 它掉了不代表渲染掉了。
    */
   const openRepertoire = async (item: RepertoireItem) => {
-    if (importing) return;
+    if (importing || creating) return;
     setImporting(item.id);
     setImportProgress(null);
     const poll = setInterval(() => {
@@ -88,7 +89,6 @@ export function FilePage() {
     }, 900);
     try {
       const { project } = await api.repertoireProject(item.id);
-      await loadProjects();
       openProject(project);
     } catch (e) {
       console.error(e);
@@ -102,10 +102,11 @@ export function FilePage() {
 
   const openProject = (project: Project) => {
     setProject(project);
-    setActivePage("generate");
+    setActivePage(resumeStep(project));
   };
 
   const handleCreate = async () => {
+    if (creating || importing) return;
     setCreating(true);
     try {
       const project = await api.createProject({
@@ -128,7 +129,7 @@ export function FilePage() {
 
   return (
     <div>
-      <PageHeader eyebrow="CueArc" title="文件" tutorial="file" />
+      <PageHeader eyebrow="CueArc" title="文件" step="file" />
       <div className={styles.body}>
         <div className={styles.formCard}>
           <p className={styles.sectionTitle}>新建项目</p>
@@ -181,7 +182,7 @@ export function FilePage() {
             )}
           </div>
 
-          <Button variant="primary" disabled={creating} onClick={handleCreate}>
+          <Button variant="primary" disabled={creating || !!importing} onClick={handleCreate}>
             {creating ? "创建中…" : "创建项目"}
           </Button>
         </div>
@@ -201,7 +202,7 @@ export function FilePage() {
                     onClick={() => openRepertoire(item)}
                   >
                     <h3 className={styles.cardTitle}>
-                      <button type="button" className={styles.openCard} disabled={!!importing}>{item.title}</button>
+                      <button type="button" className={styles.openCard} disabled={!!importing || creating}>{item.title}</button>
                     </h3>
                     <p className={styles.cardDesc}>{item.blurb}</p>
                     <div className={styles.cardChips}>
@@ -246,9 +247,9 @@ export function FilePage() {
           ) : (
             <div className={styles.grid}>
               {projects.map((p) => (
-                <div key={p.project_id} className={styles.card} onClick={() => openProject(p)}>
+                <div key={p.project_id} className={styles.card} onClick={() => { if (!creating && !importing) openProject(p); }}>
                   <h3 className={styles.cardTitle}>
-                    <button type="button" className={styles.openCard}>{p.name || p.project_id}</button>
+                    <button type="button" className={styles.openCard} disabled={creating || !!importing}>{p.name || p.project_id}</button>
                   </h3>
                   {p.style_description && <p className={styles.cardDesc}>{p.style_description}</p>}
                   <div className={styles.cardChips}>

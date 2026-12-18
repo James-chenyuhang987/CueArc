@@ -37,14 +37,8 @@
 
 .advancedRow {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 14px;
-}
-
-@media (max-width: 600px) {
-  .advancedRow {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 .field {
@@ -52,3 +46,5 @@
   flex-direction: column;
   gap: 7px;
 }
+
+.field, .field > * { min-width: 0; }

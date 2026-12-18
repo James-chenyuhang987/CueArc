@@ -57,8 +57,7 @@
   margin-top: 28px;
 }
 
-.primaryBtn,
-.ghostBtn {
+.primaryBtn {
   border-radius: 9px;
   padding: 11px 20px;
   font: inherit;
@@ -75,17 +74,6 @@
 
 .primaryBtn:hover {
   background: var(--wave-1);
-}
-
-.ghostBtn {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--ink-76);
-}
-
-.ghostBtn:hover {
-  border-color: var(--accent-dim);
-  color: var(--ink);
 }
 
 /* 封顶宽度：拍型图本来就是横宽竖窄，再拉宽就变形了 */
@@ -244,62 +232,11 @@
   color: var(--ink-72);
 }
 
-/* 流水线：每一步可直接点进去 */
-.pipeline {
-  list-style: none;
-  margin: 18px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.pipeline button {
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 8px 10px;
-  border: none;
-  background: none;
-  border-radius: 8px;
-  font: inherit;
-  text-align: left;
-}
-
-.pipeline button:hover {
-  background: var(--surface-2);
-}
-
-.stepNo {
-  flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--accent-dim);
-}
-
-.stepText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.stepLabel {
-  font-size: 14px;
-  color: var(--ink);
-}
-
-.stepWhat {
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ink-48);
-}
-
-.pipeline button:hover .stepNo {
-  color: var(--accent);
+.unitTitle small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-65);
+  font-size: 12px;
 }
 
 /* ---------------- 助手 ---------------- */

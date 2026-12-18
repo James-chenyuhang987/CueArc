@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { ExperienceTutorial } from "../ExperienceTutorial/ExperienceTutorial";
-import type { TutorialStepId } from "../ExperienceTutorial/TutorialDemo";
+import { projectSteps, type ProjectStep } from "../../lib/projectFlow";
 import styles from "./PageHeader.module.css";
 
 interface PageHeaderProps {
@@ -8,7 +7,7 @@ interface PageHeaderProps {
   title: string;
   meta?: ReactNode;
   actions?: ReactNode;
-  tutorial?: TutorialStepId;
+  step?: ProjectStep;
   /**
    * 返回键。放在 eyebrow **上面**，不放右边的 actions 里 —— 返回是「从哪儿来」，
    * 属于标题的上文；右边那一列是「在这儿能做什么」。混在一起的话，返回会和
@@ -18,18 +17,25 @@ interface PageHeaderProps {
 }
 
 /** 每个页面共用的标题区：巨大标题 + 极小 mono 元信息，撑起标题/正文的尺度对比。 */
-export function PageHeader({ eyebrow, title, meta, actions, tutorial, back }: PageHeaderProps) {
+export function PageHeader({ eyebrow, title, meta, actions, step, back }: PageHeaderProps) {
+  const index = projectSteps.findIndex((s) => s.id === step);
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-project-step={step}>
       <div className={styles.left}>
         {back}
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h1 className="display-1">{title}</h1>
+        {index >= 0 ? (
+          <div className={styles.projectTitle}>
+            <h1>{title}</h1>
+            <p className={styles.progress}>
+              <span>0{index + 1} / 0{projectSteps.length}</span>{projectSteps[index].purpose}
+            </p>
+          </div>
+        ) : <h1 className="display-1">{title}</h1>}
       </div>
       <div className={styles.meta}>
         {meta}
         {actions}
-        {tutorial && <ExperienceTutorial initialStep={tutorial} />}
       </div>
     </header>
   );

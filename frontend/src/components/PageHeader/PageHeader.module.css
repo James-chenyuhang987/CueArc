@@ -22,3 +22,35 @@
   flex-wrap: wrap;
   padding-bottom: 6px;
 }
+
+/* 流程中的页面给实际操作留出首屏空间，尤其是指挥台下方的开始按钮。 */
+.header[data-project-step] {
+  padding-block: 24px 18px;
+  gap: 14px;
+}
+.header[data-project-step] :is(.left, .meta) { max-width: 100%; overflow-wrap: anywhere; }
+.header[data-project-step] .meta { padding: 0; }
+.projectTitle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+.projectTitle h1 { font-size: clamp(32px, 3vw, 42px); margin: 0; line-height: 1.15; }
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-72);
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+
+.progress span {
+  font-size: 13px;
+  color: var(--warn);
+  letter-spacing: .05em;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  .header[data-project-step] { padding-inline: 16px; }
+  .projectTitle { gap: 8px 12px; }
+  .progress { font-size: 12px; gap: 6px; }
+}

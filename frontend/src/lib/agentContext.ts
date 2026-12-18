@@ -10,6 +10,7 @@
  */
 
 import type { AgentContext } from "./api";
+import { currentTake, projectSteps } from "./projectFlow";
 import { totalDuration } from "./formation";
 import { findLesson, LESSONS } from "./teaching/curriculum";
 import { ADVANCED_LESSONS, studySignature } from "./teaching/advanced";
@@ -23,11 +24,11 @@ const PAGE_NAMES: Record<PageId, string> = {
   "teach-lesson": "指挥教学 / 课程详情",
   "teach-advanced": "指挥教学 / 进阶教学",
   "teach-exam": "指挥教学 / 考试",
-  file: "指挥体验 / 文件",
-  formation: "指挥体验 / 构型",
-  generate: "指挥体验 / 生成",
-  browse: "指挥体验 / 浏览",
-  output: "指挥体验 / 输出（指挥）",
+  file: "指挥体验 / 创作与指挥 / 文件",
+  formation: "指挥体验 / 创作与指挥 / 构型",
+  generate: "指挥体验 / 创作与指挥 / 生成",
+  browse: "指挥体验 / 创作与指挥 / 浏览",
+  output: "指挥体验 / 创作与指挥 / 输出（指挥）",
   "gesture-music": "指挥体验 / 手势作曲（拍型练习、乐团排练、曲目挑战）",
   train: "训练",
   settings: "设置",
@@ -68,7 +69,7 @@ function projectDigest(project: Project | null) {
     乐器: project.instruments.map((i) => ({
       名称: i.display_name,
       声部: i.role,
-      已生成: !!i.current_take_id,
+      已生成: !!currentTake(i),
       take数: i.takes.length,
     })),
   };
@@ -83,6 +84,8 @@ export function buildAgentContext(
     curriculum: curriculumDigest(page === "teach-lesson" ? activeLessonId : null, page === "teach-advanced"),
     state: {
       当前页面: PAGE_NAMES[page],
+      创作入口: "首页或指挥体验侧栏的金色「创作与指挥」按钮，可点选步骤或连播演示",
+      创作流程: projectSteps.map((step) => step.label + " · " + step.purpose),
       项目: projectDigest(project),
     },
   };

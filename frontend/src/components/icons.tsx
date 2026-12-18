@@ -57,52 +57,6 @@ export function LessonIcon({ size = 20 }: IconProps) {
   );
 }
 
-/** 构型：高低不等的柱子 —— 就是这一页的签名视觉「乐曲情绪柱状图」。 */
-export function FormationIcon({ size = 20 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" {...base}>
-      <path d="M3 14v3M6.5 11v6M10 5v12M13.5 8v9M17 13v4" />
-    </svg>
-  );
-}
-
-export function FileIcon({ size = 20 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" {...base}>
-      <path d="M5 2.5h6l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1Z" />
-      <path d="M11 2.5V7h4" />
-    </svg>
-  );
-}
-
-export function GenerateIcon({ size = 20 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" {...base}>
-      <path d="M1.5 10h3l1.5-5 3 10 2-13 2 8h4.5" />
-    </svg>
-  );
-}
-
-export function BrowseIcon({ size = 20 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" {...base}>
-      <path d="M2 5h11M2 5l2-2M2 5l2 2" />
-      <path d="M2 10h16" />
-      <path d="M2 15h7M18 15l-2-2M18 15l-2 2" />
-    </svg>
-  );
-}
-
-export function OutputIcon({ size = 20 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" {...base}>
-      <rect x="6.5" y="2" width="7" height="16" rx="1.5" />
-      <path d="M2.5 8a6 6 0 0 1 2-4.3M17.5 8a6 6 0 0 0-2-4.3" />
-      <circle cx="10" cy="14.5" r="0.9" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 export function TrainIcon({ size = 20 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 20 20" {...base}>

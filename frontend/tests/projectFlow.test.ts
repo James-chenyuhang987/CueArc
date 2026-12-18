@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Instrument, Project, Take } from "../src/lib/api";
+import { currentTake, projectSteps, resumeStep, stepDestination, trackCount } from "../src/lib/projectFlow";
+
+const take: Take = {
+  take_id: "v1", created_at: "", audio_file: "voice.wav", url: "/voice.wav",
+  task_type_used: "score", params: {},
+};
+const violin: Instrument = {
+  id: "v", library_key: "violin", display_name: "小提琴", family: "strings", role: "melody",
+  takes: [take], current_take_id: "v1",
+};
+const cello: Instrument = {
+  id: "c", library_key: "cello", display_name: "大提琴", family: "strings", role: "bass",
+  takes: [], current_take_id: null,
+};
+function project(...instruments: Instrument[]): Project {
+  return {
+    project_id: "demo", name: "晨光", key: "G major", time_signature: "4/4", bpm: 76,
+    created_at: "", style_description: "", segment_duration: 16, instruments,
+  };
+}
+
+test("the project guide has five ordered views and never sends a new user to an empty stage", () => {
+  assert.deepEqual(projectSteps.map((s) => s.id), ["file", "formation", "generate", "browse", "output"]);
+  assert.equal(resumeStep(null), "file");
+  for (const step of projectSteps) assert.equal(stepDestination(step.id, null), "file");
+});
+
+test("a new project starts at formation and a saved template needs to be applied", () => {
+  const fresh = project();
+  assert.equal(resumeStep(fresh), "formation");
+  assert.equal(stepDestination("output", fresh), "formation");
+  assert.equal(stepDestination("browse", fresh), "formation");
+  // Blank projects may still add individual instruments without a template.
+  assert.equal(stepDestination("generate", fresh), "generate");
+  const draft = { ...fresh, formation: { revision: 0 } } as Project;
+  assert.equal(stepDestination("generate", draft), "formation");
+  assert.equal(stepDestination("output", draft), "formation");
+});
+
+test("instruments without selected recordings lead to generation, even with historical takes", () => {
+  for (const instrument of [
+    cello, { ...violin, current_take_id: null }, { ...violin, current_take_id: "old" },
+    { ...violin, takes: [{ ...take, url: "" }] },
+  ]) {
+    const p = project(instrument);
+    assert.equal(currentTake(instrument), null);
+    assert.equal(trackCount(p), 0);
+    assert.equal(resumeStep(p), "generate");
+    assert.equal(stepDestination("browse", p), "generate");
+    assert.equal(stepDestination("output", p), "generate");
+  }
+});
+
+test("one selected take unlocks audition and conducting, without locking earlier steps", () => {
+  const p = project(cello, violin);
+  assert.equal(currentTake(violin), take);
+  assert.equal(trackCount(p), 1);
+  assert.equal(resumeStep(p), "browse");
+  for (const step of projectSteps) assert.equal(stepDestination(step.id, p), step.id);
+});

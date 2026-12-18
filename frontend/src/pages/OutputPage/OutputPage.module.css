@@ -1,12 +1,12 @@
 .body {
-  padding: 40px;
+  padding: 20px 40px 40px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 24px;
 }
 .performance {
-  display: flex; flex-direction: column; align-items: center; gap: 24px; width: 100%;
+  display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%;
 }
 .stageTools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 20px; }
 .performance:fullscreen {
@@ -400,4 +400,17 @@
   font-size: 12.5px;
   color: var(--ink-60);
   cursor: pointer;
+}
+
+@media (max-height: 780px), (max-width: 860px) {
+  .startBtn { height: auto; width: auto; padding: 10px 18px; border-radius: 10px; font-size: 16px; }
+}
+@media (max-width: 860px) {
+  .body { --stage-padding: 16px; padding: 20px var(--stage-padding) 60px; }
+  .performance { gap: 12px; }
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .stageTools { gap: 8px; }
+  .modeLine { flex-wrap: wrap; justify-content: center; }
+  .pairCard { padding: 12px; }
+  .pairRight { min-width: 0; flex-basis: 210px; }
 }

@@ -98,7 +98,7 @@ export class AudioEngine {
    * 失败一次就放弃的代价不是「少一条轨」而是**整页卡死**：波形永远停在呼吸动画、
    * 指挥启动时那一条抛出来会让整个 `start()` 挂掉。
    */
-  async loadTrack(id: string, url: string, pan = 0): Promise<AudioBuffer> {
+  async loadTrack(id: string, url: string, pan = 0, signal?: AbortSignal): Promise<AudioBuffer> {
     if (!this.ctx || !this.masterGain) throw new Error("AudioEngine 未初始化");
     const ctx = this.ctx;
 
@@ -107,12 +107,13 @@ export class AudioEngine {
     for (let attempt = 0; attempt < 2 && !raw; attempt++) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 200));
       try {
-        const resp = await fetch(url, attempt > 0 ? { cache: "reload" } : undefined);
+        const resp = await fetch(url, { signal, cache: attempt ? "reload" : "default" });
         if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
         const buf = await resp.arrayBuffer();
         if (!looksLikeWav(buf)) throw new Error(describeNotAudio(buf, resp));
         raw = buf;
       } catch (e) {
+        if (signal?.aborted) throw e;
         lastErr = e;
       }
     }
@@ -124,6 +125,8 @@ export class AudioEngine {
     const decode = this.decodeChain.then(() => ctx.decodeAudioData(bytes));
     this.decodeChain = decode.catch(() => undefined);
     const buffer = await decode;
+    // 离开试听页后才解码完的旧版本，不能覆盖新页面已装入的音轨。
+    if (signal?.aborted) throw new DOMException("音轨加载已取消", "AbortError");
 
     this.tracks.get(id)?.source?.stop();
 

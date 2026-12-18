@@ -132,3 +132,10 @@
   flex: 1;
   min-width: 0;
 }
+
+@media (max-width: 860px) {
+  .tab { padding: 7px; }
+  .picker { max-width: 100%; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); }
+  .pickerItem { padding-inline: 6px; }
+  .customRow { grid-column: 1 / -1; max-width: 100%; flex-wrap: wrap; }
+}
