@@ -1,0 +1,26 @@
+#!/bin/sh
+# Check every parent, including commits hidden by a later deletion or merge.
+set -eu
+check_public_history() {
+  commit=$(git --no-replace-objects rev-parse --verify "$1^{commit}")
+  hit=$(git --no-replace-objects rev-list --full-history -1 "$commit" -- \
+    ':(top,icase)output' ':(top,icase).secrets' ':(top,icase).claude' \
+    ':(top,icase)lokr_weights' ':(top,icase)frontend/certs' \
+    ':(top,icase)frontend/node_modules' ':(top,icase).venv' \
+    ':(icase)*.env' ':(icase,glob)**/.env.*' ':(icase)*.pem' \
+    ':(icase)*.key' ':(icase)*.p12' ':(icase)*.pfx' \
+    ':(top,exclude)scripts/package/config.env' ':(glob,exclude)**/.env.example')
+  if [ -n "$hit" ]; then
+    printf '提交 %s 的历史包含本地数据、配置或依赖。请从干净的分支仅移入需要发布的改动。\n' "$hit" >&2
+    exit 1
+  fi
+}
+
+if [ "$#" -eq 0 ]; then
+  check_public_history HEAD
+else
+  # Git supplies one line per ref. Deletions send no objects.
+  while read -r local_ref local_oid remote_ref remote_oid; do
+    [ "$local_ref" = "(delete)" ] || check_public_history "$local_oid"
+  done
+fi

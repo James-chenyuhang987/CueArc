@@ -21,8 +21,19 @@ stop_backend() {
 
 [[ -x "$python" ]] || fail "找不到项目的 Python 环境。请按 README 的快速开始安装依赖。"
 
+# Vite copies lesson movies verbatim. A missing or truncated copy can be
+# older than index.html and escape the usual modification-time check.
+lesson_media_current() {
+  local source
+  for source in frontend/public/assets/lesson-media/*.mp4; do
+    [[ -f "$source" ]] || continue
+    cmp -s "$source" "frontend/dist/${source#frontend/public/}" || return 1
+  done
+  return 0
+}
+
 index="frontend/dist/index.html"
-if [[ ! -s "$index" || ! -d frontend/dist/assets ]] ||
+if [[ ! -s "$index" || ! -d frontend/dist/assets ]] || ! lesson_media_current ||
    [[ -n "$(find frontend/src frontend/public frontend/scripts frontend/index.html frontend/package-lock.json frontend/vite.config.ts -newer "$index" -print -quit)" ]]; then
   command -v npm >/dev/null || fail "找不到 npm。请安装 Node.js，再重新打开 CueArc。"
   if [[ ! -x frontend/node_modules/.bin/vite ]]; then

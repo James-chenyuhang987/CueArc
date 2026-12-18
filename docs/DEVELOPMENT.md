@@ -92,3 +92,15 @@ npm --prefix frontend run build
 [打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。两个平台均先运行前后端测试，再从成品 ZIP 解压并启动服务，检查网页、项目接口、模型、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
 
 源码版的项目、练习缓存、模型权重、本地证书和密钥目录均由 [Git 忽略规则](../.gitignore) 排除。备份作品请使用应用内的「文件 → 导出」。
+
+### 推送前检查
+
+在仓库根目录运行 `sh scripts/git-hooks/pre-push`，检查当前提交及其所有父提交是否包含本地输出、配置、证书或依赖目录。检查按路径进行，不能识别写在源码里的密钥。macOS 打包任务也会检查完整历史。
+
+新克隆的仓库可以把[检查脚本](../scripts/git-hooks/pre-push)安装为本机 Git 钩子。以下命令适用于默认钩子目录为空的仓库。已有钩子时请将检查合并到现有脚本中。
+
+```bash
+cp -n scripts/git-hooks/pre-push "$(git rev-parse --git-path hooks/pre-push)"
+```
+
+若推送被拦截，先查看提示的提交。仅删除最新版本中的文件仍会保留早期副本。可从干净分支重新提交所需的代码和素材，避免把含本地数据的旧分支合并回来。

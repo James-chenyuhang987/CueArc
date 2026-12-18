@@ -111,6 +111,28 @@ test("12 consecutive strokes play forward at every tempo, then switch at the mat
   }
 });
 
+test("one-beat playback keeps its selected speed through drift, loops and step holds", () => {
+  const lesson = findLesson("one-beat")!;
+  const film = lessonFilm(lesson.id, 1)!;
+  for (const bpm of [48, 64, 144]) {
+    const at = (beat: number) => filmCue(film, { beat, progress: 0, playing: true }, lesson.id, 1, bpm);
+    for (const beat of [.25, 1.5, 5.9, 6.3, 11.8]) {
+      const cue = at(beat);
+      assert.equal(cue.time, beat % 6);
+      for (const drift of [-.06, .06]) {
+        assert.deepEqual(filmPlayback(cue, at(beat - .01), cue.time + drift, true),
+          { seek: false, rate: bpm / 60 });
+      }
+    }
+    assert.ok(canSwapFilm(at(6), at(5.99), 0));
+    for (const step of lessonGuide(lesson, 1).steps) {
+      const held = filmCue(film, { beat: step.to, progress: 1, playing: true }, lesson.id, 1, bpm, step);
+      assert.equal(held.time, step.to);
+      assert.equal(held.rate, 0);
+    }
+  }
+});
+
 test("the three-beat take plays at one rate through each return stroke and across repeats", () => {
   const film = lessonFilm("three-beat", 3)!;
   const measured = [5.30, 5.87, 6.50, 7.27, 7.87, 8.43, 9.27, 9.87, 10.50, 11.30];

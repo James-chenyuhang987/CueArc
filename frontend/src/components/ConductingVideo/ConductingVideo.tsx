@@ -54,7 +54,8 @@ function SyncedPlayer({ film, cue, restart, continuous, offline, onFallback }: {
   const nextCorrection = useRef(-Infinity);
   // Decode a few hidden frames before a continuous three-beat loop turns.
   // A decoder started on the visible downbeat can hold that pose for 100 ms.
-  const lead = continuous && cue.steady ? .24 : 0;
+  // A bundled loop can start at frame zero, with no hidden lead-in.
+  const lead = continuous && cue.steady ? Math.min(.24, restart) : 0;
   const parkAt = restart - lead;
   const warming = useRef<HTMLVideoElement | null>(null);
   // Two framings share the decoder but have different loop markers.
