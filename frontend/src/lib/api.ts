@@ -359,6 +359,8 @@ export interface Project {
   schema_version?: number;
   total_duration?: number;
   generation_mode?: GenerationMode;
+  duration_mode?: "short" | "medium" | "long";
+  tempo_locked?: boolean;
   formation?: MusicFormation | null;
   generation_order?: string[];
   master?: { audio_file: string; duration: number; provider: string; url?: string } | null;
@@ -510,6 +512,8 @@ export const api = {
     name?: string;
     /** 不传时后端默认 multitrack。见 backend/project.py 的 PROJECT_DEFAULTS。 */
     generation_mode?: GenerationMode;
+    duration_mode?: "short" | "medium" | "long";
+    tempo_locked?: boolean;
   }) => req<Project>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
 
   listProjects: () => req<{ projects: Project[] }>("/api/projects"),
@@ -518,7 +522,7 @@ export const api = {
 
   updateProject: (
     projectId: string,
-    body: Partial<Pick<Project, "style_description" | "key" | "bpm" | "time_signature" | "segment_duration" | "name">>,
+    body: Partial<Pick<Project, "style_description" | "key" | "bpm" | "time_signature" | "segment_duration" | "name" | "duration_mode" | "tempo_locked">>,
   ) => req<Project>(`/api/projects/${projectId}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   exportProjectUrl: (projectId: string) => `/api/projects/${projectId}/export`,

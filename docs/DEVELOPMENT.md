@@ -48,6 +48,12 @@ npm --prefix frontend run dev
 
 `GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
 
+### 生成页的时长与节拍
+
+生成页的时长预设对应 16 秒、48 秒和 120/180 秒。项目把选择保存为 `duration_mode`，同时把秒数写入 `total_duration` 与兼容字段 `segment_duration`，每件乐器生成时都使用同一时长。`tempo_locked=true` 时，项目 BPM 会继续传给 ACE-Step，并追加严格固定速度的生成指令。写谱模式也使用同一 BPM。
+
+指挥页的实时指导根据项目 `time_signature` 选择 1–4 拍型，6/8 按两大拍显示。若项目有 `formation.sections`，左手提示按当前段落的强度切换为托住、渐强或渐弱，右手手型与教学页共用 `handTechnique` 和 `wristPatterns` 数据。
+
 分轨生成失败时保留原版本。未安装或自行管理服务时，可通过「生成演示音频」明确使用合成音轨。设置 `ALLOW_SYNTH_FALLBACK=0` 可隐藏演示选项，并禁用旧会话接口的合成回退。
 
 ```bash

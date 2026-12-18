@@ -75,6 +75,29 @@ class ProjectGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("no other instruments", prompt)
         self.assertIn("Additional direction: long, warm notes", prompt)
 
+    async def test_locked_tempo_is_written_into_stem_prompt(self):
+        self.project["tempo_locked"] = True
+        self.project["bpm"] = 104
+        project.save_project(self.project)
+        captured = {}
+        audio = self.audio
+
+        class Backend:
+            async def text2music(self, **kwargs):
+                captured.update(kwargs)
+                return audio
+
+        await project_gen.generate_instrument(self.project, self.flute_id, Backend())
+        self.assertIn("exactly 104 BPM", captured["prompt"])
+
+    def test_duration_preset_and_tempo_lock_are_persisted(self):
+        created = project.create_project("长乐曲", segment_duration=180,
+                                         duration_mode="long", tempo_locked=True)
+        loaded = project.load_project(created["project_id"])
+        self.assertEqual(loaded["duration_mode"], "long")
+        self.assertTrue(loaded["tempo_locked"])
+        self.assertEqual(loaded["segment_duration"], 180.0)
+
     async def test_failed_repaint_keeps_current_take_when_fallback_is_enabled(self):
         take = project.add_take(self.project, self.flute_id, self.audio, "text2music", {})
 

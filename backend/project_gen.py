@@ -106,6 +106,8 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict]) -> str:
         f"{spec['prompt'].format(style=style)}. {constraint}. {_STEM_EXCLUSIONS}. "
         "Render one clean, independent stem with natural dynamics and a clear beginning."
     )
+    if project.get("tempo_locked"):
+        base += f" Keep a strict, steady tempo at exactly {int(project.get('bpm') or 80)} BPM with no rubato."
     extra = (instrument.get("prompt_extra") or "").strip()
     if extra:
         base += f" Additional direction: {extra}."

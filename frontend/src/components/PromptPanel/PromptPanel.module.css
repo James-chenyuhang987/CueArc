@@ -35,6 +35,72 @@
   color: var(--bg);
 }
 
+.durationSection {
+  display: grid;
+  gap: 8px;
+}
+
+.durationModes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.durationBtn,
+.longChoice,
+.tempoChoices button {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-62);
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.durationBtn {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.durationBtn strong { color: var(--ink); font-size: 13px; font-weight: 500; }
+.durationBtn small { color: var(--ink-46); font: 11px var(--font-mono); }
+.durationBtn:hover, .longChoice:hover, .tempoChoices button:hover { border-color: var(--accent); }
+.durationActive, .longChoiceActive, .tempoChoices .choiceActive {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.durationActive strong, .durationActive small { color: var(--bg); }
+
+.longChoices {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.longChoice {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.tempoChoices {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.tempoChoices button {
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.fieldHint {
+  color: var(--ink-42);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .advancedRow {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));

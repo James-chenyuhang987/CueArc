@@ -534,6 +534,8 @@ class CreateProjectRequest(BaseModel):
     segment_duration: float = Field(default=16.0, gt=0, le=MAX_DURATION_SEC)
     name: str = ""
     generation_mode: str = "multitrack"
+    duration_mode: Optional[str] = Field(default=None, pattern="^(short|medium|long)$")
+    tempo_locked: bool = False
 
 
 class UpdateProjectRequest(BaseModel):
@@ -547,6 +549,8 @@ class UpdateProjectRequest(BaseModel):
     generation_mode: Optional[str] = None
     formation: Optional[dict] = None
     generation_order: Optional[list] = None
+    duration_mode: Optional[str] = Field(default=None, pattern="^(short|medium|long)$")
+    tempo_locked: Optional[bool] = None
 
 
 class AddInstrumentRequest(BaseModel):
@@ -1037,6 +1041,7 @@ async def create_project_endpoint(req: CreateProjectRequest):
         time_signature=req.time_signature,
         segment_duration=req.total_duration if req.total_duration is not None else req.segment_duration,
         name=req.name, generation_mode=req.generation_mode,
+        duration_mode=req.duration_mode, tempo_locked=req.tempo_locked,
     )
     return _serialize_project(project)
 

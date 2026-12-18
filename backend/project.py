@@ -41,6 +41,9 @@ PROJECT_DEFAULTS: dict = {
     # 模式三「符号乐谱」：全曲共用的和声/段落蓝图，见 backend/score_gen.py。
     # 各声部的音符不在这里，落在 PROJECTS_DIR/{id}/scores/{take_id}.json。
     "score_blueprint": None,
+    # 生成页的时长预设。旧项目没有这个字段时按短乐曲兼容。
+    "duration_mode": "short",
+    "tempo_locked": False,
 }
 
 INSTRUMENT_DEFAULTS: dict = {
@@ -52,6 +55,12 @@ INSTRUMENT_DEFAULTS: dict = {
     "bound_stem_id": None,    # 模式二：绑到哪条 stem
     "origin": "planned",      # planned = 用户/构型指定；stem = 由分轨结果自动建出
 }
+
+
+def duration_mode_for(seconds: float) -> str:
+    """把秒数映射到生成页的三个预设，兼容旧调用方只传时长的情况。"""
+    value = float(seconds or 16)
+    return "long" if value >= 100 else "medium" if value >= 32 else "short"
 
 
 def _now() -> str:
@@ -91,6 +100,7 @@ def migrate_project(project: dict) -> bool:
     不需要单独的批处理脚本。
     """
     changed = False
+    missing_duration_mode = "duration_mode" not in project
 
     for k, v in PROJECT_DEFAULTS.items():
         if k not in project:
@@ -104,6 +114,11 @@ def migrate_project(project: dict) -> bool:
     # 影子副本对齐（老项目里两者本来就相等，这里主要防手工改过 JSON 的情况）
     if project.get("segment_duration") != project["total_duration"]:
         project["segment_duration"] = project["total_duration"]
+        changed = True
+
+    if missing_duration_mode:
+        seconds = float(project.get("total_duration") or 16)
+        project["duration_mode"] = duration_mode_for(seconds)
         changed = True
 
     for inst in project.get("instruments", []):
@@ -136,7 +151,8 @@ def take_score_path(project_id: str, take: dict) -> Optional[Path]:
 
 def create_project(style_description: str, key: str = "D major", bpm: int = 80,
                     time_signature: str = "4/4", segment_duration: float = 16.0,
-                    name: str = "", generation_mode: str = "multitrack") -> dict:
+                    name: str = "", generation_mode: str = "multitrack",
+                    duration_mode: Optional[str] = None, tempo_locked: bool = False) -> dict:
     project_id = _short_id()
     project = {
         "project_id": project_id,
@@ -150,6 +166,8 @@ def create_project(style_description: str, key: str = "D major", bpm: int = 80,
         **{k: ([] if isinstance(v, list) else v) for k, v in PROJECT_DEFAULTS.items()},
     }
     project["generation_mode"] = generation_mode
+    project["duration_mode"] = duration_mode if duration_mode in {"short", "medium", "long"} else duration_mode_for(segment_duration)
+    project["tempo_locked"] = bool(tempo_locked)
     set_duration(project, segment_duration)
     save_project(project)
     return project
@@ -234,6 +252,7 @@ def update_settings(project: dict, **fields) -> dict:
     allowed = {
         "style_description", "key", "bpm", "time_signature", "name",
         "generation_mode", "formation", "generation_order",
+        "duration_mode", "tempo_locked",
     }
     for k, v in fields.items():
         if k in allowed and v is not None:

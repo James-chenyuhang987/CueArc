@@ -259,6 +259,8 @@ export function OutputPage() {
               beatsPerBar={beatsPerBar}
               beatCount={beatCount}
               hint={hint}
+              sections={project.formation?.sections}
+              totalDuration={project.total_duration ?? project.segment_duration}
             />
 
             <div className={styles.controls}>
