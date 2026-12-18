@@ -15,7 +15,16 @@ fi
 
 cd "$install_dir"
 export PATH="$install_dir/.venv/bin:/opt/homebrew/bin:$PATH"
-export ACESTEP_CONFIG_PATH=acestep-v15-base
+model="${CUEARC_ACESTEP_MODEL:-auto}"
+if [[ "$model" == "auto" || -z "$model" ]]; then
+  if [[ -s "$install_dir/checkpoints/acestep-v15-turbo/model.safetensors" ]]; then
+    model=acestep-v15-turbo
+  else
+    model=acestep-v15-base
+  fi
+fi
+export CUEARC_ACESTEP_MODEL="$model"
+export ACESTEP_CONFIG_PATH="$model"
 export ACESTEP_DEVICE=mps
 # 有足够统一内存时启用本地 5Hz LM。它会先整理每件乐器的提示词和语义，
 # 对弦乐分轨的音色一致性更好。低内存 Mac 仍保持基础模式，避免启动时 OOM。

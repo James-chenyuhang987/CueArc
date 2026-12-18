@@ -282,6 +282,10 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
                         b'name="instruction"\r\n\r\nGenerate the woodwinds track based on the audio context:',
                         request.content,
                     )
+                    self.assertIn(
+                        b'name="lyrics"\r\n\r\n[Instrumental]\n[Flute Solo]',
+                        request.content,
+                    )
                     return httpx.Response(200, json={"data": {"task_id": "lego"}})
                 result = json.dumps([{"status": 2, "error": "model unavailable"}])
                 return httpx.Response(200, json={"data": [{"status": 2, "result": result}]})

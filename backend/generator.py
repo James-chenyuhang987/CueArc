@@ -56,6 +56,22 @@ TASK_LEGO = "lego"
 TASK_EXTRACT = "extract"
 TASK_COMPLETE = "complete"
 
+_INSTRUMENT_LYRIC_TAGS = {
+    "strings": "String Ensemble",
+    "violin": "Violin Solo",
+    "cello": "Cello Solo",
+    "brass": "Brass Ensemble",
+    "woodwind": "Woodwind Ensemble",
+    "trumpet": "Trumpet Solo",
+    "trombone": "Trombone Solo",
+    "french_horn": "French Horn Solo",
+    "oboe": "Oboe Solo",
+    "flute": "Flute Solo",
+    "clarinet": "Clarinet Solo",
+    "timpani": "Timpani",
+    "percussion": "Orchestral Percussion",
+}
+
 
 def _project_wav(data: bytes, duration: Optional[float]) -> bytes:
     """保留采样率和声道，转为 CueArc 混音器可读的 PCM16，并按项目时长裁剪。
@@ -228,6 +244,14 @@ class ACEStepGenerator:
         """
         validate_adapter_choice(lora_path)
         try:
+            if task_type in (TASK_TEXT2MUSIC, TASK_LEGO) and instrument_hint:
+                tag = _INSTRUMENT_LYRIC_TAGS.get(instrument_hint)
+                if tag:
+                    # ACE-Step 将结构标签当作时间脚本。它比只写 Instrumental
+                    # 更容易让模型保持目标声部和音区，尤其是小提琴与大提琴。
+                    lyrics = str(kwargs.get("lyrics") or "").strip()
+                    if not lyrics or lyrics == "[Instrumental]":
+                        kwargs["lyrics"] = f"[Instrumental]\n[{tag}]"
             if task_type in (TASK_LEGO, TASK_EXTRACT) and instrument_hint:
                 family = get_instrument_spec(instrument_hint).get("family", instrument_hint)
                 track_name = "woodwinds" if family == "woodwind" else family

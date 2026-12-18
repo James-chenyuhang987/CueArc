@@ -21,6 +21,26 @@ REQUIRED_FILES = (
 )
 
 
+def _selected_model_name(root: Path) -> str:
+    """选择本机已安装的主模型，默认优先 Turbo 以改善独奏音色。
+
+    没有 Turbo 时回退到已有的 Base 安装，保证旧的本地安装仍能启动。
+    """
+    requested = (os.getenv("CUEARC_ACESTEP_MODEL") or "auto").strip()
+    if requested and requested.lower() != "auto":
+        return requested
+    turbo = root / "checkpoints" / "acestep-v15-turbo" / "model.safetensors"
+    return "acestep-v15-turbo" if turbo.is_file() else "acestep-v15-base"
+
+
+def _required_files_for(root: Path) -> tuple[str, ...]:
+    model = _selected_model_name(root)
+    return (
+        f"{model}/config.json", f"{model}/model.safetensors",
+        f"{model}/silence_latent.pt", *REQUIRED_FILES[2:],
+    )
+
+
 def _port_busy() -> bool:
     # 不向占用端口的未知程序发送任何音乐参数或参考音轨。
     with socket.socket() as sock:
@@ -51,7 +71,7 @@ class LocalACEStep:
         if not (SCRIPT.is_file() and binary.is_file() and os.access(binary, os.X_OK)):
             return "incomplete"
         try:
-            for name in REQUIRED_FILES:
+            for name in _required_files_for(self.root):
                 file = self.root / "checkpoints" / name
                 if not file.is_file() or file.stat().st_size == 0:
                     return "incomplete"
