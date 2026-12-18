@@ -10,11 +10,27 @@ import sys
 import tempfile
 import time
 from urllib.error import URLError
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = sys.platform == "win32"
+
+
+def check_lesson_video(base_url: str) -> None:
+    path = "assets/lesson-media/one-beat-generated.mp4"
+    original = (ROOT / "frontend/public" / path).read_bytes()
+    http = build_opener(ProxyHandler({}))
+    # Exercise the desktop route and the byte requests used for seeking.
+    url = f"{base_url}/{path}"
+    with http.open(url, timeout=5) as response:
+        if response.headers.get_content_type() != "video/mp4" or response.read() != original:
+            raise ValueError("Missing or invalid one-beat lesson video")
+    request = Request(url, headers={"Range": "bytes=0-31"})
+    with http.open(request, timeout=5) as response:
+        if (response.status != 206 or response.headers.get("Content-Range") != f"bytes 0-31/{len(original)}"
+                or response.read() != original[:32]):
+            raise ValueError("Lesson video does not support byte-range playback")
 
 
 def test_server(package: Path) -> None:
@@ -71,6 +87,7 @@ def test_server(package: Path) -> None:
         ]:
             if fetch(path, mime) != (ROOT / "frontend/dist" / path).read_bytes():
                 raise ValueError(f"Missing or damaged asset: {path}")
+        check_lesson_video(f"http://127.0.0.1:{port}")
         for path in (ROOT / "assets/repertoire").iterdir():
             if path.suffix in {".mid", ".mp3", ".pdf"}:
                 if fetch(f"repertoire/{path.name}") != path.read_bytes():
@@ -80,7 +97,7 @@ def test_server(package: Path) -> None:
                                    capture_output=True, timeout=10)
             if f"http://127.0.0.1:{port}/".encode() not in again.stdout:
                 raise ValueError("Repeated launch did not reuse the running CueArc instance")
-        print("Verified launcher, homepage, project API, SoundFont, hand model and repertoire.")
+        print("Verified launcher, homepage, project API, SoundFont, hand model, lesson video and repertoire.")
     finally:
         if process.poll() is None:
             process.terminate()

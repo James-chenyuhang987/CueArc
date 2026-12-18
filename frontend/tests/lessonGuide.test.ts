@@ -57,12 +57,16 @@ test("the batonless recordings follow the selected meter and pick-up with no unr
   for (const id of ["dynamics", "left-hand", "unknown"]) assert.equal(lessonFilm(id, 4), null);
   assert.equal(lessonFilm("patterns", 1), null);
   assert.equal(lessonFilm("upbeat-start", 2), null);
-  for (const id of ["posture", "one-beat"]) assert.equal(lessonFilm(id, 1), null);
+  assert.equal(lessonFilm("posture", 1), null);
+  const oneBeat = lessonFilm("one-beat", 1)!;
+  assert.equal(oneBeat.src, "/assets/lesson-media/one-beat-generated.mp4");
+  assert.equal(oneBeat.generated, true);
+  assert.deepEqual(oneBeat.marks.map(([beat]) => beat), [0, 1, 2, 3, 4, 5, 6]);
   for (const lesson of LESSONS) {
     for (const meter of lesson.meters) {
       const film = lessonFilm(lesson.id, meter);
       if (lesson.hands !== "right" || lesson.id === "articulation") assert.equal(film, null);
-      if (film) assert.match(film.src, new RegExp(meter + "-4"));
+      if (film && lesson.id !== "one-beat") assert.match(film.src, new RegExp(meter + "-4"));
     }
   }
 });

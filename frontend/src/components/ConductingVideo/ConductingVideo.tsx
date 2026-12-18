@@ -238,7 +238,9 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, loca
   const restart = useMemo(() => film ? filmCue(film,
     { beat: step?.from ?? film.start, playing: false, progress: 0 }, lesson.id, meter, bpm, step).time : 0,
   [film, lesson.id, meter, bpm, step]);
-  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  const [browserOffline, setOffline] = useState(() => navigator.onLine === false);
+  // The desktop server can still serve bundled clips without internet access.
+  const offline = browserOffline && !film?.src.startsWith("/");
   const [retry, setRetry] = useState(0);
   const [fallback, setFallback] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -252,7 +254,7 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, loca
       window.removeEventListener("offline", update);
     };
   }, []);
-  const title = film ? (fallback ? "右手示范" : "真人示范") : lesson.hands === "both" ? "双手分工" : lesson.hands === "left" ? "左手示范"
+  const title = film ? (fallback ? "右手示范" : film.generated ? "生成示范" : "真人示范") : lesson.hands === "both" ? "双手分工" : lesson.hands === "left" ? "左手示范"
     : lesson.id === "one-beat" ? "小节内的三拍" : "触感对比";
   return (
     <section className={styles.video} aria-label={file ? "本地对照" : title}>
@@ -286,7 +288,7 @@ export function ConductingVideo({ lesson, meter, frame, bpm, step, inspect, loca
             {!offline && fallback !== "真人示范缓冲中" && <button type="button" onClick={() => setRetry(n => n + 1)}>重试视频</button>}
           </> : film && <>
             <span>{film.focus} · {step && step.from === step.to ? "手型定格" : "镜像跟练"}{duple && wide ? " · 练习时小幅即可" : ""}</span>
-            <small>Organists Online</small>
+            <small>{film.generated ? "本地生成示范" : "Organists Online"}</small>
           </>}
       </footer>}
     </section>

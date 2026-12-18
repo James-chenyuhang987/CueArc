@@ -4,6 +4,8 @@ import type { Meter } from "./patterns";
 export interface LessonFilm {
   src: string;
   focus: string;
+  /** This clip is generated locally and does not represent a live recording. */
+  generated?: boolean;
   /** Use the hand animation until the selected excerpt can loop without stalling. */
   bufferLoop?: boolean;
   /** [Lesson beat, seconds in the original]. The last marker is the loop boundary. */
@@ -36,12 +38,23 @@ const pickups = {
   3: bar("3-4withupbeat", "三拍弱起", [.94, 1.56, 2.20, 2.90, 3.47], 0, 1),
   4: bar("4-4withupbeat", "四拍弱起", [.76, 1.38, 2.02, 2.73, 3.34, 3.94], 1, 2),
 };
+// A compact, batonless one-beat demonstration generated for the lesson.
+// Each marker is one large downstroke. The short rebound between markers is
+// kept in the clip so the learner can see the complete up/down gesture.
+const oneBeat: LessonFilm = {
+  src: "/assets/lesson-media/one-beat-generated.mp4",
+  focus: "一拍 · 一次落手",
+  marks: [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]],
+  start: 0,
+  generated: true,
+};
 // 取原片中横向往返较大的三个完整小节，首末落点接近。保留原片的每一帧和自然手型。
 const wideDuple: LessonFilm = {
   ...patterns[2], marks: patterns[2].marks.slice(4, 11).map(([, time], i) => [i, time]),
 };
 // 只有与动作、拍号都匹配的影片才放在课堂。其余课程用同步图解。
 export function lessonFilm(id: string, meter: Meter, wide = false): LessonFilm | null {
+  if (id === "one-beat" && meter === 1) return oneBeat;
   if (id === "two-beat" && meter === 2) return wide ? wideDuple : patterns[2];
   if (id === "three-beat" && meter === 3) return patterns[3];
   if (id === "upbeat-start") return meter === 3 || meter === 4 ? pickups[meter] : null;

@@ -42,6 +42,8 @@ SOFTWARE.
 
 分步示范另参考《Music in Motion》的[基本拍型](https://pressbooks.pub/musicinmotion/chapter/basic_beat_patterns/)与[预备、进入和收拍](https://pressbooks.pub/musicinmotion/chapter/chapter-3-preps-cues-and-releases/)章节。手型和拍点图由 CueArc 在浏览器中绘制。
 
+「一拍 · 控制律动」的本地生成示范使用 MakeHuman Community 发布的 CC0 人物素材，并由 Blender 渲染为项目内的 `frontend/public/assets/lesson-media/one-beat-generated.mp4`。该视频是三维生成示范，页面会明确标记为「生成示范」，不代表真人录像。
+
 ## 前端依赖
 
 界面使用 React、Zustand 和 Fontsource 提供的字体。启动包在 `licenses/frontend/` 下附带前端运行依赖提供的许可文件。依赖版本及许可标识见 [npm 锁文件](https://github.com/James-chenyuhang987/CueArc/blob/main/frontend/package-lock.json)。
