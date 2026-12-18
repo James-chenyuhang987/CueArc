@@ -152,6 +152,15 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
+.backendLoading {
+  background: var(--accent);
+  animation: wavingPulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backendLoading { animation: none; }
+}
+
 .backendOff {
   background: var(--wine);
 }

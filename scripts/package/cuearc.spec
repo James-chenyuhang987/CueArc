@@ -28,6 +28,8 @@ datas = [
     (os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "."),
     (os.path.join(ROOT, "licenses", "Apache-2.0.txt"), "licenses"),
 ]
+if os.name == "posix":
+    datas.append((os.path.join(ROOT, "scripts", "start-acestep.command"), "scripts"))
 binaries, hiddenimports = [], []
 for _pkg in ("uvicorn", "websockets", "httpx", "aiofiles", "httptools", "watchfiles"):
     _d, _b, _h = collect_all(_pkg)

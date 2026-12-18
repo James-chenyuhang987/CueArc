@@ -19,6 +19,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 import httpx
 import soundfile as sf
@@ -85,7 +86,12 @@ class ACEStepGenerator:
 
     def __init__(self, api_url: Optional[str] = None):
         self.api_url = (api_url or ACESTEP_API_URL).rstrip("/")
-        self.client = httpx.AsyncClient(timeout=SUBMIT_TIMEOUT)
+        # 本机音乐与参考音轨不经系统的 HTTP 代理。
+        try:
+            local = urlsplit(self.api_url).hostname in {"127.0.0.1", "localhost", "::1"}
+        except ValueError:
+            local = False
+        self.client = httpx.AsyncClient(timeout=SUBMIT_TIMEOUT, trust_env=not local)
 
     async def _post(self, endpoint: str, **request) -> dict:
         resp = await self.client.post(f"{self.api_url}{endpoint}", **request)
@@ -196,7 +202,7 @@ class ACEStepGenerator:
             await asyncio.sleep(POLL_INTERVAL)
 
     async def run(self, task_type: str, *, instrument_hint: Optional[str] = None,
-                  lora_path: Optional[str] = None, **kwargs) -> bytes:
+                  lora_path: Optional[str] = None, allow_fallback: bool = True, **kwargs) -> bytes:
         """submit + poll + download 的组合便捷方法，返回音频字节。
 
         启用占位音频时，可在生成失败后回退到程序化合成。重绘失败时抛出错误，
@@ -214,7 +220,7 @@ class ACEStepGenerator:
             data = await self._get_audio_bytes(file_ref)
             return await asyncio.to_thread(_project_wav, data, kwargs.get("duration"))
         except Exception as e:
-            if task_type == TASK_REPAINT or not ALLOW_SYNTH_FALLBACK:
+            if task_type == TASK_REPAINT or not allow_fallback or not ALLOW_SYNTH_FALLBACK:
                 raise
             logger.warning("ACE-Step %s failed (%s), falling back to synth: %s",
                            task_type, type(e).__name__, e)
@@ -276,12 +282,12 @@ class ACEStepGenerator:
             if (isinstance(data, dict) and body.get("code", 200) == 200
                     and data.get("status") == "ok" and data.get("service") == "ACE-Step API"):
                 return data
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
             pass
         return {}
 
     async def ping(self) -> bool:
-        return bool((await self.service_status()).get("models_initialized"))
+        return (await self.service_status()).get("models_initialized") is True
 
     async def close(self):
         await self.client.aclose()

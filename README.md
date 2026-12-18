@@ -46,6 +46,8 @@ bash "打开 CueArc.command"
 
 启动脚本会按需安装前端依赖、构建网页并打开[本机页面](http://127.0.0.1:3000/)。如果 3000 端口被占用，macOS 启动器会改用 3010 至 3019 中的空闲端口，实际地址见终端。保留终端窗口，按 **Control+C** 停止服务。想从桌面启动，可以在 Finder 中给原脚本制作替身并放到桌面。
 
+在 Apple 芯片 Mac 上[安装好 ACE-Step 1.5 Base](docs/DEVELOPMENT.md#本地-ace-step) 后，进入「分轨生成」的生成页会自动加载模型。看到「已就绪」即可生成音轨。
+
 <details>
 <summary>Windows PowerShell</summary>
 

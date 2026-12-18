@@ -1,7 +1,11 @@
 # macOS 源码版和启动包共用。只在未指定端口时自动切换。
 cuearc_ready() {
-  local page checksum
-  page="$(/usr/bin/curl -q -fsS --noproxy '*' --max-time 1 --max-filesize 65536 "$1" 2>/dev/null)" || return 1
+  local response page checksum
+  response="$(/usr/bin/curl -q -ifsS --noproxy '*' --max-time 1 --max-filesize 65536 "$1" 2>/dev/null)" || return 1
+  page="${response#*$'\r\n\r\n'}"
+  if [[ -n "${CUEARC_BACKEND_BUILD:-}" ]]; then
+    [[ "$response" == *$'\r\nx-cuearc-backend: '"$CUEARC_BACKEND_BUILD"$'\r\n'* ]] || return 1
+  fi
   [[ "$page" == *'<title>拍弧 CueArc</title>'* && "$page" == *'/assets/'* ]] || return 1
   [[ -z "${cuearc_expected_home:-}" || "$page" == "$cuearc_expected_home" ]] || return 1
   # The URL changes with the built homepage so a browser can open the new assets immediately.

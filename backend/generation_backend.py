@@ -61,9 +61,15 @@ class LocalACEStepBackend(GenerationBackend):
     def __init__(self, api_url: Optional[str] = None):
         self._gen = ACEStepGenerator(api_url)
 
+    async def _run(self, task_type: str, **kwargs) -> bytes:
+        # 任务可能已经排队很久。提交前再确认一次，失败时保留原版，不写入演示音频。
+        if not await self.health():
+            raise RuntimeError("ACE-Step 尚未就绪。请在「生成」页检查服务后重试。")
+        return await self._gen.run(task_type, allow_fallback=False, **kwargs)
+
     async def text2music(self, *, prompt, bpm, key, time_signature, duration,
                           lora_path=None, instrument_hint=None) -> bytes:
-        return await self._gen.run(
+        return await self._run(
             "text2music", instrument_hint=instrument_hint,
             prompt=prompt, bpm=bpm, key=key, time_signature=time_signature,
             duration=duration, lora_path=lora_path,
@@ -71,7 +77,7 @@ class LocalACEStepBackend(GenerationBackend):
 
     async def lego(self, *, prompt, src_audio_path, bpm, key, time_signature, duration,
                     lora_path=None, instrument_hint=None) -> bytes:
-        return await self._gen.run(
+        return await self._run(
             "lego", instrument_hint=instrument_hint,
             prompt=prompt, src_audio_path=src_audio_path,
             bpm=bpm, key=key, time_signature=time_signature, duration=duration,
@@ -80,7 +86,7 @@ class LocalACEStepBackend(GenerationBackend):
 
     async def repaint(self, *, src_audio_path, prompt, start_time, end_time,
                        lora_path=None) -> bytes:
-        return await self._gen.run(
+        return await self._run(
             "repaint", prompt=prompt, src_audio_path=src_audio_path,
             repainting_start=start_time, repainting_end=end_time, lora_path=lora_path,
         )

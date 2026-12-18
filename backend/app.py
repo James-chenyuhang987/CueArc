@@ -9,6 +9,7 @@ import asyncio
 import io
 import json
 import logging
+import os
 import re
 import time
 import urllib.parse
@@ -26,6 +27,7 @@ try:
     from . import project as projectlib
     from . import project_gen
     from .generation_backend import get_backend, backend_capabilities
+    from .local_acestep import LocalACEStep
     from . import composer as composerlib
     from . import render as renderlib
     from . import score_gen
@@ -49,6 +51,7 @@ except Exception:
     import project as projectlib
     import project_gen
     from generation_backend import get_backend, backend_capabilities
+    from local_acestep import LocalACEStep
     import composer as composerlib
     import render as renderlib
     import score_gen
@@ -92,6 +95,7 @@ Path(PROJECTS_DIR).mkdir(parents=True, exist_ok=True)
 lan_share = ShareListener("0.0.0.0", LAN_PORT)
 tunnel_share = ShareListener("127.0.0.1", TUNNEL_PORT)
 tunnel_lock = asyncio.Lock()
+local_acestep = LocalACEStep(ACESTEP_API_URL, GENERATION_BACKEND)
 
 
 @asynccontextmanager
@@ -100,7 +104,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await tunnel_manager.stop()
-        await asyncio.gather(lan_share.stop(), tunnel_share.stop())
+        await asyncio.gather(lan_share.stop(), tunnel_share.stop(), local_acestep.stop())
 
 
 app = FastAPI(title="CueArc Orchestral Conductor", lifespan=lifespan)
@@ -181,14 +185,26 @@ def _validate_adapter_choice(lora_path: Optional[str]) -> Optional[str]:
 
 @app.get("/api/health")
 async def health():
-    """前端可借此判断后端 + ACE-Step 是否可用。"""
+    return await _health()
+
+
+@app.post("/api/acestep/start")
+async def prepare_acestep():
+    """只按服务端的本机配置启动。页面不传程序、安装目录或服务地址。"""
+    if GENERATION_BACKEND.strip().lower() != "local":
+        raise HTTPException(409, "当前未使用本机 ACE-Step。")
+    return await _health(start=True)
+
+
+async def _health(*, start: bool = False):
     gen = ACEStepGenerator()
     try:
         ace_status = await gen.service_status()
     finally:
         await gen.close()
+    ace_state = await local_acestep.state(ace_status, start=start)
     if GENERATION_BACKEND.strip().lower() == "local":
-        active_ok = bool(ace_status.get("models_initialized"))
+        active_ok = ace_state == "ready"
     else:
         active = get_backend()
         try:
@@ -203,7 +219,8 @@ async def health():
         "acestep_api_url": ACESTEP_API_URL,
         "acestep_reachable": bool(ace_status),
         "synth_fallback_enabled": ALLOW_SYNTH_FALLBACK,
-        "generation_backend": GENERATION_BACKEND,
+        "acestep_state": ace_state,
+        "generation_backend": GENERATION_BACKEND.strip().lower(),
         "generation_backend_ready": active_ok,
         "capabilities": backend_capabilities(),
         # 符号乐谱模式（generation_mode="score"）用哪个作曲器、哪个渲染器。
@@ -541,6 +558,7 @@ class AddInstrumentRequest(BaseModel):
 
 class GenerateInstrumentRequest(BaseModel):
     lora_path: Optional[str] = None
+    demo: bool = False
 
 
 class RepaintInstrumentRequest(BaseModel):
@@ -1134,9 +1152,13 @@ async def generate_instrument_endpoint(project_id: str, instrument_id: str,
         return take
 
     lora_path = _validate_adapter_choice(req.lora_path)
+    if req.demo and (not ALLOW_SYNTH_FALLBACK or GENERATION_BACKEND.strip().lower() != "local"):
+        raise HTTPException(409, "当前生成服务未启用演示音频。")
     backend = get_backend()
     try:
-        take = await project_gen.generate_instrument(project, instrument_id, backend, lora_path)
+        take = await project_gen.generate_instrument(
+            project, instrument_id, backend, lora_path, demo=req.demo,
+        )
     except KeyError:
         raise HTTPException(status_code=404, detail="项目中找不到这件乐器，请重新选择乐器。")
     except Exception as e:
@@ -1228,7 +1250,10 @@ async def apple_touch_icon():
 async def index():
     dist_index = FRONTEND_DIST_DIR / "index.html"
     if dist_index.exists():
-        return FileResponse(dist_index, headers={"Cache-Control": "no-cache"})
+        return FileResponse(dist_index, headers={
+            "Cache-Control": "no-cache",
+            "X-CueArc-Backend": os.getenv("CUEARC_BACKEND_BUILD", "dev"),
+        })
     return JSONResponse({
         "backend": "ok",
         "hint": (

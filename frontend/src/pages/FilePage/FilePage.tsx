@@ -4,6 +4,7 @@ import { Button } from "../../components/Button/Button";
 import { api, type GenerationMode, type Project, type RenderProgress, type RepertoireItem } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
+import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { resumeStep } from "../../lib/projectFlow";
 import { useAppStore } from "../../state/store";
 import styles from "./FilePage.module.css";
@@ -48,8 +49,7 @@ export function FilePage() {
   const [name, setName] = useState("");
   const [totalDuration, setTotalDuration] = useState(16);
   const [mode, setMode] = useState<GenerationMode>("multitrack");
-  const health = useAppStore((s) => s.health);
-  const refreshHealth = useAppStore((s) => s.refreshHealth);
+  const { health, status } = useGenerationHealth();
 
   const loadProjects = async () => {
     setLoading(true);
@@ -63,10 +63,9 @@ export function FilePage() {
 
   useEffect(() => {
     loadProjects();
-    refreshHealth();
     // 曲目清单拿不到不算错：后端版本旧一点就没这个端点，页面其余部分照常用
     api.repertoireList().then((r) => setRepertoire(r.items)).catch(() => setRepertoire([]));
-  }, [refreshHealth]);
+  }, []);
 
   /**
    * 打开一首内置曲目：后端把 MIDI 逐轨渲染成 take，造出一个正常的项目。
@@ -170,9 +169,7 @@ export function FilePage() {
             </div>
             {mode === "multitrack" && health?.generation_backend === "local" && !health.generation_backend_ready && (
               <p className={styles.modeNote} role="status">
-                {health.synth_fallback_enabled
-                  ? "ACE-Step 尚未就绪，现在生成的是演示音频。"
-                  : "分轨生成需先启动 ACE-Step。也可选择「写谱演奏」直接开始。"}
+                {status.message}{!status.loading && "。也可选择「写谱演奏」。"}
               </p>
             )}
             {mode === "score" && health?.score && (

@@ -9,6 +9,7 @@ import { PlayIcon, StopIcon } from "../../components/icons";
 import { api, type FormationWarning, type Project, type ProjectScore } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { sharedAudioEngine } from "../../lib/audioEngine";
+import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
 import { currentTake, trackCount } from "../../lib/projectFlow";
 import { findInstrument, useAppStore } from "../../state/store";
@@ -44,8 +45,10 @@ export function GeneratePage() {
   const beginPending = useAppStore((s) => s.beginPending);
   const endPending = useAppStore((s) => s.endPending);
   const loraPath = useAppStore((s) => s.loraPath);
-  const health = useAppStore((s) => s.health);
-  const refreshHealth = useAppStore((s) => s.refreshHealth);
+  const isScoreMode = project?.generation_mode === "score";
+  const { health, refreshHealth, status } = useGenerationHealth(!!project && !isScoreMode);
+  const demo = !isScoreMode && status.demo;
+  const modelBlocked = !isScoreMode && !status.ready;
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -56,18 +59,9 @@ export function GeneratePage() {
   const [score, setScore] = useState<ProjectScore | null>(null);
 
   useEffect(() => {
-    loadInstrumentLibrary();
-    refreshHealth();
-  }, [loadInstrumentLibrary, refreshHealth]);
+    void loadInstrumentLibrary();
+  }, [loadInstrumentLibrary]);
 
-  const isScoreMode = project?.generation_mode === "score";
-  const waitingForLocalModel = !isScoreMode && (!health ||
-    (health.generation_backend === "local" && !health.generation_backend_ready));
-  useEffect(() => {
-    if (!waitingForLocalModel) return;
-    const timer = window.setInterval(refreshHealth, 15_000);
-    return () => window.clearInterval(timer);
-  }, [waitingForLocalModel, refreshHealth]);
   // 后端能力未知时默认按"支持"处理，避免健康检查还没回来就把按钮藏了。
   // `capabilities` 描述的是 ACE-Step 那条链路（天琴没有 repaint）；写谱模式重绘是
   // 后端自己按小节重写音符再整轨重渲染，和那个能力位无关，恒为可用。
@@ -179,12 +173,13 @@ export function GeneratePage() {
   };
 
   const handleGenerate = async () => {
-    if (!instrument) return;
+    if (!instrument || isPending || (modelBlocked && !demo)) return;
     beginPending(instrument.id);
     try {
-      await api.generateInstrument(project.project_id, instrument.id, loraPath);
+      await api.generateInstrument(project.project_id, instrument.id, loraPath, demo);
       await refreshProject();
     } catch (e) {
+      void refreshHealth();
       alert("音轨生成失败。" + (e as Error).message);
     } finally {
       endPending(instrument.id);
@@ -192,7 +187,7 @@ export function GeneratePage() {
   };
 
   const handleRepaint = async () => {
-    if (!instrument || !repaintPrompt.trim()) return;
+    if (!instrument || isPending || modelBlocked || !repaintPrompt.trim()) return;
     beginPending(instrument.id);
     try {
       await api.repaintInstrument(project.project_id, instrument.id, {
@@ -204,6 +199,7 @@ export function GeneratePage() {
       await refreshProject();
       setRepaintOpen(false);
     } catch (e) {
+      void refreshHealth();
       alert("局部重绘失败。" + (e as Error).message);
     } finally {
       endPending(instrument.id);
@@ -251,16 +247,17 @@ export function GeneratePage() {
           </div>
         ) : (
           <div className={styles.backendBar} role="status">
-            <span className={`${styles.backendDot} ${health?.generation_backend_ready ? styles.backendOk : styles.backendOff}`} />
+            <span className={`${styles.backendDot} ${status.ready ? styles.backendOk : status.loading ? styles.backendLoading : styles.backendOff}`} />
             <span className={styles.backendLabel}>生成方式</span>
-            <span className={styles.backendName}>{health?.capabilities?.display_name ?? "检测中…"}</span>
-            {health?.generation_backend_ready && <span className={styles.backendName}>已就绪</span>}
-            {health && !health.generation_backend_ready && (
-              <span className={styles.backendWarn}>
-                {health.generation_backend === "local"
-                  ? health.synth_fallback_enabled ? "模型未就绪，生成时将使用演示音频" : "请启动 ACE-Step 音乐服务"
-                  : "未就绪，请检查生成服务配置"}
-              </span>
+            {health && <span className={styles.backendName}>{health.capabilities?.display_name ?? health.generation_backend}</span>}
+            <span className={status.ready || status.loading ? styles.backendName : styles.backendWarn}>
+              {status.state === "idle" ? "正在启动模型…" : status.message}
+            </span>
+            {(!health || (!status.ready && !status.loading)) && (
+              <button className={styles.trackRetry} type="button"
+                onClick={() => void refreshHealth(status.retry ? "acestep" : undefined)}>
+                {status.retry ? "重新启动" : "刷新状态"}
+              </button>
             )}
           </div>
         )}
@@ -299,6 +296,9 @@ export function GeneratePage() {
               </p>
             )}
 
+            {take?.task_type_used === "demo" && (
+              <p className={styles.scoreNotice}>当前版本为演示音频。ACE-Step 就绪后可重新生成。</p>
+            )}
             <div className={styles.transportRow}>
               <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!ready || isPending} onClick={togglePlay}>
                 {isPlaying ? <StopIcon /> : <PlayIcon />}
@@ -322,12 +322,12 @@ export function GeneratePage() {
                 )}
                 {/* 天琴等纯文生乐后端没有局部重绘能力，藏起来而不是让用户点了才报错 */}
                 {take && repaintSupported && (
-                  <Button variant="ghost" disabled={isPending} onClick={() => setRepaintOpen((v) => !v)}>
+                  <Button variant="ghost" disabled={isPending || modelBlocked} onClick={() => setRepaintOpen((v) => !v)}>
                     局部重绘
                   </Button>
                 )}
-                <Button variant="primary" disabled={isPending} onClick={handleGenerate}>
-                  {isPending ? "生成中…" : take ? "重新生成" : "生成"}
+                <Button variant="primary" disabled={isPending || (modelBlocked && !demo)} onClick={handleGenerate}>
+                  {isPending ? "生成中…" : demo ? "生成演示音频" : take ? "重新生成" : "生成"}
                 </Button>
               </div>
             </div>
@@ -383,7 +383,7 @@ export function GeneratePage() {
                     <span className="field-label">结束（秒）</span>
                     <input type="number" min={0} value={repaintEnd} onChange={(e) => setRepaintEnd(Number(e.target.value))} />
                   </div>
-                  <Button variant="primary" disabled={isPending} onClick={handleRepaint}>
+                  <Button variant="primary" disabled={isPending || modelBlocked} onClick={handleRepaint}>
                     开始重绘
                   </Button>
                 </div>

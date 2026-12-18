@@ -30,15 +30,19 @@ npm --prefix frontend run dev
 | 使用场景 | 设置方法 | 数据流向 |
 | --- | --- | --- |
 | 本地写谱演奏 | 新建项目时选「写谱演奏」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
-| 本地音频生成 | 单独运行 [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5)，新建项目选「分轨生成」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
+| 本地音频生成 | 安装 [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5)，新建项目选「分轨生成」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
 | 语言模型 | 在「设置 → 生成 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
 | 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。音频转换用 ffmpeg，天琴模式不支持局部重绘。 |
 
 ### 本地 ACE-Step
 
-CueArc 仓库包含调用适配器。模型、权重和运行环境需单独安装。Apple 芯片 Mac 可使用 [start-acestep.command](../scripts/start-acestep.command)，脚本默认从 `~/.local/share/cuearc/ACE-Step-1.5/.venv/bin/acestep-api` 启动 MPS 版 Base 模型。安装位置不同时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 的根目录。
+模型、权重和运行环境需单独安装。Apple 芯片 Mac 默认从 `~/.local/share/cuearc/ACE-Step-1.5` 读取 `.venv/bin/acestep-api`，并检查 `checkpoints` 中的 Base、VAE 和 Qwen3 Embedding 文件。安装在其他位置时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 根目录。
 
-待模型加载完成后，在 CueArc 的「生成」页检查就绪状态。需要验证真实音频生成时，可以关闭程序化合成回退并重启主服务。
+使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 Base 模型，也可以在「设置」中提前启动。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。使用其他系统或自定义地址时，请自行启动音乐服务。
+
+`GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
+
+分轨生成失败时保留原版本。未安装或自行管理服务时，可通过「生成演示音频」明确使用合成音轨。设置 `ALLOW_SYNTH_FALLBACK=0` 可隐藏演示选项，并禁用旧会话接口的合成回退。
 
 ```bash
 ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \

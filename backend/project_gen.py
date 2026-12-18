@@ -22,12 +22,13 @@ from weakref import WeakValueDictionary
 
 try:
     from .config import get_instrument_spec
-    from . import project as projectlib
+    from . import project as projectlib, synth
     from .audio_utils import mix_wav_files
     from .generation_backend import GenerationBackend
 except Exception:
     from config import get_instrument_spec
     import project as projectlib
+    import synth
     from audio_utils import mix_wav_files
     from generation_backend import GenerationBackend
 
@@ -74,7 +75,7 @@ def _bounce_mix(project: dict, others: list[dict], for_instrument_id: str) -> Pa
 
 
 async def generate_instrument(project: dict, instrument_id: str, backend: GenerationBackend,
-                               lora_path: Optional[str] = None) -> dict:
+                               lora_path: Optional[str] = None, *, demo: bool = False) -> dict:
     """为某个乐器新增一版 take。同一函数服务于"首次生成"和"regenerate"：
     永远只参照除它自己之外、当前已生成的其它乐器。"""
     project_id = project["project_id"]
@@ -82,7 +83,9 @@ async def generate_instrument(project: dict, instrument_id: str, backend: Genera
         # 前一件乐器落盘后再选参考音轨。同一项目的多个生成或重绘请求共用此锁。
         project = projectlib.load_project(project_id)
         instrument = projectlib.get_instrument(project, instrument_id)
-        others = projectlib.other_instruments_with_takes(project, exclude_instrument_id=instrument_id)
+        others = [] if demo else projectlib.other_instruments_with_takes(
+            project, exclude_instrument_id=instrument_id,
+        )
         prompt = _build_prompt(project, instrument, others)
 
         common = dict(
@@ -91,7 +94,15 @@ async def generate_instrument(project: dict, instrument_id: str, backend: Genera
             instrument_hint=instrument["library_key"],
         )
 
-        if not others:
+        if demo:
+            # 仅响应明确的演示请求，不向音乐服务提交提示词或参考音轨。
+            audio = await asyncio.to_thread(
+                synth.synth_stem, instrument["library_key"], duration=common["duration"],
+                bpm=common["bpm"], key=common["key"],
+            )
+            task_type = "demo"
+            src_ref = None
+        elif not others:
             audio = await backend.text2music(prompt=prompt, **common)
             task_type = "text2music"
             src_ref = None

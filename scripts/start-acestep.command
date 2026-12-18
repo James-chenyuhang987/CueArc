@@ -1,5 +1,6 @@
 #!/bin/bash
 set -eu
+umask 077
 
 install_dir="${CUEARC_ACESTEP_DIR:-$HOME/.local/share/cuearc/ACE-Step-1.5}"
 if [[ ! -x "$install_dir/.venv/bin/acestep-api" ]]; then

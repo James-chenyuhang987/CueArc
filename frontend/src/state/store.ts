@@ -191,11 +191,14 @@ interface AppState {
   loadInstrumentLibrary: () => Promise<void>;
 
   health: HealthInfo | null;
-  refreshHealth: () => Promise<void>;
+  refreshHealth: (prepare?: "acestep") => Promise<void>;
 
   loraPath: string;
   setLoraPath: (path: string) => void;
 }
+
+// 切页、手动重试和轮询可能同时发生。只接收最后发出的一次检查。
+let healthRequest = 0;
 
 export const useAppStore = create<AppState>((set, get) => ({
   // 第一眼看到的是首页而不是「文件」——「文件」假设了你已经知道这软件是干什么的。
@@ -351,12 +354,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   health: null,
-  refreshHealth: async () => {
+  refreshHealth: async (prepare) => {
+    const request = ++healthRequest;
     try {
-      const health = await api.health();
-      set({ health });
+      const health = await (prepare === "acestep" ? api.prepareAceStep() : api.health());
+      if (request === healthRequest) set({ health });
     } catch {
-      set({ health: null });
+      if (request === healthRequest) set({ health: null });
     }
   },
 

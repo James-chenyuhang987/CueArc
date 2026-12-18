@@ -45,7 +45,9 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack }: {
             音轨加载失败，重试
           </button>
         ) : (
-          <span className={styles.rowRole}>{roleNames[instrument.role] ?? instrument.role}</span>
+          <span className={styles.rowRole}>
+            {roleNames[instrument.role] ?? instrument.role}{take?.task_type_used === "demo" && " · 演示音频"}
+          </span>
         )}
       </div>
 

@@ -44,6 +44,15 @@ if [[ ! -s "$index" || ! -d frontend/dist/assets ]] || ! lesson_media_current ||
   npm --prefix frontend run build || fail "构建失败，请查看上方日志。"
 fi
 
+# 旧后端也会读最新的 dist。同一张首页不能证明进程已加载新的模型管理接口。
+backend_checksum="$(
+  # Finder 和终端可能使用不同的排序规则。只在计算版本时固定文件顺序。
+  export LC_ALL=en_US.UTF-8
+  for file in backend/*.py scripts/start-acestep.command; do
+    [[ "$file" == backend/test_* ]] || /usr/bin/cksum "$file"
+  done | /usr/bin/cksum
+)"
+export CUEARC_BACKEND_BUILD="${backend_checksum%% *}"
 cuearc_expected_home="$(< "$index")"
 cuearc_select_port "${CUEARC_PORT:-}"
 trap stop_backend EXIT

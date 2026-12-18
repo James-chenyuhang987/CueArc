@@ -2,7 +2,7 @@
  * 移植自 legacy/js/audio-engine.js，扩展了多轨 solo 预览和"统一起播时钟"
  * （浏览页"播放全部"要用），并加入按 track 查询当前播放位置的能力
  * （波形组件画播放头要用）。核心 Web Audio 图结构不变：
- * source -> gain -> panner -> masterGain -> destination。
+ * source -> gain -> panner -> mixGain -> masterGain -> 移调 -> destination。
  */
 import { VOLUME_TIME_CONSTANT } from "./gestureConstants";
 import { looksLikeWav } from "./wavDecode";
@@ -10,6 +10,7 @@ import { looksLikeWav } from "./wavDecode";
 export interface TrackInfo {
   id: string;
   buffer: AudioBuffer;
+  peak: number;
   gain: GainNode;
   panner: StereoPannerNode;
   source: AudioBufferSourceNode | null;
@@ -27,9 +28,26 @@ function describeNotAudio(buf: ArrayBuffer, resp: Response): string {
   return `取回来的不是音频：${resp.url || "?"} → ${buf.byteLength} 字节、${ct}、开头 ${JSON.stringify(head)}`;
 }
 
+/** ACE-Step 的声部各自归一化到约 -1 dB。按实际峰值预留合奏余量，轻声的写谱音轨保持原音量。 */
+export function ensembleGain(peaks: number[]): number {
+  if (peaks.length < 2) return 1;
+  const power = peaks.reduce((sum, peak) => sum + peak * peak, 0);
+  return power > 0.81 ? 0.9 / Math.sqrt(power) : 1;
+}
+
+function trackPeak(buffer: AudioBuffer): number {
+  let peak = 0;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const samples = buffer.getChannelData(channel);
+    for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  return peak;
+}
+
 export class AudioEngine {
   ctx: AudioContext | null = null;
   masterGain: GainNode | null = null;
+  private mixGain: GainNode | null = null;
   private tracks = new Map<string, TrackInfo>();
   /** 解码排队用的尾指针。理由见 `loadTrack`：并发解码正是失败的病因。 */
   private decodeChain: Promise<unknown> = Promise.resolve();
@@ -49,6 +67,8 @@ export class AudioEngine {
     const Ctor = window.AudioContext || (window as any).webkitAudioContext;
     this.ctx = new Ctor();
     this.masterGain = this.ctx.createGain();
+    this.mixGain = this.ctx.createGain();
+    this.mixGain.connect(this.masterGain);
     await this.attachPitchShifter();
   }
 
@@ -99,7 +119,7 @@ export class AudioEngine {
    * 指挥启动时那一条抛出来会让整个 `start()` 挂掉。
    */
   async loadTrack(id: string, url: string, pan = 0, signal?: AbortSignal): Promise<AudioBuffer> {
-    if (!this.ctx || !this.masterGain) throw new Error("AudioEngine 未初始化");
+    if (!this.ctx || !this.mixGain) throw new Error("AudioEngine 未初始化");
     const ctx = this.ctx;
 
     let raw: ArrayBuffer | null = null;
@@ -134,9 +154,9 @@ export class AudioEngine {
     const panner = this.ctx.createStereoPanner();
     panner.pan.value = Math.max(-1, Math.min(1, pan));
     gain.connect(panner);
-    panner.connect(this.masterGain);
+    panner.connect(this.mixGain);
 
-    this.tracks.set(id, { id, buffer, gain, panner, source: null, startedAtCtxTime: 0 });
+    this.tracks.set(id, { id, buffer, peak: trackPeak(buffer), gain, panner, source: null, startedAtCtxTime: 0 });
     return buffer;
   }
 
@@ -179,7 +199,8 @@ export class AudioEngine {
 
   /** 统一起播所有已加载的轨道（浏览页"播放全部"）。 */
   playAll(): void {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.mixGain) return;
+    this.mixGain.gain.value = ensembleGain(Array.from(this.tracks.values(), (track) => track.peak));
     const startTime = this.ctx.currentTime + 0.05;
     for (const track of this.tracks.values()) {
       this._start(track, startTime);
@@ -190,10 +211,11 @@ export class AudioEngine {
 
   /** 只播放某一轨（生成页单乐器预览 / 浏览页点击单独试听）。 */
   playOne(id: string): void {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.mixGain) return;
     const track = this.tracks.get(id);
     if (!track) return;
     this.stop();
+    this.mixGain.gain.value = 1;
     const startTime = this.ctx.currentTime + 0.03;
     this._start(track, startTime);
     this._resetClock(startTime);

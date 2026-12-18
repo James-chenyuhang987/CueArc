@@ -18,7 +18,7 @@ export interface Take {
   take_id: string;
   created_at: string;
   audio_file: string;
-  task_type_used: "text2music" | "lego" | "repaint" | "score";
+  task_type_used: "text2music" | "lego" | "repaint" | "score" | "demo";
   params: Record<string, unknown>;
   url: string;
 }
@@ -371,6 +371,8 @@ export interface HealthInfo {
   backend: string;
   acestep_api_url: string;
   acestep_reachable: boolean;
+  acestep_state?: "ready" | "idle" | "starting" | "failed" | "timeout" | "busy"
+    | "unreachable" | "uninitialized" | "manual" | "incomplete";
   synth_fallback_enabled: boolean;
   generation_backend: string;
   generation_backend_ready: boolean;
@@ -467,7 +469,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => req<HealthInfo>("/api/health"),
+  health: () => req<HealthInfo>("/api/health", { cache: "no-store" }),
+  prepareAceStep: () => req<HealthInfo>("/api/acestep/start", { method: "POST" }),
   networkInfo: () => req<NetworkInfo>("/api/network-info"),
 
   tunnelStatus: () => req<TunnelStatus>("/api/tunnel"),
@@ -519,10 +522,10 @@ export const api = {
   removeInstrument: (projectId: string, instrumentId: string) =>
     req<{ ok: boolean }>(`/api/projects/${projectId}/instruments/${instrumentId}`, { method: "DELETE" }),
 
-  generateInstrument: (projectId: string, instrumentId: string, loraPath?: string) =>
+  generateInstrument: (projectId: string, instrumentId: string, loraPath?: string, demo = false) =>
     req<Take>(`/api/projects/${projectId}/instruments/${instrumentId}/generate`, {
       method: "POST",
-      body: JSON.stringify({ lora_path: loraPath || null }),
+      body: JSON.stringify({ lora_path: loraPath || null, demo }),
     }),
 
   // ---- BYOK 语言模型 ----

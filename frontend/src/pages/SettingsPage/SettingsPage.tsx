@@ -4,6 +4,7 @@ import { Button } from "../../components/Button/Button";
 import { TrailPicker } from "../../components/MeteorTrail/MeteorTrail";
 import { LatencyCalibration } from "../../components/LatencyCalibration/LatencyCalibration";
 import { api, type LokrOption, type LLMStatus, type ScoreStatus } from "../../lib/api";
+import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { composerNames, rendererNames } from "../../lib/musicLabels";
 import { BUILT_IN_PLUGINS, usePluginStore } from "../../lib/plugins";
@@ -66,8 +67,7 @@ function serviceOrigin(address: string) {
 }
 
 export function SettingsPage() {
-  const health = useAppStore((s) => s.health);
-  const refreshHealth = useAppStore((s) => s.refreshHealth);
+  const { health, refreshHealth, status } = useGenerationHealth();
   const loraPath = useAppStore((s) => s.loraPath);
   const setLoraPath = useAppStore((s) => s.setLoraPath);
   const bumpLlmConfig = useAppStore((s) => s.bumpLlmConfig);
@@ -125,7 +125,6 @@ export function SettingsPage() {
 
   useEffect(() => {
     let active = true;
-    void refreshHealth();
     api.lokrOptions().then((r) => { if (active) setLokrOptions(r.options); }).catch(() => {});
     api.llmConfig().then((s) => {
       if (!active) return;
@@ -139,7 +138,7 @@ export function SettingsPage() {
       if (active) setLlmLoading(false);
     });
     return () => { active = false; };
-  }, [refreshHealth]);
+  }, []);
 
   const saveLlm = async (automatic = false) => {
     if (llmLoading || llmSaveInFlight.current) return;
@@ -435,7 +434,7 @@ export function SettingsPage() {
             <div className={styles.statGrid}>
               <div className={styles.statRow}>
                 <span className={styles.statLabel}>
-                  <span className={`${styles.dot} ${health?.generation_backend_ready ? styles.dotOk : styles.dotErr}`} />
+                  <span className={`${styles.dot} ${status.ready ? styles.dotOk : status.loading ? "" : styles.dotErr}`} />
                   生成后端
                 </span>
                 <span className={styles.statValue}>{caps?.display_name ?? health?.generation_backend ?? "—"}</span>
@@ -443,14 +442,14 @@ export function SettingsPage() {
               {health?.generation_backend !== "tme" && (
                 <div className={styles.statRow}>
                   <span className={styles.statLabel}>
-                    <span className={`${styles.dot} ${health?.acestep_reachable ? styles.dotOk : styles.dotErr}`} />
+                    <span className={`${styles.dot} ${health?.acestep_reachable ? styles.dotOk : status.loading ? "" : styles.dotErr}`} />
                     ACE-Step
                   </span>
                   <span className={styles.statValue}>{health?.acestep_api_url ?? "—"}</span>
                 </div>
               )}
               <div className={styles.statRow}>
-                <span className={styles.statLabel}>生成失败时使用合成音频</span>
+                <span className={styles.statLabel}>允许生成演示音频</span>
                 <span className={styles.statValue}>{health ? (health.synth_fallback_enabled ? "已启用" : "已关闭") : "—"}</span>
               </div>
               {caps && (
@@ -471,6 +470,7 @@ export function SettingsPage() {
               )}
             </div>
 
+            {status.local && <p className={styles.fineprint} role="status">{status.message}</p>}
             {caps?.note && <p className={styles.fineprint}>{caps.note}</p>}
             {!health?.generation_backend_ready && health?.generation_backend === "tme" && (
               <p className={styles.errorNote}>
@@ -479,7 +479,12 @@ export function SettingsPage() {
             )}
 
             <div className={styles.cardFoot}>
-              <Button variant="ghost" onClick={refreshHealth}>刷新状态</Button>
+              {(status.state === "idle" || status.retry) && (
+                <Button onClick={() => void refreshHealth("acestep")}>
+                  {status.retry ? "重新启动" : "启动 ACE-Step"}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => void refreshHealth()}>刷新状态</Button>
             </div>
           </Card>
         </Section>

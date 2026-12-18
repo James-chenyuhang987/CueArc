@@ -59,9 +59,15 @@ class ProjectGenerationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_repaint_keeps_current_take_when_fallback_is_enabled(self):
         take = project.add_take(self.project, self.flute_id, self.audio, "text2music", {})
-        client = httpx.AsyncClient(transport=httpx.MockTransport(
-            lambda request: httpx.Response(200, json={"code": 500, "error": "model unavailable"})
-        ))
+
+        def handle(request):
+            if request.url.path == "/health":
+                return httpx.Response(200, json={"data": {
+                    "service": "ACE-Step API", "status": "ok", "models_initialized": True,
+                }})
+            return httpx.Response(200, json={"code": 500, "error": "model unavailable"})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
         with patch.object(generator.httpx, "AsyncClient", return_value=client):
             backend = LocalACEStepBackend("http://ace.local")
         self.addAsyncCleanup(backend.close)
@@ -77,6 +83,49 @@ class ProjectGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(instrument["current_take_id"], take["take_id"])
         self.assertEqual(instrument["takes"], [take])
         self.assertEqual(project.current_take_path(updated, self.flute_id).read_bytes(), self.audio)
+
+    async def test_model_error_does_not_replace_take_with_demo(self):
+        take = project.add_take(self.project, self.flute_id, self.audio, "text2music", {})
+        backend = LocalACEStepBackend("http://ace.local")
+        self.addAsyncCleanup(backend.close)
+        with (patch.object(backend, "health", return_value=True),
+              patch.object(generator.ACEStepGenerator, "submit", side_effect=RuntimeError("model failed")),
+              patch.object(generator, "ALLOW_SYNTH_FALLBACK", True),
+              patch.object(generator.synth, "synth_stem") as synth):
+            with self.assertRaisesRegex(RuntimeError, "model failed"):
+                await project_gen.generate_instrument(self.project, self.flute_id, backend)
+            synth.assert_not_called()
+        updated = project.load_project(self.project["project_id"])
+        self.assertEqual(project.get_instrument(updated, self.flute_id)["takes"], [take])
+
+    async def test_unready_service_never_receives_reference_audio(self):
+        project.add_take(self.project, self.flute_id, self.audio, "text2music", {})
+        backend = LocalACEStepBackend("http://ace.local")
+        self.addAsyncCleanup(backend.close)
+        with (patch.object(backend, "health", return_value=False),
+              patch.object(generator.ACEStepGenerator, "submit") as submit):
+            with self.assertRaisesRegex(RuntimeError, "尚未就绪"):
+                await project_gen.generate_instrument(self.project, self.cello_id, backend)
+            submit.assert_not_called()
+
+    async def test_explicit_demo_requires_permission_and_does_not_use_model(self):
+        from backend import app
+        path = f"/api/projects/{self.project['project_id']}/instruments/{self.flute_id}/generate"
+        transport = httpx.ASGITransport(app=app.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            with (patch.object(app, "GENERATION_BACKEND", "local"),
+                  patch.object(generator.synth, "synth_stem", return_value=self.audio) as synth,
+                  patch.object(generator.ACEStepGenerator, "submit") as submit):
+                with patch.object(app, "ALLOW_SYNTH_FALLBACK", False):
+                    r = await client.post(path, json={"demo": True})
+                    self.assertEqual(r.status_code, 409)
+                    synth.assert_not_called()
+                with patch.object(app, "ALLOW_SYNTH_FALLBACK", True):
+                    r = await client.post(path, json={"demo": True})
+                    r.raise_for_status()
+                    self.assertEqual(r.json()["task_type_used"], "demo")
+                    synth.assert_called_once()
+                submit.assert_not_called()
 
     async def test_canceled_generation_releases_project_queue(self):
         started = asyncio.Event()
@@ -223,9 +272,11 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
     async def test_health_requires_initialized_model(self):
         status = {"status": "ok", "service": "ACE-Step API", "models_initialized": False}
         replies = iter([httpx.Response(404), httpx.Response(200, text="welcome"),
+                        httpx.Response(200, json={"data": {**status, "models_initialized": "false"}}),
                         httpx.Response(200, json={"data": status}),
                         httpx.Response(200, json={"data": {**status, "models_initialized": True}})])
         await self.setup_server(lambda request: next(replies))
+        self.assertFalse(await self.gen.ping())
         self.assertFalse(await self.gen.ping())
         self.assertFalse(await self.gen.ping())
         self.assertFalse(await self.gen.ping())

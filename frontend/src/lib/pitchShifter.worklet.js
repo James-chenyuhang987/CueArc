@@ -84,7 +84,7 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
         // 等功率交叉淡化：权重取 sin/cos 而不是 sin²/cos²。两个读点读的是延迟线上
         // 相距半个窗口的两段，彼此基本不相关，功率是相加的 —— 用 sin²/cos²
         // （权重和为 1）听起来会在移调时整体轻掉约 2.8dB，实测 RMS 0.707 → 0.513。
-        // 代价是瞬时峰值最多涨到 1.35 倍，而这条链路上游余量足够（见 render.MASTER_GAIN）。
+        // 多轨重合和交叉淡化仍可能带来瞬时峰值。
         const phase = (o1 / this.size) * Math.PI;
         const g1 = Math.sin(phase);
         const g2 = Math.cos(phase);
@@ -94,6 +94,14 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
         this.offset += step;
         if (this.offset >= this.size) this.offset -= this.size;
         else if (this.offset < 0) this.offset += this.size;
+      }
+
+      // 给齐奏中的尖峰留一点余量。左右声道共用同一增益，不增加指挥延迟。
+      const peak = Math.max(Math.abs(output[0][i]), Math.abs(output[1]?.[i] ?? 0));
+      if (peak > 0.92) {
+        const excess = peak - 0.92;
+        const gain = (0.92 + excess / (1 + excess / 0.07)) / peak;
+        for (let ch = 0; ch < output.length; ch++) output[ch][i] *= gain;
       }
 
       this.writePos = (this.writePos + 1) % this.size;
