@@ -230,3 +230,4 @@
   .diagram { max-height: 94px; }
   .demoCard { padding-block: 6px; }
 }
+.notice { margin: 0; font-size: 13px; color: var(--ink-80); line-height: 1.5; }

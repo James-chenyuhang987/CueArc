@@ -292,3 +292,55 @@ test("chart order determines score and streak, partial hits keep the streak and 
   assert.equal(progress("close", "close", "close", "close").stars, 2);
   assert.equal(progress("standard", "standard", "standard", "close").stars, 3);
 });
+
+test("fast games accept late complete loops through the last bar without granting precision", () => {
+  for (const meter of [2, 3, 4] as const) {
+    for (const bpm of [119, 144]) for (const fps of [15, 24, 30]) for (const delay of [150, 200]) {
+      const level = createLevel("patterns", meter);
+      const judge = new LevelJudgment(level, bpm);
+      const grades: LevelGrade[] = [];
+      // Follow the on-screen dot after a human reaction plus a display and camera frame.
+      const lag = (delay + 55) * bpm / 60000;
+      for (let beat = -.4; beat <= level.totalBeats + 1; beat += bpm / 60 / fps) {
+        const p = lessonPointAt(meter, Math.max(0, Math.min(beat - lag, musicEndBeat(level))));
+        const right = { x: .23 + p.x * .48, y: .30 + p.y * .40 };
+        grades.push(...judge.update(input({ right }, beat), beat).map(u => u.grade),
+          ...judge.expire(beat).map(u => u.grade));
+      }
+      assert.deepEqual(grades, Array(4).fill("close"), JSON.stringify({ meter, bpm, fps, delay }));
+    }
+  }
+});
+
+test("the late window cannot rescue a wrong hand, wrong meter, reversed swing or held pose", () => {
+  for (const meter of [2, 3, 4] as const) {
+    const level = createLevel("patterns", meter);
+    for (const kind of ["wrongHand", "wrongMeter", "reverse", "still", "tooLate"]) {
+      const judge = new LevelJudgment(level, 119);
+      const hits = [];
+      for (let beat = -.4; beat < meter + .85; beat += .06) {
+        const phase = beat - (kind === "tooLate" ? 1.1 : .48);
+        const other = meter === 2 ? 3 : 2;
+        const point = kind === "wrongMeter" ? lessonPointAt(other, phase * other / meter)
+          : lessonPointAt(meter, kind === "reverse" ? -phase : kind === "still" ? 0 : phase);
+        hits.push(...judge.update(input({ [kind === "wrongHand" ? "left" : "right"]: point }, beat), beat));
+      }
+      assert.equal(hits.length, 0, meter + " " + kind);
+      assert.equal(judge.expire(meter + .85)[0].grade, "miss");
+    }
+  }
+});
+
+test("replaying an interrupted bar preserves previous hits and misses exactly once", () => {
+  const level = createLevel("patterns", 2);
+  const previous = { "bar-1": "miss", "bar-2": "standard" } as const;
+  const judge = new LevelJudgment(level, 119);
+  judge.update(input({ right: lessonPointAt(2, 5.5) }, 5.5), 5.5);
+  judge.reset(previous);
+  const updates = [];
+  for (let beat = 2; beat < 9; beat += .06) {
+    const right = lessonPointAt(2, Math.max(4, beat));
+    updates.push(...judge.update(input({ right }, beat), beat), ...judge.expire(beat));
+  }
+  assert.deepEqual(updates.map(u => [u.action.id, u.grade]), [["bar-3", "standard"], ["bar-4", "standard"]]);
+});

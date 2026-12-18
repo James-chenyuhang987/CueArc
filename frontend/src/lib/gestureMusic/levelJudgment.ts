@@ -10,6 +10,9 @@ type Sample = Point & { beat: number };
 
 const TRACE_SAMPLES = 24;
 const PHASES = [0, -0.1, 0.1, -0.22, 0.22, -0.30, 0.30];
+// At quicker tempos a 200 ms reaction plus frame sampling can exceed half a beat.
+// Only complete patterns can use this extra time, and only for partial credit.
+const LATE_PHASES = [.38, .46, .54, .62, .70];
 export const GAME_POINTS = { standard: 100, close: 70, miss: 0 } as const;
 
 /** Score chart actions in order, even if a delayed frame resolved two at once. */
@@ -65,12 +68,12 @@ function traceAt(samples: Sample[], from: number, to: number): Point[] | null {
   return points;
 }
 
-function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter): LevelGrade | null {
+function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter, phases: readonly number[]): LevelGrade | null {
   if (samples.length < 10) return null;
   // Compare meters across the same set of phase offsets. A shifted approximation
   // must never beat a clearer performance of a different meter at another offset.
   let targetError = Infinity, otherError = Infinity, precise = false;
-  for (const shift of PHASES) {
+  for (const shift of phases) {
     const points = traceAt(samples, action.from + shift, action.at + shift);
     if (!points) continue;
     const width = Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x));
@@ -93,7 +96,7 @@ function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter):
     }));
     const best = Math.min(...ranked.filter(entry => entry.meter === meter).map(entry => entry.error));
     const other = Math.min(...ranked.filter(entry => entry.meter !== meter).map(entry => entry.error));
-    targetError = Math.min(targetError, best);
+    if (shift <= .30 || best < .20) targetError = Math.min(targetError, best);
     otherError = Math.min(otherError, other);
     if (best < .15 && Math.abs(shift) <= .10 && ends <= span * .52 && width >= .033 && height >= .045) {
       precise = true;
@@ -144,10 +147,28 @@ export class LevelJudgment {
   private readonly history = new Map<string, Sample[]>();
   private lastBeat = -Infinity;
   private readonly resuming = new Set<string>();
+  private readonly phases: readonly number[];
+  private readonly patternGrace: number;
   private state: LevelResults = {};
   dynamics: { kind: "crescendo" | "diminuendo"; progress: number } | null = null;
 
-  constructor(private readonly level: ConductingLevel) {}
+  constructor(private readonly level: ConductingLevel, bpm = 60) {
+    const maxShift = bpm * 340 / 60000;
+    this.phases = [...PHASES, ...LATE_PHASES.filter(shift => shift <= maxShift)];
+    this.patternGrace = this.phases[this.phases.length - 1] + .06;
+  }
+
+  reset(completed: LevelResults = {}): void {
+    this.state = completed;
+    this.lastBeat = -Infinity;
+    this.history.clear();
+    this.resuming.clear();
+    this.dynamics = null;
+  }
+
+  private deadline(action: LevelAction) {
+    return action.at + (action.kind === "pattern" ? this.patternGrace : JUDGMENT_GRACE_BEATS);
+  }
 
   /** The audio clock freezes on pause. Check continuity on the first new sample of each hand. */
   interrupt(): void {
@@ -162,7 +183,7 @@ export class LevelJudgment {
     this.dynamics = null;
     const results: LevelUpdate[] = [];
     for (const action of this.level.actions) {
-      if (this.state[action.id] || beat < action.from - JUDGMENT_GRACE_BEATS || beat > action.at + JUDGMENT_GRACE_BEATS) continue;
+      if (this.state[action.id] || beat < action.from - JUDGMENT_GRACE_BEATS || beat > this.deadline(action)) continue;
       const hand = frame[action.hand];
       const samples = this.history.get(action.id) ?? [];
       if (!hand || !Number.isFinite(hand.x) || !Number.isFinite(hand.y)) {
@@ -182,7 +203,7 @@ export class LevelJudgment {
       let grade: LevelGrade | null;
       switch (action.kind) {
         case "pattern":
-          grade = beat >= action.at - 0.12 ? patternGrade(samples, action, this.level.meter) : null;
+          grade = beat >= action.at - 0.12 ? patternGrade(samples, action, this.level.meter, this.phases) : null;
           // An early partial trace can look "close" even on an exact two-beat loop.
           if (grade === "close" && beat < action.at) grade = null;
           break;
@@ -208,7 +229,7 @@ export class LevelJudgment {
   expire(beat: number): LevelUpdate[] {
     const results: LevelUpdate[] = [];
     for (const action of this.level.actions) {
-      if (!this.state[action.id] && beat > action.at + JUDGMENT_GRACE_BEATS) results.push(this.commit(action, "miss"));
+      if (!this.state[action.id] && beat > this.deadline(action)) results.push(this.commit(action, "miss"));
     }
     return results;
   }

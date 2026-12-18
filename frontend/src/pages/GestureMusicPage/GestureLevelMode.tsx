@@ -26,6 +26,9 @@ interface Run {
   judge: LevelJudgment;
   level: ConductingLevel;
   accepting: number;
+  lastFrameAt: number | null;
+  startBeat: number;
+  retryFrom?: number;
   paused: boolean;
   switching: boolean;
   result: LevelResults;
@@ -61,7 +64,6 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   const navigate = useAppStore((state) => state.setActivePage);
   const page = useRef<HTMLElement>(null);
   const trail = useRef<TrailHandle>(null);
-  const lastFrame = useRef(-Infinity);
   const [posture, setPosture] = useState({ left: "", right: "" });
   const videoMount = useRef<HTMLDivElement>(null);
   const runRef = useRef<Run | null>(null);
@@ -78,21 +80,24 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   const [last, setLast] = useState<LevelUpdate | null>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [hands, setHands] = useState(NO_HANDS);
-  const [muted, setMuted] = useState(false);
+  const [cameraStatus, setCameraStatus] = useState<"live" | "blocked" | "recovered">("live");
+  const cameraBlocked = cameraStatus === "blocked";
+  const [startBeat, setStartBeat] = useState(0);
   const [error, setError] = useState("");
   const level = useMemo(() => createLevel(mode, meter), [mode, meter]);
   const ready = state === "ready" || state === "finished";
   const preview = state === "ready";
   const steps = level.actions.filter((step, index, all) =>
     step.kind !== "pattern" || all.findIndex(other => other.kind === "pattern") === index);
+  const position = Math.max(startBeat, beat);
   const active = preview
     ? steps.find((step) => step.id === previewId) ?? steps[0]
-    : levelActionAt(level, beat);
+    : levelActionAt(level, position);
   const endBeat = musicEndBeat(level);
   const inCue = !preview && beat >= active.from - 1 && beat <= active.at + JUDGMENT_GRACE_BEATS;
   const region = preview || inCue ? active.region : "full";
   const trackedHalf = hands[active.hand];
-  const cameraPrompt = muted ? "摄像头画面已暂停" : !trackedHalf ? `请让${HAND_LABEL[active.hand]}入镜`
+  const cameraPrompt = state === "starting" ? "正在等待识别画面…" : cameraBlocked ? "摄像头画面已暂停" : !trackedHalf ? `请让${HAND_LABEL[active.hand]}入镜`
     : region !== "full" && region !== trackedHalf
       ? `请把${HAND_LABEL[active.hand]}移到${sideNames[region]}`
       : posture[active.hand] ? `${HAND_LABEL[active.hand]} · ${posture[active.hand]}` : `已识别${HAND_LABEL[active.hand]}`;
@@ -101,13 +106,13 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   const total = level.actions.length;
   function resetDisplay() {
     trail.current?.clear();
-    lastFrame.current = -Infinity;
     setHands(NO_HANDS);
     setPosture({ left: "", right: "" });
   }
 
   function clearPresentation() {
     resetDisplay();
+    setStartBeat(0);
     setBeat(0);
     setResults({});
     setLast(null);
@@ -122,7 +127,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     if (run?.buffer) audio.stop();
     else audio.close();
     setVideo(null);
-    setMuted(false);
+    setCameraStatus("live");
     resetDisplay();
   }
 
@@ -159,7 +164,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
 
   function interruptPlayback(run: Run) {
     if (runRef.current !== run) return;
-    if (!run.buffer) {
+    if (!run.buffer || run.lastFrameAt === null) {
       cancel();
       setError("准备已中断，请重新开始关卡。");
     } else if (!run.paused && !run.switching) {
@@ -171,14 +176,44 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     }
   }
 
+  // A silent camera can stay "live" without firing mute. Replay only the
+  // unfinished bar, keeping grades and streaks earned before the interruption.
+  function cameraStalled(run: Run) {
+    if (run.paused || run.switching || run.lastFrameAt === null) return;
+    const pending = run.level.actions.find(action => !run.result[action.id]);
+    if (!pending) return;
+    run.retryFrom = Math.floor(pending.from / run.level.meter) * run.level.meter;
+    run.paused = true;
+    run.accepting = Infinity;
+    audio.stop();
+    resetDisplay();
+    setCameraStatus("blocked");
+    setState("paused");
+  }
+
+  function waitForCamera(run: Run, fromBeat: number) {
+    run.startBeat = fromBeat;
+    run.retryFrom = undefined;
+    run.lastFrameAt = null;
+    run.paused = false;
+    run.accepting = performance.now();
+    run.roles.reset("ready");
+    run.judge.reset(run.result);
+    setLast(null);
+    setBeat(fromBeat - run.level.meter);
+    setStartBeat(fromBeat);
+    setCameraStatus("live");
+    setState("starting");
+  }
+
   async function start() {
     if (runRef.current) return;
     clearPresentation();
     const tracker = new HandTracker({ minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.45 });
     const events = new AbortController();
     const { signal } = events;
-    const run: Run = { tracker, events, judge: new LevelJudgment(level), roles: new TeachingHandTracker("both"), level, accepting: Infinity,
-      paused: false, switching: false, result: {} };
+    const run: Run = { tracker, events, judge: new LevelJudgment(level, bpm), roles: new TeachingHandTracker("both"), level, accepting: Infinity,
+      lastFrameAt: null, startBeat: 0, paused: false, switching: false, result: {} };
     runRef.current = run;
     setState("starting");
 
@@ -190,23 +225,44 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     tracker.onFrame((raw) => {
       if (runRef.current !== run || !run.buffer) return;
       const at = cameraFrameTime(raw.t, raw.capturedAt);
-      if (at < run.accepting || run.paused || run.switching) return;
       const now = performance.now();
-      if (now - at > STALE_FRAME_MS) return;
+      if (run.track?.muted || now - at > STALE_FRAME_MS || document.hidden) return;
+      if (run.lastFrameAt !== null && now - run.lastFrameAt > STALE_FRAME_MS) cameraStalled(run);
+      if (run.paused) {
+        run.lastFrameAt = now;
+        setCameraStatus(run.retryFrom === undefined ? "live" : "recovered");
+        return;
+      }
+      if (at < run.accepting || run.switching) return;
+      if (run.lastFrameAt === null) {
+        // Start the count-in only after MediaPipe has actually processed a
+        // fresh frame. An empty frame is valid, a connected track alone isn't.
+        try {
+          audio.start(run.level, bpm, run.buffer, run.startBeat);
+          setCameraStatus("live");
+        } catch {
+          cancel();
+          setError("音乐无法播放，请重新开始关卡。");
+          return;
+        }
+        setState("playing");
+      }
+      run.lastFrameAt = now;
       const frame = run.roles.resolve(raw);
       const value = audio.beat(latency ?? 0, now - at);
       const display = run.roles.preview(frame, now);
       const left = screenHalf(display.left), right = screenHalf(display.right);
-      lastFrame.current = now;
       setHands(old => old.left === left && old.right === right ? old : { left, right });
-      const side = levelActionAt(run.level, value).hand;
+      const side = levelActionAt(run.level, Math.max(run.startBeat, value)).hand;
       const hand = frame[side];
       if (hand) trail.current?.move({ x: 1 - hand.x, y: hand.y, t: now }, side);
       else if (!display[side]) trail.current?.clear();
       const leftPose = display.left?.posture ? poseLabel(display.left.posture) : "";
       const rightPose = display.right?.posture ? poseLabel(display.right.posture) : "";
       setPosture(old => old.left === leftPose && old.right === rightPose ? old : { left: leftPose, right: rightPose });
+      // Never expire a cue against a clock that has run ahead of the camera.
       const updates = run.judge.update(frame, value);
+      updates.push(...run.judge.expire(value));
       const dynamics = run.judge.dynamics;
       if (dynamics) audio.dynamics(dynamics.kind, dynamics.progress);
       applyUpdates(run, updates);
@@ -233,21 +289,15 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
       }
       track.addEventListener("ended", disconnected, { signal });
       video.addEventListener("error", disconnected, { signal });
-      const updateCamera = () => {
-        setMuted(track.muted);
-        if (track.muted) interruptPlayback(run);
-      };
-      track.addEventListener("mute", updateCamera, { signal });
-      track.addEventListener("unmute", updateCamera, { signal });
+      track.addEventListener("mute", () => {
+        cameraStalled(run);
+        setCameraStatus("blocked");
+      }, { signal });
       run.track = track;
       run.roles.useCamera(tracker.deviceId, "ready");
       run.buffer = buffer;
-      audio.start(level, bpm, buffer);
-      run.accepting = performance.now();
-      setBeat(-level.meter);
       setVideo(video);
-      setState("playing");
-      updateCamera();
+      waitForCamera(run, 0);
     } catch (problem) {
       if (runRef.current !== run) return;
       stop();
@@ -258,7 +308,8 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
 
   async function togglePause() {
     const run = runRef.current;
-    if (!run || run.switching || (run.paused && (document.hidden || run.track?.muted))) return;
+    if (!run || run.switching) return;
+    if (run.paused && (document.hidden || run.track?.muted || cameraBlocked)) return;
     run.switching = true;
     try {
       if (!run.paused) {
@@ -279,9 +330,14 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
       } else {
         await audio.resume();
         if (runRef.current !== run) return;
-        run.accepting = performance.now();
-        run.paused = false;
-        setState("playing");
+        if (run.retryFrom !== undefined) {
+          waitForCamera(run, run.retryFrom);
+        } else {
+          run.accepting = performance.now();
+          run.lastFrameAt = run.accepting;
+          run.paused = false;
+          setState("playing");
+        }
       }
       setError("");
     } finally {
@@ -297,16 +353,10 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
     try {
       await audio.resume();
       if (runRef.current !== run) return;
-      run.accepting = Infinity;
-      run.judge = new LevelJudgment(run.level);
-      run.roles.reset("ready");
+      audio.stop();
       run.result = {};
       clearPresentation();
-      audio.start(run.level, bpm, run.buffer);
-      run.accepting = performance.now();
-      run.paused = false;
-      setBeat(-run.level.meter);
-      setState("playing");
+      waitForCamera(run, 0);
     } finally {
       run.switching = false;
     }
@@ -316,17 +366,34 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
   useLayoutEffect(() => { page.current?.closest("main")?.scrollTo({ top: 0 }); }, []);
 
   useEffect(() => {
-    if (state !== "playing") return;
+    if (state !== "starting" || !video) return;
+    const timeout = window.setTimeout(() => {
+      if (runRef.current?.lastFrameAt !== null) return;
+      cancel();
+      setError("摄像头没有传来可识别的画面，请检查设备后重试。");
+    }, 12000);
+    return () => window.clearTimeout(timeout);
+  }, [state, video]);
+
+  useEffect(() => {
+    if (state !== "playing" && state !== "paused") return;
     const timer = window.setInterval(() => {
       const run = runRef.current;
-      if (!run || run.paused || run.switching) return;
+      if (!run || run.switching || run.lastFrameAt === null) return;
+      const stale = performance.now() - run.lastFrameAt > STALE_FRAME_MS;
+      if (run.paused) {
+        if (stale) setCameraStatus("blocked");
+        return;
+      }
+      const complete = run.level.actions.every(action => run.result[action.id]);
+      if (stale && !complete) {
+        cameraStalled(run);
+        return;
+      }
       const value = audio.beat(latency ?? 0);
-      if (Number.isFinite(lastFrame.current) && performance.now() - lastFrame.current > STALE_FRAME_MS) resetDisplay();
       setBeat(value);
       const grace = LEVEL_MAX_FRAME_AGE_MS * bpm / 60000;
-      applyUpdates(run, run.judge.expire(value - grace));
-      if (value >= run.level.totalBeats + grace) {
-        applyUpdates(run, run.judge.expire(Infinity));
+      if (complete && value >= run.level.totalBeats + grace) {
         stop();
         setState("finished");
       }
@@ -381,9 +448,9 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
               <h2>{level.title}</h2>
               <p>{level.signature} <span>·</span> {bpm} BPM</p>
             </div>
-            <span className={styles.stageStatus}>{state === "starting" ? "正在准备…" : state === "paused" ? "已暂停"
-              : state === "finished" ? "已完成" : state === "playing" && beat < 0 ? `预备 · ${Math.min(level.meter, Math.ceil(-beat))}`
-              : state === "playing" ? `第 ${levelBarAt(level, beat)} 小节` : "准备就绪"}</span>
+            <span className={styles.stageStatus}>{state === "starting" ? (video ? "等待画面…" : "正在准备…") : state === "paused" ? "已暂停"
+              : state === "finished" ? "已完成" : state === "playing" && beat < startBeat ? `预备 · ${Math.min(level.meter, Math.ceil(startBeat - beat))}`
+              : state === "playing" ? `第 ${levelBarAt(level, position)} 小节` : "准备就绪"}</span>
           </div>
 
           <div className={styles.stage}>
@@ -391,7 +458,7 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
             <MeteorTrail ref={trail} />
             <div className={styles.camera} hidden={!video}>
               <div ref={videoMount} className={styles.cameraMount} data-region={region} aria-label="摄像头预览" />
-              <p>{state === "paused" ? "识别暂停" : cameraPrompt}</p>
+              <p>{state === "paused" && !cameraBlocked ? "识别暂停" : cameraPrompt}</p>
             </div>
 
             {last && state === "playing" && beat - last.action.at < 1.3 &&
@@ -402,8 +469,8 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
           <div className={styles.stageFoot}>
             {preview ? <span className={styles.objective}>{total} 个动作 · 满分 {total * GAME_POINTS.standard}</span> : (
               <div className={styles.bar} aria-label="曲目进度" role="progressbar"
-                aria-valuemin={0} aria-valuemax={endBeat} aria-valuenow={Math.max(0, Math.min(beat, endBeat))}>
-                <span style={{ width: Math.max(0, Math.min(100, beat / endBeat * 100)) + "%" }} />
+                aria-valuemin={0} aria-valuemax={endBeat} aria-valuenow={Math.max(0, Math.min(position, endBeat))}>
+                <span style={{ width: Math.max(0, Math.min(100, position / endBeat * 100)) + "%" }} />
               </div>
             )}
             <div className={styles.beats} aria-label="当前拍位">
@@ -451,14 +518,15 @@ export function GestureLevelMode({ onExit }: { onExit: () => void }) {
                 ? <Button variant="primary" onClick={() => void start()}>{state === "finished" ? "再演奏一次" : "开始关卡"}</Button>
                 : state === "starting"
                   ? <Button onClick={cancel}>取消</Button>
-                  : <Button variant="primary" disabled={muted} onClick={() => void togglePause().catch(() => setError("音频状态切换失败，请重新开始。"))}>
+                  : <Button variant="primary" disabled={cameraBlocked} onClick={() => void togglePause().catch(() => setError("音频状态切换失败，请重新开始。"))}>
                       {state === "paused" ? "继续" : "暂停"}
                     </Button>}
               {preview && <Button onClick={() => setAnimate(value => !value)}>{animate ? "暂停示范" : "播放示范"}</Button>}
-              {(state === "playing" || state === "paused") && <Button disabled={muted} onClick={() => void restart().catch(() => setError("音乐无法重新播放。"))}>重新开始</Button>}
+              {(state === "playing" || state === "paused") && <Button disabled={cameraBlocked} onClick={() => void restart().catch(() => setError("音乐无法重新播放。"))}>重新开始</Button>}
               {state === "finished" && <Button onClick={cancel}>回看动作</Button>}
             </div>
-            {muted && <p className={styles.error} role="status">画面恢复后，点「继续」接着演奏。</p>}
+            {state === "paused" && cameraStatus !== "live" &&
+              <p role="status" className={styles.notice}>{cameraBlocked ? "画面中断，已暂停计分。" : "画面已恢复。点「继续」，听完预备拍再接着挥。"}</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
           </div>
 

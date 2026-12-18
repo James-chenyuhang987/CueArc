@@ -39,13 +39,13 @@ export class LevelAudio {
     return buffer;
   }
 
-  start(level: ConductingLevel, bpm: number, buffer: AudioBuffer): void {
+  start(level: ConductingLevel, bpm: number, buffer: AudioBuffer, fromBeat = 0): void {
     this.stop();
     const ctx = this.context;
     if (!ctx) return;
     this.beatSeconds = 60 / bpm;
     this.deviceLatency = outputLatency(ctx);
-    this.zero = ctx.currentTime + 0.10 + level.meter * this.beatSeconds;
+    this.zero = ctx.currentTime + 0.10 + (level.meter - fromBeat) * this.beatSeconds;
     const mix = ctx.createGain();
     mix.gain.value = level.recording ? 0.78 : 0.60;
     mix.connect(ctx.destination);
@@ -53,7 +53,9 @@ export class LevelAudio {
     this.volume = mix.gain.value;
     this.dynamicsAnchor = null;
 
-    for (let b = -level.meter; b < 0; b++) this.click(this.at(b), b === -level.meter, 0.15);
+    for (let b = fromBeat - level.meter; b < fromBeat; b++) {
+      this.click(this.at(b), b === fromBeat - level.meter, 0.15);
+    }
     if (level.recording) {
       const { offset, bpm: original } = level.recording;
       const source = ctx.createBufferSource();
@@ -61,7 +63,7 @@ export class LevelAudio {
       source.playbackRate.value = bpm / original;
       source.connect(mix);
       this.track(source);
-      source.start(this.zero, offset);
+      source.start(this.at(fromBeat), offset + fromBeat * 60 / original);
       const end = this.at(level.totalBeats - 0.10);
       mix.gain.setValueAtTime(this.volume, end - 0.10);
       mix.gain.linearRampToValueAtTime(0, end);
@@ -71,7 +73,7 @@ export class LevelAudio {
 
     this.samples = buffer;
     const phraseEnd = musicEndBeat(level);
-    for (let b = 0; b < phraseEnd; b++) {
+    for (let b = fromBeat; b < phraseEnd; b++) {
       const [root, fifth] = chords[Math.floor(b / level.meter) % chords.length];
       const down = b % level.meter === 0;
       if (level.id === "patterns") this.click(this.at(b), down, 0.085);
