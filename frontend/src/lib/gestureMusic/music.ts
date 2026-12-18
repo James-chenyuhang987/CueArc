@@ -2,7 +2,6 @@ export interface MusicBar {
   meter: 2 | 3 | 4;
   bpm: number;
   amplitude: number;
-  harmony: boolean;
 }
 
 // 三个原音各占三秒，取自项目随附的 FluidR3_GM。WAV 的 ICOP 字段附有原许可。
@@ -10,17 +9,11 @@ const sampleUrl = new URL("./forest-instruments.wav", import.meta.url);
 const ROOTS = { 2: 50, 3: 74, 4: 69 } as const;
 type Note = readonly [atBeat: number, pitch: number, beats: number];
 
-// 「林间清晨」的三个原创动机均用 D 大调，可以按任意小节顺序接奏。
+// 「林间清晨」的三个原创动机均用 D 大调。
 const MELODIES: Record<MusicBar["meter"], readonly Note[]> = {
   2: [[0, 50, 0.74], [1, 57, 0.38], [1.5, 54, 0.43]],
   3: [[0, 74, 0.47], [0.5, 76, 0.45], [1, 78, 0.68], [1.75, 81, 0.21], [2, 78, 0.92]],
   4: [[0, 69, 1.4], [1.5, 71, 0.46], [2, 73, 0.46], [2.5, 74, 1.44]],
-};
-
-const HARMONIES: Record<MusicBar["meter"], readonly Note[]> = {
-  2: [[0, 62, 0.9], [1, 66, 0.92]],
-  3: [[0, 50, 1.45], [1.5, 57, 1.4]],
-  4: [[0, 50, 1.4], [1.5, 55, 0.9], [2.5, 57, 0.45], [3, 50, 0.95]],
 };
 
 export class GestureMusicPlayer {
@@ -66,29 +59,25 @@ export class GestureMusicPlayer {
       const volume = 0.26 + 0.50 * Math.min(1, Math.max(0, bar.amplitude));
       const start = Math.max(ctx.currentTime + 0.025, this.nextBarAt);
       const end = start + beatSeconds * bar.meter;
-      const playNotes = (score: readonly Note[], voice: MusicBar["meter"], level: number) => {
-        const offset = (voice - 2) * 3;
-        for (const [atBeat, pitch, beats] of score) {
-          const at = start + atBeat * beatSeconds;
-          const source = ctx.createBufferSource();
-          source.buffer = samples;
-          const rate = 2 ** ((pitch - ROOTS[voice]) / 12);
-          source.playbackRate.value = rate;
-          const duration = Math.min(beats * beatSeconds, 2.98 / rate);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0, at);
-          gain.gain.linearRampToValueAtTime(level, at + Math.min(0.01, duration / 5));
-          const release = Math.min(0.09, duration / 3);
-          gain.gain.setValueAtTime(level, at + duration - release);
-          gain.gain.linearRampToValueAtTime(0, at + duration);
-          source.connect(gain).connect(ctx.destination);
-          this.track(source, () => gain.disconnect());
-          source.start(at, offset);
-          source.stop(at + duration);
-        }
-      };
-      playNotes(MELODIES[bar.meter], bar.meter, volume);
-      if (bar.harmony) playNotes(HARMONIES[bar.meter], bar.meter === 2 ? 4 : 2, volume * 0.40);
+      const offset = (bar.meter - 2) * 3;
+      for (const [atBeat, pitch, beats] of MELODIES[bar.meter]) {
+        const at = start + atBeat * beatSeconds;
+        const source = ctx.createBufferSource();
+        source.buffer = samples;
+        const rate = 2 ** ((pitch - ROOTS[bar.meter]) / 12);
+        source.playbackRate.value = rate;
+        const duration = Math.min(beats * beatSeconds, 2.98 / rate);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(volume, at + Math.min(0.01, duration / 5));
+        const release = Math.min(0.09, duration / 3);
+        gain.gain.setValueAtTime(volume, at + duration - release);
+        gain.gain.linearRampToValueAtTime(0, at + duration);
+        source.connect(gain).connect(ctx.destination);
+        this.track(source, () => gain.disconnect());
+        source.start(at, offset);
+        source.stop(at + duration);
+      }
       this.marker(ctx, start, generation, onStart);
       this.marker(ctx, end, generation, onEnd);
       this.nextBarAt = end;

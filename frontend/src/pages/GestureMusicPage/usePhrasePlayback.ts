@@ -4,7 +4,6 @@ import { GestureMusicPlayer, type MusicBar } from "../../lib/gestureMusic/music"
 
 interface Sounding {
   bar: MusicBar;
-  slot?: number;
   id: number;
 }
 
@@ -13,7 +12,6 @@ export function usePhrasePlayback() {
   const generation = useRef(0);
   const serial = useRef(0);
   const [sounding, setSounding] = useState<Sounding | null>(null);
-  const [replaying, setReplaying] = useState(false);
   const [error, setError] = useState("");
 
   const getPlayer = () => player.current ??= new GestureMusicPlayer();
@@ -21,7 +19,6 @@ export function usePhrasePlayback() {
     generation.current++;
     player.current?.stop();
     setSounding(null);
-    setReplaying(false);
   }, []);
   const fail = (epoch: number) => {
     if (generation.current !== epoch) return;
@@ -30,7 +27,7 @@ export function usePhrasePlayback() {
   };
 
   useEffect(() => {
-    // 文件项目的试听轨会循环播放，进入独立作曲台时应交出声音。
+    // 文件项目的试听轨会循环播放，进入手势作曲时应交出声音。
     sharedAudioEngine.stop();
     const stopWhenHidden = () => {
       if (document.hidden) stop();
@@ -51,22 +48,15 @@ export function usePhrasePlayback() {
     setError("");
     void getPlayer().prime().catch(() => fail(epoch));
   };
-  const play = (bar: MusicBar, slot?: number, lastInReplay = false) => {
+  const play = (bar: MusicBar) => {
     const epoch = generation.current;
     const id = ++serial.current;
     void getPlayer().enqueue(bar, () => {
-      if (generation.current === epoch) setSounding({ bar, slot, id });
+      if (generation.current === epoch) setSounding({ bar, id });
     }, () => {
       if (generation.current !== epoch) return;
       setSounding((old) => old?.id === id ? null : old);
-      if (lastInReplay) setReplaying(false);
     }).catch(() => fail(epoch));
   };
-  const replay = (bars: MusicBar[]) => {
-    stop();
-    activate();
-    setReplaying(true);
-    bars.forEach((bar, i) => play(bar, i, i === bars.length - 1));
-  };
-  return { activate, stop, play, replay, sounding, replaying, error };
+  return { activate, stop, play, sounding, error };
 }

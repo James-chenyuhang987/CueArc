@@ -12,7 +12,7 @@
 }
 
 .toolbar { margin-bottom: 11px; }
-.caption, .cameraButton, .harmony { display: inline-flex; align-items: center; gap: 7px; }
+.caption, .cameraButton { display: inline-flex; align-items: center; gap: 7px; }
 .caption { font-size: 14px; color: var(--ink-80); }
 .statusDot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-35); }
 .statusDot[data-active="true"] { background: var(--expr); }
@@ -32,7 +32,6 @@
   color: var(--ink-80);
 }
 .cameraButton:hover, .cameraButton:focus-visible { color: var(--accent); border-color: var(--accent); }
-.cameraButton:disabled { opacity: .5; cursor: default; }
 
 .stage {
   position: relative;
@@ -61,19 +60,6 @@
 .plot[data-draw] { cursor: crosshair; touch-action: none; }
 .plot[data-position] { cursor: crosshair; }
 
-.stage[data-orchestra] { height: auto; container-type: normal; background: #241e20; }
-.stage[data-orchestra] .frame { width: 100%; overflow: hidden; }
-:fullscreen .surface {
-  display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; border: 0;
-  background: transparent;
-}
-:fullscreen .toolbar { margin-bottom: 5px; }
-:fullscreen .stage[data-orchestra] { flex: 1; min-height: 100px; }
-:fullscreen .stage[data-orchestra] .frame { height: 100%; aspect-ratio: auto; }
-.stage[data-orchestra] .videoMount {
-  inset: 10px auto auto 10px; width: clamp(76px, 17%, 156px); height: auto; max-height: 33%; aspect-ratio: var(--video-ratio);
-  border-radius: 4px; overflow: hidden; pointer-events: none;
-}
 .pattern {
   fill: none;
   stroke-linecap: round;
@@ -89,7 +75,6 @@
   font: 15px var(--font-body);
 }
 .demoDot { fill: var(--accent); stroke: var(--bg); stroke-width: 1; }
-.harmonyHand { fill: var(--wave-4); stroke: var(--bg); stroke-width: 1.5; }
 .stage[data-camera] .pattern { stroke: #b5deff; opacity: 1; filter: drop-shadow(0 1px 1px #172328); }
 .stage[data-camera] .waypoint { stroke: #b5deff; fill: #182129; }
 .stage[data-camera] .beatLabel { fill: #fff; stroke: #182129; }
@@ -108,12 +93,10 @@
 .adjust button:disabled { color: var(--ink-50); cursor: default; }
 .adjust button:hover:enabled { text-decoration: underline; }
 .adjust + .under { margin-top: 0; }
-.under p, .harmony, .error { font-size: 13px; line-height: 1.5; }
+.under p, .error { font-size: 13px; line-height: 1.5; }
 .under p { margin: 0; color: var(--ink-76); }
 .pause { padding: 2px 0; border: 0; color: var(--accent); background: transparent; }
 .pause:hover { text-decoration: underline; }
-.harmony { color: var(--ink-72); min-height: 28px; }
-.harmony input { margin: 0; accent-color: var(--accent); }
 .error { color: var(--ink); margin: 8px 0 0; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {

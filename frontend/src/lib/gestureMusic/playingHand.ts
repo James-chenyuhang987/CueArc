@@ -2,7 +2,7 @@ import type { HandFrame, HandPoint } from "../camera/handTracker";
 
 export const HAND_GAP_MS = 360;
 type Side = "left" | "right";
-type Selection = { beat: HandPoint | null; harmony: HandPoint | null; restart: boolean };
+type Selection = { beat: HandPoint | null; restart: boolean };
 
 const otherSide = (side: Side): Side => side === "right" ? "left" : "right";
 const distance = (a: HandPoint, b: HandPoint) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -11,14 +11,14 @@ const distance = (a: HandPoint, b: HandPoint) => Math.hypot(a.x - b.x, a.y - b.y
 export class PlayingHandTracker {
   private side: Side = "right";
   private beat: HandPoint | null = null;
-  private harmony: HandPoint | null = null;
+  private otherHand: HandPoint | null = null;
   private seenAt = -Infinity;
   private missed = false;
 
   reset(): void {
     this.side = "right";
     this.beat = null;
-    this.harmony = null;
+    this.otherHand = null;
     this.seenAt = -Infinity;
     this.missed = false;
   }
@@ -43,31 +43,26 @@ export class PlayingHandTracker {
           : Math.min(0.21, 0.075 + 0.0017 * elapsed);
         if (movement > radius) return Infinity;
         const other = frame[otherSide(candidate)];
-        if (this.harmony && !other && distance(hand, this.harmony) + 0.035 < movement) return Infinity;
-        const otherMovement = this.harmony && other ? Math.min(0.25, distance(other, this.harmony)) : 0;
+        if (this.otherHand && !other && distance(hand, this.otherHand) + 0.035 < movement) return Infinity;
+        const otherMovement = this.otherHand && other ? Math.min(0.25, distance(other, this.otherHand)) : 0;
         return movement + 0.5 * otherMovement + (candidate === this.side ? 0 : 0.04);
       };
       const right = score("right");
       const left = score("left");
       if (!Number.isFinite(Math.min(right, left))) {
         this.missed = true;
-        return { beat: null, harmony: null, restart };
+        return { beat: null, restart };
       }
       side = right <= left ? "right" : "left";
     }
 
     const beat = frame[side];
-    if (!beat) return { beat: null, harmony: null, restart };
-    const other = frame[otherSide(side)];
-    // Drop an ambiguous or discontinuous harmony sample so the UI starts
-    // measuring the next lift from a fresh baseline.
-    const canCue = other && distance(beat, other) > 0.06 &&
-      (!this.harmony || distance(other, this.harmony) < 0.42);
+    if (!beat) return { beat: null, restart };
     this.side = side;
     this.beat = beat;
-    this.harmony = other;
+    this.otherHand = frame[otherSide(side)];
     this.seenAt = frame.t;
     this.missed = false;
-    return { beat, harmony: canCue ? other : null, restart };
+    return { beat, restart };
   }
 }

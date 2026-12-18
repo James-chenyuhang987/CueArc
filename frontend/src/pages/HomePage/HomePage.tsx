@@ -48,7 +48,7 @@ export function HomePage() {
             挥手让乐队演奏。
           </h1>
           <p className={styles.lede}>
-            用手势改变速度和力度，也可以用不同拍型拼出一段旋律。
+            用手势改变速度和力度，也可以用不同拍型奏响三种乐器。
           </p>
           <div className={styles.heroActions}>
             <button

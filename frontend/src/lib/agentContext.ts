@@ -28,7 +28,7 @@ const PAGE_NAMES: Record<PageId, string> = {
   generate: "指挥体验 / 生成",
   browse: "指挥体验 / 浏览",
   output: "指挥体验 / 输出（指挥）",
-  "gesture-music": "指挥体验 / 手势作曲（引导与自由创作）",
+  "gesture-music": "指挥体验 / 手势作曲（引导模式与关卡模式）",
   train: "训练",
   settings: "设置",
 };
