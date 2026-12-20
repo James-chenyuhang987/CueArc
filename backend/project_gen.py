@@ -8,8 +8,7 @@
     "共享文字描述"硬凑和声）。
   - "Regenerate"复用同一个函数：无论目标乐器是不是第一次生成，都只参照
     "除它之外"的其它乐器，所以换一版之后依然和其它声部合拍。
-  - 每次调用只生成 project.segment_duration 这一小段单乐器音频，不是整首
-    曲子——这既是"点一次生成一段"的直接实现，也把每次调用的显存峰值摊薄。
+  - 每次为一件乐器生成覆盖项目全长的音轨，只使用同长度的参考音轨。
 """
 from __future__ import annotations
 
@@ -108,6 +107,18 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict]) -> str:
     )
     if project.get("tempo_locked"):
         base += f" Keep a strict, steady tempo at exactly {int(project.get('bpm') or 80)} BPM with no rubato."
+    sections = (project.get("formation") or {}).get("sections") or []
+    if sections:
+        cursor = 0.0
+        cues = []
+        for section in sections:
+            end = cursor + section["duration"]
+            level = section.get("intensity", 0.5)
+            dynamic = "strong" if level >= 0.68 else "soft" if level <= 0.32 else "moderate"
+            shape = section.get("shape", "flat")
+            cues.append(f"{cursor:.2f}-{end:.2f}s {dynamic} {shape}")
+            cursor = end
+        base += " Dynamics timeline: " + ", ".join(cues) + "."
     extra = (instrument.get("prompt_extra") or "").strip()
     if extra:
         base += f" Additional direction: {extra}."
@@ -201,6 +212,7 @@ async def repaint_instrument(project: dict, instrument_id: str, backend: Generat
         )
         current_project = projectlib.load_project(project_id)
         return projectlib.add_take(current_project, instrument_id, audio, "repaint", params={
+            "duration": projectlib.total_duration(project),
             "prompt": prompt, "start_time": start_time, "end_time": end_time,
             "src_audio_path": str(src),
         })

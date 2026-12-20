@@ -21,7 +21,7 @@
 .patternRow canvas { flex: 1; min-width: 0; }
 .beatReadout { min-width: 52px; display: grid; gap: 1px; color: var(--ink-62); font: 10px var(--font-mono); }
 .beatReadout strong { color: var(--accent); font: 24px var(--font-display); line-height: 1; }
-.beatReadout small { color: var(--ink-42); line-height: 1.35; }
+.beatReadout small { color: var(--ink-65); line-height: 1.4; font-size: 10px; }
 .hands { display: grid; gap: 5px; margin-top: 5px; }
 .handCard { gap: 6px; min-width: 0; }
 .handVisual { flex: none; width: 45px; height: 38px; color: var(--accent); }

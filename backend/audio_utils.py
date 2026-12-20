@@ -20,6 +20,34 @@ import soundfile as sf
 logger = logging.getLogger(__name__)
 
 
+def project_wav(data: bytes, duration: float | None, *, source: str, allow_mp3: bool = False) -> bytes:
+    """保留采样率和声道，转为 CueArc 混音器可读的 PCM16，并按项目时长裁剪。
+
+    模型偶尔会返回接近满幅的峰值。逐轨播放时这类文件会在浏览器合奏或
+    指挥调大力度时产生刺耳削波，所以只在峰值超过 0.98 时轻微留出 0.92 的
+    余量，正常文件的动态范围保持不变。
+    """
+    with sf.SoundFile(io.BytesIO(data)) as src:
+        formats = ("WAV", "WAVEX", "MP3") if allow_mp3 else ("WAV", "WAVEX")
+        if not src.frames or src.format not in formats:
+            raise ValueError(f"{source} 没有返回有效的音轨")
+        frames = src.frames if duration is None else round(src.samplerate * duration)
+        # 模型末帧按块量化，最多补齐 0.2 秒尾差。明显不足时不能把短曲当长曲循环。
+        if frames - src.frames > src.samplerate * 0.2:
+            raise ValueError(f"{source} 只返回了 {src.frames / src.samplerate:g} 秒音频，"
+                             f"未达到乐曲的 {duration:g} 秒。请重试或改用写谱演奏。")
+        samples = src.read(frames, dtype="float32", fill_value=0)
+        peak = float(np.max(np.abs(samples))) if samples.size else 0.0
+        if peak > 0.98:
+            samples *= 0.92 / peak
+        elif frames == src.frames and src.subtype == "PCM_16" and src.format == "WAV":
+            return data
+        out = io.BytesIO()
+        sf.write(out, samples, src.samplerate,
+                 format="WAV", subtype="PCM_16")
+        return out.getvalue()
+
+
 def mix_into(target: List[float], src: Sequence[float], offset: int = 0) -> None:
     """把 src 按 offset 累加进 target（原地修改）。"""
     end = min(len(target), offset + len(src))

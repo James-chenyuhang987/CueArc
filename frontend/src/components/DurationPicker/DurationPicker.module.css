@@ -1,0 +1,56 @@
+.picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.top, .exact, .minutes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.top { justify-content: space-between; font-size: 14px; font-weight: 500; }
+.exact { color: var(--ink-65); font-size: 12px; }
+.invalid { color: var(--warn); font-size: 12px; }
+.exact input[type="number"] {
+  width: 76px;
+  padding: 5px 6px;
+  text-align: center;
+  font: 13px var(--font-mono);
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.picker button {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--ink-65);
+  cursor: pointer;
+  padding: 10px 2px;
+  font: inherit;
+  transition: border-color .15s, background .15s;
+}
+
+.options button { display: grid; gap: 4px; justify-items: center; }
+.options strong { font-size: 13px; font-weight: 500; color: var(--ink); }
+.options span { font: 11px var(--font-mono); }
+.minutes { justify-content: flex-end; }
+.minutes button { font-size: 12px; padding: 6px 14px; }
+.picker button:hover:not(:disabled) { border-color: var(--accent-dim); }
+.picker button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface-2));
+  color: var(--accent);
+}
+.picker button[aria-pressed="true"] strong { color: inherit; }
+.picker:disabled { opacity: .7; }
+.picker button:disabled { cursor: default; }

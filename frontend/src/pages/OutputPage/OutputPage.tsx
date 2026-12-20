@@ -13,7 +13,8 @@ import { StageFullscreenButton } from "../../components/OrchestraScene/StageFull
 import type { RecognitionRegion } from "../../lib/camera/recognitionRegion";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { api, type ConductRoom, type LanShareStatus, type NetworkInfo, type TunnelStatus } from "../../lib/api";
-import { trackCount } from "../../lib/projectFlow";
+import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
+import { durationLabel, totalDuration } from "../../lib/duration";
 import { useAppStore } from "../../state/store";
 import styles from "./OutputPage.module.css";
 
@@ -58,8 +59,7 @@ export function OutputPage() {
   const running = status !== "idle" && status !== "error";
 
   const readyCount = trackCount(project);
-  // 拍号的分子就是每小节几拍。拿不到就按 4 拍走 —— 指示器少一格好过整块不显示
-  const beatsPerBar = Math.max(1, parseInt(project?.time_signature?.split("/")[0] ?? "4", 10) || 4);
+  const previous = project?.instruments.find((instrument) => trackChange(project, currentTake(instrument)));
 
   const stageMode = mode === "stage" && !!project;
   const ips = netInfo?.lan_ips ?? [];
@@ -231,7 +231,7 @@ export function OutputPage() {
         eyebrow={project?.name || "CueArc"}
         title="输出"
         step="output"
-        meta={<span className="mono-chip">{readyCount} 件乐器就绪</span>}
+        meta={<span className="mono-chip">{project && durationLabel(totalDuration(project))} · {readyCount} 件乐器就绪</span>}
       />
 
       {!project ? (
@@ -256,11 +256,11 @@ export function OutputPage() {
               dynamics={dynamics}
               tempo={tempo}
               baseBpm={project.bpm}
-              beatsPerBar={beatsPerBar}
+              timeSignature={project.time_signature}
               beatCount={beatCount}
               hint={hint}
               sections={project.formation?.sections}
-              totalDuration={project.total_duration ?? project.segment_duration}
+              totalDuration={totalDuration(project)}
             />
 
             <div className={styles.controls}>
@@ -287,6 +287,10 @@ export function OutputPage() {
             </div>
 
             {error && <span className={styles.warn} role="status">{error}</span>}
+            {!running && previous && <span className={styles.warn} role="status">
+              有音轨仍用旧版，指挥提示按当前编排显示。
+              <button type="button" className={styles.modeLink} onClick={() => setActivePage("browse")}>检查音轨</button>
+            </span>}
           </div>
 
           {mode === "camera" && (

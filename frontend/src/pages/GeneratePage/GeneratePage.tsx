@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { InstrumentTabs } from "../../components/InstrumentTabs/InstrumentTabs";
 import { PromptPanel } from "../../components/PromptPanel/PromptPanel";
@@ -11,7 +11,10 @@ import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
-import { currentTake, trackCount } from "../../lib/projectFlow";
+import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
+import { clockTime, roundedSeconds, totalDuration } from "../../lib/duration";
+import { sectionStarts, sectionPosition } from "../../lib/formation";
+import { pendingWrites, writeProject } from "../../lib/projectWrites";
 import { findInstrument, useAppStore } from "../../state/store";
 import styles from "./GeneratePage.module.css";
 
@@ -57,6 +60,8 @@ export function GeneratePage() {
   const [repaintStart, setRepaintStart] = useState(0);
   const [repaintEnd, setRepaintEnd] = useState(4);
   const [score, setScore] = useState<ProjectScore | null>(null);
+  const [saveError, setSaveError] = useState("");
+  const failedPatch = useRef<Partial<Project> | null>(null);
 
   useEffect(() => {
     void loadInstrumentLibrary();
@@ -89,6 +94,13 @@ export function GeneratePage() {
 
   const instrument = findInstrument(project, selectedInstrumentId);
   const take = currentTake(instrument);
+  const changed = project ? trackChange(project, take) : null;
+  const blockedRepaint = isScoreMode && changed === "settings";
+  const originalSettings = [
+    typeof take?.params.key === "string" ? keyName(take.params.key) : null,
+    typeof take?.params.time_signature === "string" ? take.params.time_signature : null,
+    typeof take?.params.bpm === "number" ? `${take.params.bpm} BPM` : null,
+  ].filter(Boolean).join(" · ");
   useEffect(() => {
     setIsPlaying(false);
     return () => sharedAudioEngine.stop();
@@ -106,7 +118,21 @@ export function GeneratePage() {
   const trackId = instrument?.id ?? "__none__";
   const { peaks, ready, error: trackError, retry: retryTrack } = useInstrumentTrack(trackId, take, 0);
   const isPending = instrument ? pendingInstruments.has(instrument.id) : false;
-  const duration = take ? sharedAudioEngine.duration(trackId) : project?.segment_duration ?? 0;
+  const total = project ? totalDuration(project) : 0;
+  const sections = project?.formation?.sections ?? [];
+  const starts = sectionStarts(sections);
+  const sectionIndex = isPlaying ? sectionPosition(sections, sharedAudioEngine.playheadSeconds(trackId))?.index : null;
+  const duration = take && ready ? sharedAudioEngine.duration(trackId) || total : total;
+  const rangeValid = repaintStart >= 0 && repaintStart < repaintEnd && repaintEnd <= total;
+  const otherLengths = Array.from(new Set(instrument?.takes
+    .map((t) => t.params.duration)
+    .filter((d): d is number => typeof d === "number" && Math.abs(d - total) > .0001)));
+
+  useEffect(() => {
+    setRepaintOpen(false);
+    setRepaintStart(0);
+    setRepaintEnd(Math.min(total, 4));
+  }, [projectId, selectedInstrumentId, total]);
 
   // 写谱模式下这一轨有什么需要交代的：修过的音符、作曲降级、按旧蓝图写的、重绘范围。
   // 都从 take.params 读 —— 后端已经如实记在那里了（见 score_gen.py）。
@@ -151,18 +177,36 @@ export function GeneratePage() {
     );
   }
 
-  const commitProject = async (patch: Partial<Project>) => {
-    const updated = await api.updateProject(project.project_id, patch);
-    if (useAppStore.getState().project?.project_id === project.project_id) setProject(updated);
+  const commitProject = (patch: Partial<Project>) => {
+    const id = project.project_id;
+    void writeProject(id, async () => {
+      const fields = { ...failedPatch.current, ...patch };
+      try {
+        const updated = await api.updateProject(id, fields);
+        failedPatch.current = null;
+        setSaveError("");
+        if (useAppStore.getState().project?.project_id === id) setProject(updated);
+      } catch (e) {
+        failedPatch.current = fields;
+        setSaveError((e as Error).message);
+      }
+    });
+  };
+
+  const settingsReady = async () => {
+    await pendingWrites(project.project_id);
+    return !failedPatch.current && useAppStore.getState().project?.project_id === project.project_id;
   };
 
   const handleAdd = async (libraryKey: string) => {
+    if (!await settingsReady()) return;
     const inst = await api.addInstrument(project.project_id, { library_key: libraryKey });
     await refreshProject();
     setSelectedInstrumentId(inst.id);
   };
 
   const handleClose = async (id: string) => {
+    if (!await settingsReady()) return;
     await api.removeInstrument(project.project_id, id);
     sharedAudioEngine.unload(id);
     await refreshProject();
@@ -176,6 +220,7 @@ export function GeneratePage() {
     if (!instrument || isPending || (modelBlocked && !demo)) return;
     beginPending(instrument.id);
     try {
+      if (!await settingsReady()) return;
       await api.generateInstrument(project.project_id, instrument.id, loraPath, demo);
       await refreshProject();
     } catch (e) {
@@ -187,9 +232,10 @@ export function GeneratePage() {
   };
 
   const handleRepaint = async () => {
-    if (!instrument || isPending || modelBlocked || !repaintPrompt.trim()) return;
+    if (!instrument || isPending || modelBlocked || blockedRepaint || !rangeValid || !repaintPrompt.trim()) return;
     beginPending(instrument.id);
     try {
+      if (!await settingsReady()) return;
       await api.repaintInstrument(project.project_id, instrument.id, {
         prompt: repaintPrompt.trim(),
         start_time: repaintStart,
@@ -222,12 +268,17 @@ export function GeneratePage() {
     <div>
       <PageHeader eyebrow={project.name || "CueArc"} title="生成" step="generate"
         meta={<span className="mono-chip">{readyCount} / {project.instruments.length} 条音轨</span>}
-        actions={readyCount > 0 && <Button onClick={() => setActivePage("browse")}>去试听 →</Button>}
+        actions={readyCount > 0 && <Button onClick={async () => { if (await settingsReady()) setActivePage("browse"); }}>去试听 →</Button>}
       />
 
       <div className={styles.body}>
         <div className={styles.panelCard}>
-          <PromptPanel project={project} onCommit={commitProject} />
+          <PromptPanel project={project} onCommit={commitProject}
+            onAdjust={async () => { if (await settingsReady()) setActivePage("formation"); }} />
+          {saveError && <p className={styles.trackError} role="alert">
+            设置未保存。{saveError}
+            <button type="button" className={styles.trackRetry} onClick={() => commitProject({})}>重新保存</button>
+          </p>}
         </div>
 
         {/* 当前用哪种方式生成——本机 ACE-Step 还是云端 API，直接摆在生成区里，
@@ -276,6 +327,31 @@ export function GeneratePage() {
 
         {instrument ? (
           <div className={styles.trackCard}>
+            {!take && otherLengths.length > 0 && (
+              <p className={styles.scoreNotice}>
+                已保留 {otherLengths.map(roundedSeconds).join("、")} 秒的旧版。请生成 {roundedSeconds(total)} 秒音轨，或切回原时长试听。
+              </p>
+            )}
+            {changed && <p className={styles.scoreNotice} role="status">
+              {changed === "formation"
+                ? "这条音轨录制后，段落或配器有过调整。重新生成可听到新版。"
+                : `原音轨使用 ${originalSettings}。请在「高级」恢复原设置，或按新设置重新生成。${blockedRepaint ? "之后可局部重绘。" : ""}`}
+            </p>}
+            {sections.length > 0 && (
+              <ol className={styles.timeline} aria-label="全曲段落">
+                {sections.map((section, i) => {
+                  const range = `${clockTime(starts[i])} – ${clockTime(starts[i + 1] ?? total)}`;
+                  return (
+                    <li key={section.id} style={{ flexGrow: section.duration }}
+                      aria-current={sectionIndex === i ? "step" : undefined}
+                      title={`${section.label} · ${range}`}>
+                      <strong>{section.label}</strong>
+                      <span>{range}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
             <Waveform
               peaks={peaks}
               state={isPending ? "pending" : take && !trackError ? "ready" : "empty"}
@@ -300,7 +376,7 @@ export function GeneratePage() {
               <p className={styles.scoreNotice}>当前版本为演示音频。ACE-Step 就绪后可重新生成。</p>
             )}
             <div className={styles.transportRow}>
-              <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!ready || isPending} onClick={togglePlay}>
+              <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!take || !ready || isPending} onClick={togglePlay}>
                 {isPlaying ? <StopIcon /> : <PlayIcon />}
               </button>
               {isPending ? (
@@ -310,7 +386,7 @@ export function GeneratePage() {
                 </span>
               ) : (
                 <span className={styles.timeLabel}>
-                  {formatTime(take ? sharedAudioEngine.playheadSeconds(trackId) : 0)} / {formatTime(duration)}
+                  {formatTime(take ? sharedAudioEngine.playheadSeconds(trackId) : 0)} / {clockTime(duration)}
                 </span>
               )}
               <div className={styles.actions}>
@@ -322,7 +398,7 @@ export function GeneratePage() {
                 )}
                 {/* 天琴等纯文生乐后端没有局部重绘能力，藏起来而不是让用户点了才报错 */}
                 {take && repaintSupported && (
-                  <Button variant="ghost" disabled={isPending || modelBlocked} onClick={() => setRepaintOpen((v) => !v)}>
+                  <Button variant="ghost" disabled={isPending || modelBlocked || blockedRepaint} onClick={() => setRepaintOpen((v) => !v)}>
                     局部重绘
                   </Button>
                 )}
@@ -367,8 +443,24 @@ export function GeneratePage() {
               </div>
             )}
 
-            {repaintOpen && take && (
+            {repaintOpen && take && !blockedRepaint && (
               <div className={styles.repaintForm}>
+                {sections.length > 0 && (
+                  <div className={styles.repaintSections} role="group" aria-label="按段落选择重绘范围">
+                    <span>选取段落</span>
+                    {sections.map((section, i) => {
+                      const start = roundedSeconds(starts[i]);
+                      const end = Math.min(total, roundedSeconds(starts[i + 1] ?? total));
+                      return (
+                        <button key={section.id} type="button"
+                          aria-pressed={start === repaintStart && end === repaintEnd}
+                          onClick={() => { setRepaintStart(start); setRepaintEnd(end); }}>
+                          {section.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className={styles.repaintRow}>
                   <div className={styles.field}>
                     <span className="field-label">重绘要求</span>
@@ -377,16 +469,17 @@ export function GeneratePage() {
                   </div>
                   <div className={styles.field}>
                     <span className="field-label">开始（秒）</span>
-                    <input type="number" min={0} value={repaintStart} onChange={(e) => setRepaintStart(Number(e.target.value))} />
+                    <input aria-label="重绘开始（秒）" type="number" min={0} max={total} step="any" value={repaintStart} onChange={(e) => setRepaintStart(Number(e.target.value))} />
                   </div>
                   <div className={styles.field}>
                     <span className="field-label">结束（秒）</span>
-                    <input type="number" min={0} value={repaintEnd} onChange={(e) => setRepaintEnd(Number(e.target.value))} />
+                    <input aria-label="重绘结束（秒）" type="number" min={0} max={total} step="any" value={repaintEnd} onChange={(e) => setRepaintEnd(Number(e.target.value))} />
                   </div>
-                  <Button variant="primary" disabled={isPending || modelBlocked} onClick={handleRepaint}>
+                  <Button variant="primary" disabled={isPending || modelBlocked || !rangeValid || !repaintPrompt.trim()} onClick={handleRepaint}>
                     开始重绘
                   </Button>
                 </div>
+                {!rangeValid && <p className={styles.trackError}>请在 0 到 {roundedSeconds(total)} 秒内选择区间，结束时间须晚于开始时间。</p>}
               </div>
             )}
           </div>

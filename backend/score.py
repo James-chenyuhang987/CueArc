@@ -124,14 +124,16 @@ def bar_beat_to_seconds(bar: float, beat: float, bpm: float,
 
 def bars_for_duration(total_seconds: float, bpm: float, beats_per_bar: int,
                       beat_unit: int = 4) -> int:
-    """秒 → 最接近的整小节数，至少 1 小节。
-
-    score 模式下**小节是唯一真值**，项目时长反过来被改写成整小节。
-    不这么定的话每次秒↔小节换算都在积累误差，而多轨循环播放对长度
-    是零容忍的：差一个采样，放几圈就散了。
-    """
+    """容纳整首乐曲的小节数。末小节允许不完整，不改 BPM 和目标秒数。"""
     bs = bar_seconds(bpm, beats_per_bar, beat_unit)
-    return max(1, int(round(float(total_seconds) / bs))) if bs > 0 else 1
+    return max(1, math.ceil(float(total_seconds) / bs - 1e-9)) if bs > 0 else 1
+
+
+def duration_beats(blueprint: dict) -> float:
+    """包括末尾不足一小节的实际拍数，单位为拍号的分母音符。"""
+    if not blueprint.get("exact_duration"):
+        return blueprint["bars"] * blueprint["beats_per_bar"]
+    return blueprint["exact_duration"] / beat_seconds(blueprint["bpm"], blueprint.get("beat_unit") or 4)
 
 
 def exact_duration(bars: int, bpm: float, beats_per_bar: int,
@@ -408,7 +410,7 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
     bpb = int(blueprint["beats_per_bar"])
     perc = is_percussion(library_key)
     lo, hi = instrument_range(library_key)
-    total_beats = bars * bpb
+    total_beats = duration_beats(blueprint)
 
     prepared: list[list] = []
     for raw_note in (raw.get("notes") or []):
@@ -435,8 +437,9 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
         dur = max(MIN_DUR_BEATS, round(n[N_DUR] / QUANTIZE_BEAT) * QUANTIZE_BEAT)
         # 允许跨小节，但不能超出全曲 —— 超出的部分渲染时会被裁掉，
         # 与其留个对不上的时值，不如在这里就截齐。
-        if abs_beat + dur > total_beats:
-            dur = max(MIN_DUR_BEATS, total_beats - abs_beat)
+        if total_beats - abs_beat < MIN_DUR_BEATS - 1e-9:
+            continue
+        dur = min(dur, math.floor((total_beats - abs_beat) * 1000 + 1e-6) / 1000)
 
         pitch = int(round(n[N_PITCH]))
         if perc:

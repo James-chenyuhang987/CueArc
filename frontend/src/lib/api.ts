@@ -142,13 +142,12 @@ export interface LLMStatus {
 
 export interface MusicFormation {
   schema_version: 1;
-  /** 每次「应用到生成页」+1。take.params 记录当时的 revision，
-   *  用来标出「这条音轨是按旧构型生成的」。 */
+  /** 每次「应用到生成页」+1。0 表示尚未应用当前模板。 */
   revision: number;
   created_by: "template" | "llm" | "manual";
   source_template_id?: string;
   updated_at: string;
-  /** 用户手动改过 LLM 的输出之后置 true，之后不再声称「这是 AI 编的」 */
+  /** 手工编辑或改写后待应用，点击「应用到生成页」后清除。 */
   dirty: boolean;
 
   global: {
@@ -203,6 +202,9 @@ export interface ScoreSection {
   label: string;
   start_bar: number;
   end_bar: number;
+  start_time?: number;
+  end_time?: number;
+  shape?: SectionShape;
   intensity: number;
 }
 
@@ -215,6 +217,7 @@ export interface ScoreBlueprint {
   time_signature: string;
   bars: number;
   beats_per_bar: number;
+  beat_unit?: number;
   exact_duration: number;
   sections: ScoreSection[];
   /** 每小节一个和弦，长度等于 bars。 */
@@ -508,7 +511,8 @@ export const api = {
     key: string;
     bpm: number;
     time_signature: string;
-    segment_duration: number;
+    total_duration: number;
+    segment_duration?: number;
     name?: string;
     /** 不传时后端默认 multitrack。见 backend/project.py 的 PROJECT_DEFAULTS。 */
     generation_mode?: GenerationMode;
@@ -522,7 +526,7 @@ export const api = {
 
   updateProject: (
     projectId: string,
-    body: Partial<Pick<Project, "style_description" | "key" | "bpm" | "time_signature" | "segment_duration" | "name" | "duration_mode" | "tempo_locked">>,
+    body: Partial<Pick<Project, "style_description" | "key" | "bpm" | "time_signature" | "total_duration" | "segment_duration" | "name" | "duration_mode" | "tempo_locked">>,
   ) => req<Project>(`/api/projects/${projectId}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   exportProjectUrl: (projectId: string) => `/api/projects/${projectId}/export`,

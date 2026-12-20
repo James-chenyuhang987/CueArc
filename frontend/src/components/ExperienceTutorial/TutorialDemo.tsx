@@ -4,8 +4,8 @@ import { HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
 import styles from "./TutorialDemo.module.css";
 
 const descriptions: Record<ProjectStep, string> = {
-  file: "输入曲名「晨光」，设为 16 秒，选写谱演奏，点击创建项目。",
-  formation: "选择室内乐，向上拖动主题段的力度，再点击应用到生成页。",
+  file: "输入曲名「晨光」，选择中乐曲 48 秒，选写谱演奏，点击创建项目。",
+  formation: "选择室内乐，四段铺满 48 秒。向上拖动主题段的力度，再点击应用到生成页。",
   generate: "依次选择小提琴和大提琴，各点一次生成，波形随之出现。",
   browse: "先单独试听小提琴，再点播放全部，两条音轨同步前进。",
   output: "右手落到拍点再回弹，左手抬高时音量随之增大。",
@@ -36,7 +36,7 @@ function FileDemo() {
       <text x="234" y="21" className={styles.label}>乐曲时长</text>
       <rect x="22" y="30" width="198" height="34" rx="6" className={styles.field} />
       <rect x="234" y="30" width="88" height="34" rx="6" className={styles.field} />
-      <text x="278" y="52" textAnchor="middle">16 秒</text>
+      <text x="278" y="52" textAnchor="middle" className={styles.small}>中 · 48 秒</text>
       <text x="35" y="52" className={styles.firstChar}>晨</text>
       <text x="50" y="52" className={styles.lastChar}>光</text>
       <path d="M36 39v16" className={styles.caret} />
@@ -53,7 +53,7 @@ function FileDemo() {
 function FormationDemo() {
   return (
     <>
-      <text x="21" y="22" className={styles.label}>从模板开始</text>
+      <text x="21" y="22" className={styles.label}>全曲 48 秒</text>
       <rect x="21" y="36" width="96" height="48" rx="7" className={styles.field} />
       <text x="35" y="65">室内乐</text>
       <path d="m90 59 4 4 8-10" className={styles.check} />

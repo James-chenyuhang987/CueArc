@@ -71,7 +71,7 @@ def _tempo_track(bpm: float, beats_per_bar: int, beat_unit: int) -> bytes:
     return _chunk(b"MTrk", bytes(body))
 
 
-def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0) -> bytes:
+def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0, beat_unit: int = 4) -> bytes:
     """一个声部一条轨。
 
     `end_beats` 把轨尾（end_of_track）推到指定的绝对拍位置。渲染器要靠它拿到
@@ -80,6 +80,7 @@ def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0) -> bytes
     """
     channel = int(part.get("channel") or 0) & 0x0F
     program = int(part.get("gm_program") or 0) & 0x7F
+    ticks = TICKS_PER_BEAT * 4 / beat_unit  # MIDI 分辨率以四分音符计，6/8 每拍是八分音符
 
     # (tick, 优先级, 事件字节)。同一 tick 上 note_off 必须排在 note_on 前面，
     # 否则"前一个音刚结束、后一个音同刻开始"会被听成后一个音直接被掐掉。
@@ -95,8 +96,8 @@ def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0) -> bytes
         pitch = int(n[scorelib.N_PITCH]) & 0x7F
         vel = int(n[scorelib.N_VEL]) & 0x7F
         start_beat = (bar - 1) * beats_per_bar + (beat - 1)
-        on = int(round(start_beat * TICKS_PER_BEAT))
-        off = max(on + 1, int(round((start_beat + dur) * TICKS_PER_BEAT)))
+        on = int(round(start_beat * ticks))
+        off = max(on + 1, int(round((start_beat + dur) * ticks)))
         events.append((on, 1, bytes([0x90 | channel, pitch, vel])))
         # 用 note_on 力度 0 表示 note_off 是通行做法，但这里直接发 0x80，
         # 更直白，体积差别可以忽略。
@@ -109,7 +110,7 @@ def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0) -> bytes
     for tick, _, raw in events:
         body += vlq(tick - last) + raw
         last = tick
-    end_tick = max(last, int(round(end_beats * TICKS_PER_BEAT)))
+    end_tick = max(last, int(round(end_beats * ticks)))
     body += vlq(end_tick - last) + bytes([_META]) + _END_OF_TRACK
     return _chunk(b"MTrk", bytes(body))
 
@@ -122,7 +123,7 @@ def build_midi(parts: list[dict], *, bpm: float, beats_per_bar: int,
                beat_unit: int = 4, end_beats: float = 0.0) -> bytes:
     """若干声部 → SMF type-1 字节。"""
     tracks = [_tempo_track(bpm, beats_per_bar, beat_unit)]
-    tracks += [_part_track(p, beats_per_bar, end_beats) for p in parts]
+    tracks += [_part_track(p, beats_per_bar, end_beats, beat_unit) for p in parts]
     return _header(len(tracks)) + b"".join(tracks)
 
 
@@ -134,7 +135,7 @@ def single_part_midi(part: dict, *, bpm: float, beats_per_bar: int,
 
 
 def merged_midi(parts: list[dict], *, bpm: float, beats_per_bar: int,
-                beat_unit: int = 4) -> bytes:
+                beat_unit: int = 4, end_beats: float = 0.0) -> bytes:
     """全部声部合成一个文件，导出给 MuseScore / DAW。
 
     通道分配：非鼓组的声部依次占 0..15（跳过 9），超过 15 个声部就开始复用。
@@ -151,4 +152,5 @@ def merged_midi(parts: list[dict], *, bpm: float, beats_per_bar: int,
             q["channel"] = ch % 16
             ch += 1
         out.append(q)
-    return build_midi(out, bpm=bpm, beats_per_bar=beats_per_bar, beat_unit=beat_unit)
+    return build_midi(out, bpm=bpm, beats_per_bar=beats_per_bar, beat_unit=beat_unit,
+                      end_beats=end_beats)

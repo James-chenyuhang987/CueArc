@@ -93,7 +93,7 @@ class FluidSynthRenderer(ScoreRenderer):
         unit = int(blueprint.get("beat_unit") or 4)
         n = self.target_samples(blueprint)
 
-        total_beats = int(blueprint["bars"]) * bpb
+        total_beats = scorelib.duration_beats(blueprint)
         tail_beats = TAIL_SECONDS / scorelib.beat_seconds(bpm, unit)
         mid = midi_out.single_part_midi(
             part, bpm=bpm, beats_per_bar=bpb, beat_unit=unit,

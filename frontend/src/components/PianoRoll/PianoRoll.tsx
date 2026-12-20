@@ -77,7 +77,7 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
     const mine = parts.find((p) => p.instrument_id === instrumentId) ?? null;
     const others = parts.filter((p) => p !== mine);
     const { lo, hi } = pitchBounds(parts);
-    const totalBeats = Math.max(1, bp.bars * bp.beats_per_bar);
+    const totalBeats = bp.exact_duration * bp.bpm / 60 * (bp.beat_unit ?? 4) / 4 || bp.bars * bp.beats_per_bar;
 
     // clientWidth 在首帧可能还是 0（父容器尚未布局），所以用 ResizeObserver 而不是读一次
     let w = 0;
@@ -123,8 +123,8 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
       // 段落：交替底色 + 名字。分隔线比小节线重，一眼能看出结构在哪里换
       ctx.font = canvasFont(10);
       bp.sections.forEach((s, i) => {
-        const x0 = bx((s.start_bar - 1) * bp.beats_per_bar);
-        const x1 = bx(s.end_bar * bp.beats_per_bar);
+        const x0 = bx(s.start_time == null ? (s.start_bar - 1) * bp.beats_per_bar : s.start_time / bp.exact_duration * totalBeats);
+        const x1 = bx(s.end_time == null ? s.end_bar * bp.beats_per_bar : s.end_time / bp.exact_duration * totalBeats);
         if (i % 2 === 1) {
           ctx.fillStyle = withAlpha(colors.ink, 0.035);
           ctx.fillRect(x0, padTop, x1 - x0, ih);
@@ -137,11 +137,11 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
           ctx.stroke();
         }
         ctx.fillStyle = withAlpha(colors.ink, 0.4);
-        ctx.fillText(s.label, x0 + 4, padTop - 5);
+        if (ctx.measureText(s.label).width + 6 < x1 - x0) ctx.fillText(s.label, x0 + 4, padTop - 5);
       });
 
       // 小节线 + 小节号。小节多了就隔几根标一个号，否则数字会糊成一条
-      const step = bp.bars > 24 ? 4 : bp.bars > 12 ? 2 : 1;
+      const step = 2 ** Math.max(0, Math.ceil(Math.log2(bp.bars * 32 / Math.max(1, iw))));
       for (let bar = 1; bar <= bp.bars; bar += 1) {
         const x = bx((bar - 1) * bp.beats_per_bar);
         ctx.strokeStyle = withAlpha(colors.ink, 0.1);

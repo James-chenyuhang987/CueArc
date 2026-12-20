@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { sharedAudioEngine } from "../../lib/audioEngine";
+import { clockTime, loopPosition } from "../../lib/duration";
+import { sectionPosition } from "../../lib/formation";
 import { handTechnique } from "../../lib/teaching/handTechnique";
 import type { FormationSection } from "../../lib/api";
 import { HandProfile, HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
@@ -10,6 +12,7 @@ import styles from "./ConductGuide.module.css";
 interface Props {
   bpm: number;
   beatsPerBar: number;
+  timeSignature: string;
   running: boolean;
   sections?: FormationSection[];
   totalDuration?: number;
@@ -17,25 +20,14 @@ interface Props {
 
 function meterOf(beats: number): Meter {
   if (beats === 1 || beats === 2 || beats === 3 || beats === 4) return beats;
-  // 6/8 is felt as two dotted-quarter pulses for the conductor's right hand.
   return 2;
-}
-
-function sectionAt(sections: FormationSection[] | undefined, seconds: number): FormationSection | null {
-  if (!sections?.length) return null;
-  let start = 0;
-  for (const section of sections) {
-    if (seconds < start + section.duration) return section;
-    start += section.duration;
-  }
-  return sections[sections.length - 1];
 }
 
 /**
  * 指挥时的实时提示。拍型、手型和左手意图都从项目的拍号与构型读出，
  * 使用和教学/评分相同的轨迹与手型数据，避免生成页一套、指挥页另一套。
  */
-export function ConductGuide({ bpm, beatsPerBar, running, sections, totalDuration }: Props) {
+export function ConductGuide({ bpm, beatsPerBar, timeSignature, running, sections, totalDuration }: Props) {
   const meter = meterOf(beatsPerBar);
   const [beat, setBeat] = useState(0);
   const [seconds, setSeconds] = useState(0);
@@ -47,23 +39,29 @@ export function ConductGuide({ bpm, beatsPerBar, running, sections, totalDuratio
       return;
     }
     const id = window.setInterval(() => {
-      const now = Math.max(0, sharedAudioEngine.musicSeconds());
+      const now = loopPosition(sharedAudioEngine.musicSeconds(), totalDuration);
       setSeconds(now);
-      setBeat(now / (60 / bpm));
+      setBeat(now * bpm / 60);
     }, 50);
     return () => window.clearInterval(id);
-  }, [running, bpm]);
+  }, [running, bpm, totalDuration]);
 
-  const section = useMemo(() => sectionAt(sections, seconds), [sections, seconds]);
-  const right = handTechnique("patterns", "right", meter, beat);
-  const leftId = section && section.intensity >= .68 ? "left-dynamics" : "independence";
-  const left = handTechnique(leftId, "left", meter, beat);
+  const position = useMemo(() => sectionPosition(sections ?? [], seconds), [sections, seconds]);
+  const section = position?.section;
+  const rightId = { 1: "one-beat", 2: "two-beat", 3: "three-beat", 4: "patterns" }[meter];
+  const right = handTechnique(rightId, "right", meter, beat);
+  // 左手跟随实际段落进度，不能每八拍自行翻掌，导致画面和提示方向相反。
+  const rising = position?.direction === "rise";
+  const falling = position?.direction === "fall";
+  const left = rising || falling
+    ? handTechnique("left-dynamics", "left", meter, (rising ? .4 : 4.4) + (position?.phase ?? 0) * 3.2)
+    : handTechnique("independence", "left", meter, beat);
   const inBar = (Math.floor(beat) % meter) + 1;
   const sectionText = section?.label ?? "保持稳定拍型";
-  const intensityText = section
-    ? section.intensity >= .68 ? "掌心向上，准备渐强" : section.intensity <= .32 ? "掌心向下，控制渐弱" : "左手托住，保持音色"
-    : "左手放松，先让右手稳定速度";
-  const durationText = totalDuration ? ` · ${Math.round(totalDuration)} 秒曲目` : "";
+  const intensityText = rising ? "托掌渐强" : falling ? "翻掌渐弱" : !section ? "放松静候"
+    : section.intensity >= .68 ? "保持强奏" : section.intensity <= .32 ? "保持轻奏" : "保持力度";
+  const leftNote = rising ? "掌心朝上，随乐句慢慢抬起。" : falling ? "掌心朝下，随乐句缓缓放低。" : left.notes[left.focus];
+  const durationText = totalDuration ? ` · ${clockTime(Math.floor(seconds))} / ${clockTime(totalDuration)}` : "";
 
   return (
     <aside className={styles.guide} aria-label="根据当前乐曲生成的指挥指导">
@@ -75,8 +73,8 @@ export function ConductGuide({ bpm, beatsPerBar, running, sections, totalDuratio
         <BeatPatternDemo meter={meter} bpm={bpm} playing={running} beat={running ? beat : 0} compact height={88} />
         <div className={styles.beatReadout}>
           <strong>{inBar}</strong>
-          <span>/ {beatsPerBar} 拍</span>
-          <small>{beatsPerBar === meter ? `${beatsPerBar}/4` : "6/8 · 两大拍"}{durationText}</small>
+          <span>/ {meter} 拍</span>
+          <small>{timeSignature === "6/8" ? "6/8 · 两大拍" : timeSignature}{durationText}</small>
         </div>
       </div>
       <div className={styles.hands}>
@@ -86,7 +84,7 @@ export function ConductGuide({ bpm, beatsPerBar, running, sections, totalDuratio
         </div>
         <div className={styles.handCard}>
           <div className={styles.handVisual}><HandProfile pose={left} highlight={left.focus} /></div>
-          <div><b>左手 · {intensityText}</b><span>{left.notes[left.focus]}</span></div>
+          <div><b>左手 · {intensityText}</b><span>{leftNote}</span></div>
         </div>
       </div>
     </aside>

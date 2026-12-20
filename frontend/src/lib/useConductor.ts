@@ -5,6 +5,7 @@ import { mixIntent, type GestureParams, type InstrumentRole } from "./gesture";
 import { VOLUME_GAMMA } from "./gestureConstants";
 import type { IntentSource } from "./intentSource";
 import { currentTake } from "./projectFlow";
+import { conductingPulse } from "./duration";
 
 export type ConductorStatus = "idle" | "requesting" | "waiting" | "active" | "nodata" | "error";
 
@@ -120,7 +121,7 @@ export function useConductor() {
       throw new Error(`音轨加载失败（${failed.join("、")}）。请到「浏览」重试。`);
     }
 
-    source.setBaseBpm(project.bpm);
+    source.setBaseBpm(conductingPulse(project.bpm, project.time_signature).bpm);
     // **先挂上再启动。** `stop()` 唯一够得着源的手段就是 `sourceRef`，晚一步挂，
     // 就等于 `source.start()` 那几秒里怎么点停止都没用。两种源的 `stop()` 都只是
     // 清 listener、对 null 做空操作，没启动就停是安全的。

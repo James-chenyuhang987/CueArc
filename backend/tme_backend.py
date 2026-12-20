@@ -18,8 +18,7 @@ ACE-Step 的两个关键能力：
     lego，调用方（project_gen.py）无需改动但要知道这个差异；
   - `repaint` 直接报错说明不支持，而不是悄悄返回一段无关音频。
 
-另外天琴返回的是 **MP3 整曲**，而项目要的是 `segment_duration` 那么长的
-WAV 片段，所以下载后用 ffmpeg 转码+裁剪（见 `_transcode`）。
+天琴返回整曲 MP3。按项目总时长转成 PCM WAV，再与本地生成走相同的长度校验。
 """
 from __future__ import annotations
 
@@ -40,9 +39,11 @@ import httpx
 try:
     from . import config
     from .config import get_instrument_spec
+    from .audio_utils import project_wav
 except Exception:
     import config
     from config import get_instrument_spec
+    from audio_utils import project_wav
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def build_tags(*, prompt: str, key: str, time_signature: str, bpm: int,
     # 3) 明确要纯器乐——天琴默认是"做歌"，不声明会唱出人声
     parts.append("instrumental only, no vocals, no singing")
 
-    # 4) 调号 / 拍号 / 速度 / 时长：用户在「生成」页高级面板设的项目级共享上下文。
+    # 4) 调号 / 拍号 / 速度 / 时长：项目级共享上下文。
     #    天琴听不到已有音轨，多件乐器能不能合得上全靠这几项文字对齐，必须逐项写。
     if key:
         parts.append(f"key of {key}")
@@ -114,7 +115,7 @@ def build_tags(*, prompt: str, key: str, time_signature: str, bpm: int,
     if bpm:
         parts.append(f"{int(bpm)}bpm, strict steady tempo")
     if duration:
-        parts.append(f"about {int(round(duration))} seconds long")
+        parts.append(f"{duration:g} seconds long")
 
     parts.append("orchestral studio recording, clean mix")
     return ", ".join(parts)
@@ -247,48 +248,25 @@ class TMEClient:
 
 
 def _transcode(audio: bytes, duration: float) -> bytes:
-    """MP3 整曲 → 裁到 duration 秒的 16-bit 单声道 WAV。
-
-    两个原因必须转：
-      1. project.add_take 一律按 .wav 存，而 audio_utils 用标准库 wave 读——
-         MP3 字节塞进 .wav 会让后续混音/波形直接报错。
-      2. 天琴返回的是完整曲子，项目要的是 segment_duration 那一小段；多轨
-         循环播放时长度不一致会散架。
-
-    没装 ffmpeg 时原样返回并告警——音频在浏览器里还能播（decodeAudioData 按
-    内容嗅探格式），只是 Python 侧的混音用不了。
-    """
-    if not shutil.which("ffmpeg"):
-        logger.warning("tme: 未找到 ffmpeg，跳过转码/裁剪，音频保持原始 MP3 格式")
-        return audio
-
-    seconds = max(1, int(round(duration or 16)))
-
-    # 输出必须落到真实文件而不是 pipe：WAV 的 RIFF/data 长度字段写在文件头，
-    # ffmpeg 要在写完后 seek 回去补。管道不可 seek，它只能写占位值，
-    # 结果就是头里的时长完全错乱（实测 16 秒的音频头写成 48695 秒），
-    # 波形渲染和浏览器解码都会受影响。
-    with tempfile.TemporaryDirectory() as tmp:
-        out_path = Path(tmp) / "out.wav"
-        try:
-            subprocess.run(
-                [
-                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                    "-i", "pipe:0",
-                    "-t", str(seconds),
-                    "-ac", "1",             # 单声道，和 audio_utils 的假设一致
-                    "-ar", "44100",
-                    "-c:a", "pcm_s16le",
-                    str(out_path),
-                ],
-                input=audio, capture_output=True, timeout=120, check=True,
-            )
-            return out_path.read_bytes()
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-            stderr = getattr(e, "stderr", b"") or b""
-            logger.warning("tme: ffmpeg 转码失败(%s)，保留原始音频: %s",
-                            type(e).__name__, stderr.decode("utf-8", "replace")[:300])
-            return audio
+    """按项目秒数转换。不能在解码失败时把 MP3 字节伪装成 WAV 保存。"""
+    if shutil.which("ffmpeg"):
+        # ffmpeg 需要可 seek 的文件才能填入准确的 WAV 长度。
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "out.wav"
+            try:
+                subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                     "-i", "pipe:0", "-t", str(duration), "-ac", "1", "-ar", "44100",
+                     "-c:a", "pcm_s16le", str(out_path)],
+                    input=audio, capture_output=True, timeout=120, check=True,
+                )
+                audio = out_path.read_bytes()
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+                logger.warning("tme: ffmpeg 转码失败，尝试本地解码 (%s)", type(exc).__name__)
+    try:
+        return project_wav(audio, duration, source="天琴", allow_mp3=True)
+    except (RuntimeError, OSError) as exc:
+        raise TMEError("无法解码天琴音频，请检查 ffmpeg 后重试。") from exc
 
 
 class TMEBackend:
@@ -311,7 +289,7 @@ class TMEBackend:
         task_id = await self._client.submit(tags=tags)
         url = await self._client.wait_result(task_id)
         audio = await self._client.download(url)
-        return _transcode(audio, duration)
+        return await asyncio.to_thread(_transcode, audio, duration)
 
     async def text2music(self, *, prompt, bpm, key, time_signature, duration,
                          lora_path=None, instrument_hint=None) -> bytes:

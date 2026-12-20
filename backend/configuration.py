@@ -192,11 +192,11 @@ def apply_template(template_id: str, project: dict) -> dict:
     for s in t["sections"]:
         sections.append({
             "id": _sid(), "kind": s["kind"], "label": s["label"],
-            "duration": round(total * s["ratio"], 2),
+            "duration": round(total * s["ratio"], 10),
             "intensity": s["intensity"], "shape": s.get("shape", "flat"),
             "is_climax": bool(s.get("is_climax")),
         })
-    sections = _normalize_durations(sections, total)
+    projectlib.normalize_durations(sections, total)
 
     instruments = []
     for i in t["instruments"]:
@@ -216,7 +216,8 @@ def apply_template(template_id: str, project: dict) -> dict:
         "created_by": "template", "source_template_id": template_id,
         "updated_at": projectlib._now(), "dirty": False,
         "global": {
-            "total_duration": total, "key": t["key"], "bpm": t["bpm"],
+            "total_duration": total, "key": t["key"],
+            "bpm": project["bpm"] if project.get("tempo_locked") else t["bpm"],
             "time_signature": t["time_signature"],
             "style_description": project.get("style_description") or t["description"],
             "global_prompt": t["global_prompt"], "mood_tags": list(t["mood_tags"]),
@@ -235,24 +236,6 @@ def _clamp(v, lo, hi, default):
         return max(lo, min(hi, float(v)))
     except (TypeError, ValueError):
         return default
-
-
-def _normalize_durations(sections: list[dict], total: float) -> list[dict]:
-    """按比例缩放到恰好等于 total，误差由最后一段吸收。
-
-    用缩放而不是截断：模型写「比例合理的结构」比写「正确的绝对秒数」靠谱得多 ——
-    它很容易忽略你只有 16 秒、按 3 分钟的常识去分段。缩放能保住它真正的产出，
-    截断会把 outro 整个切掉。
-    """
-    if not sections:
-        return sections
-    span = sum(max(0.1, s["duration"]) for s in sections)
-    k = total / span if span > 0 else 1.0
-    for s in sections:
-        s["duration"] = round(max(0.1, s["duration"]) * k, 2)
-    drift = round(total - sum(s["duration"] for s in sections), 2)
-    sections[-1]["duration"] = round(max(0.1, sections[-1]["duration"] + drift), 2)
-    return sections
 
 
 def _coverage_warnings(formation: dict) -> list[dict]:
@@ -274,6 +257,16 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
     total = projectlib.total_duration(project)
     warnings: list[dict] = []
 
+    # 手动保存必须保留分界、AI 局部改写和声部联动所用的 ID。
+    seen_ids = set()
+
+    def element_id(item):
+        value = item.get("id") if created_by == "manual" else None
+        if not isinstance(value, str) or not value or value in seen_ids:
+            value = _sid()
+        seen_ids.add(value)
+        return value
+
     # ---- 段落 ----
     raw_sections = raw.get("sections") or []
     sections = []
@@ -282,7 +275,7 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
         if dur is None and s.get("ratio") is not None:
             dur = _clamp(s["ratio"], 0, 1, 0.25) * total
         sections.append({
-            "id": _sid(),
+            "id": element_id(s),
             "kind": s.get("kind") if s.get("kind") in SECTION_KINDS else "main",
             "label": str(s.get("label") or s.get("kind") or "段落")[:20],
             "duration": max(0.1, _clamp(dur, 0.1, total * 4, total / max(1, len(raw_sections)))),
@@ -297,7 +290,7 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
                          "message": "未生成段落，已将全曲作为一个段落。"})
 
     before = sum(s["duration"] for s in sections)
-    sections = _normalize_durations(sections, total)
+    projectlib.normalize_durations(sections, total)
     if before > 0 and abs(before - total) / total > 0.05:
         warnings.append({
             "code": "duration_rescaled",
@@ -334,7 +327,7 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
         part += [1.0] * (n - len(part))
         role = inst.get("role") if inst.get("role") in ROLES else spec.get("role", "harmony")
         instruments.append({
-            "id": _sid(), "library_key": key,
+            "id": element_id(inst), "library_key": key,
             "display_name": str(inst.get("display_name") or spec["display_name"])[:20],
             "role": role, "family": spec.get("family", key),
             "tier": inst.get("tier") if inst.get("tier") in ("core", "climax", "accent") else "core",
@@ -370,7 +363,8 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
         "global": {
             "total_duration": total,
             "key": str(g.get("key") or project.get("key") or "D major"),
-            "bpm": int(_clamp(g.get("bpm") or project.get("bpm") or 80, 40, 220, 80)),
+            "bpm": (project["bpm"] if project.get("tempo_locked") else
+                    int(_clamp(g.get("bpm") or project.get("bpm") or 80, 40, 220, 80))),
             "time_signature": str(g.get("time_signature") or project.get("time_signature") or "4/4"),
             "style_description": str(g.get("style_description") or project.get("style_description") or ""),
             "global_prompt": str(g.get("global_prompt") or g.get("style_description") or ""),
@@ -457,7 +451,7 @@ async def generate_formation(project: dict, skeleton: dict) -> dict:
     try:
         raw = await llmlib.chat_json(_SYSTEM, _skeleton_prompt(project, skeleton, {
             "global": baseline["global"],
-            "sections": [{k: s[k] for k in ("kind", "label", "intensity", "shape", "is_climax")}
+            "sections": [{k: s[k] for k in ("kind", "label", "duration", "intensity", "shape", "is_climax")}
                          for s in baseline["sections"]],
             "instruments": [{"library_key": i["library_key"], "role": i["role"],
                              "tier": i["tier"], "participation": i["participation"]}
@@ -491,8 +485,9 @@ async def refine_formation(project: dict, formation: dict, instruction: str,
     if scope and scope.startswith("section:"):
         sid = scope.split(":", 1)[1]
         target = next((s for s in formation["sections"] if s["id"] == sid), None)
-        if target:
-            user += f"\n只修改「{target['label']}」这一段相关的内容，其余段落与全局属性保持不变。"
+        if not target:
+            raise llmlib.LLMError("选中的段落已更改，请重新选择。")
+        user += f"\n只修改「{target['label']}」这一段的情绪与乐器参与度，保留段落顺序和时长。"
 
     raw = await llmlib.chat_json(_SYSTEM, user)
     new = validate_and_repair(raw, project, created_by="llm",
@@ -502,12 +497,23 @@ async def refine_formation(project: dict, formation: dict, instruction: str,
     if scope and scope.startswith("section:"):
         sid = scope.split(":", 1)[1]
         new["global"] = formation["global"]
-        old_by_id = {s["id"]: s for s in formation["sections"]}
-        if sid in old_by_id and len(new["sections"]) == len(formation["sections"]):
-            merged = []
-            for old, fresh in zip(formation["sections"], new["sections"]):
-                merged.append(fresh if old["id"] == sid else old)
-            new["sections"] = merged
+        if len(new["sections"]) != len(formation["sections"]):
+            raise llmlib.LLMError("改写改变了段落数量，已保留原构型。请重试。")
+        idx = next(i for i, s in enumerate(formation["sections"]) if s["id"] == sid)
+        fresh = new["sections"][idx]
+        new["sections"] = list(formation["sections"])
+        # 单段改写只改变情绪与参与度，保留段名、边界和其它段的高潮标记。
+        new["sections"][idx] = {**target, "shape": fresh["shape"], "intensity": fresh["intensity"]}
+        by_key = {i["library_key"]: i for i in new["instruments"]}
+        new["instruments"] = []
+        for old in formation["instruments"]:
+            part = list(old["participation"])
+            if old["library_key"] in by_key and idx < len(part):
+                part[idx] = by_key[old["library_key"]]["participation"][idx]
+            new["instruments"].append({**old, "participation": part,
+                                       "prominence": round(sum(part) / max(1, len(part)), 2)})
+        # 整体答复中额外乐器、时长等的修复提示不适用于合并后的单段。
+        new["warnings"] = list(formation.get("warnings") or [])
     new["revision"] = formation.get("revision", 0)
-    new["dirty"] = formation.get("dirty", False)
+    new["dirty"] = True
     return new

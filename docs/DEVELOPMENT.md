@@ -32,7 +32,7 @@ npm --prefix frontend run dev
 | 本地写谱演奏 | 新建项目时选「写谱演奏」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
 | 本地音频生成 | 安装 [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5)，新建项目选「分轨生成」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
 | 语言模型 | 在「设置 → 生成 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
-| 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。音频转换用 ffmpeg，天琴模式不支持局部重绘。 |
+| 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。优先用 ffmpeg 转码，也可用支持 MP3 的 libsndfile。天琴模式不支持局部重绘。 |
 
 ### 语言模型连接测试
 
@@ -48,11 +48,15 @@ npm --prefix frontend run dev
 
 `GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
 
-### 生成页的时长与节拍
+### 项目时长、段落与节拍
 
-生成页的时长预设对应 16 秒、48 秒和 120/180 秒。项目把选择保存为 `duration_mode`，同时把秒数写入 `total_duration` 与兼容字段 `segment_duration`，每件乐器生成时都使用同一时长。`tempo_locked=true` 时，项目 BPM 会继续传给 ACE-Step，并追加严格固定速度的生成指令。写谱模式也使用同一 BPM。
+「文件」和「构型」共用 16、48、120、180 秒预设和自定义秒数输入。以 `total_duration` 为准，缺失时读 `segment_duration`，保存时同步两者和兼容分类 `duration_mode`。同一项目的手动编辑、时长更改和构型应用按顺序写入。模型响应期间若用户调整了时长或构型，旧响应会被拒绝。
 
-指挥页的实时指导根据项目 `time_signature` 选择 1–4 拍型，6/8 按两大拍显示。若项目有 `formation.sections`，左手提示按当前段落的强度切换为托住、渐强或渐弱，右手手型与教学页共用 `handTechnique` 和 `wristPatterns` 数据。
+更改时长时按累计比例调整 `formation.sections`，总和与 `formation.global.total_duration` 一致。应用构型不会反向覆盖项目秒数。仅同长度的音轨参与参考、试听和指挥，写谱蓝图也按时长保留。切回原时长可恢复原有音轨和分谱。分轨音频按采样帧对齐，模型返回的音频缺少超过 0.2 秒时保留原版本并提示重试。
+
+固定节拍会把项目 BPM 传给 ACE-Step，并补充稳定速度的生成指令。写谱按四分音符 BPM 和拍号分母计算每拍时长，末小节可以不完整。`score_blueprint.sections` 的 `start_bar` 和 `end_bar` 用于小节编排，`start_time` 和 `end_time` 保留精确秒数，规则写谱按音符起点应用强弱走向与各声部参与度。WAV、MIDI 和钢琴卷帘以 `exact_duration` 为终点。
+
+指挥页按播放进度对全曲秒数取模。6/8 拍的识别与演示统一按两大拍计算，大拍速度为项目 BPM 的三分之二。左手提示按当前段落的强度与走向切换为托住、渐强或渐弱。右手手型与教学页共用 `handTechnique` 和 `wristPatterns` 数据。
 
 分轨生成失败时保留原版本。未安装或自行管理服务时，可通过「生成演示音频」明确使用合成音轨。设置 `ALLOW_SYNTH_FALLBACK=0` 可隐藏演示选项，并禁用旧会话接口的合成回退。
 

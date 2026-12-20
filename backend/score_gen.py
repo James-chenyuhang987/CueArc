@@ -99,7 +99,8 @@ def blueprint_is_stale(project: dict) -> bool:
         return True
     fresh = composerlib.skeleton(project)
     return any(bp.get(k) != fresh[k]
-               for k in ("bpm", "key", "time_signature", "bars", "beats_per_bar", "sections", "style_description"))
+               for k in ("bpm", "key", "time_signature", "bars", "beats_per_bar", "exact_duration",
+                         "sections", "style_description"))
 
 
 async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dict:
@@ -112,6 +113,8 @@ async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dic
     async with _lock_for(project["project_id"]):
         # 等锁期间别人可能已经建好了，重新读一次盘再判断
         fresh = projectlib.load_project(project["project_id"])
+        if projectlib.total_duration(fresh) != projectlib.total_duration(project):
+            raise composerlib.ComposerError("乐曲时长已修改，请按最新时长重新生成。")
         if not blueprint_is_stale(fresh):
             project["score_blueprint"] = fresh["score_blueprint"]
             return fresh["score_blueprint"]
@@ -124,14 +127,9 @@ async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dic
         bp["revision"] = old_rev + 1
 
         latest["score_blueprint"] = bp
-        # 小节是真值，项目时长反过来对齐到整小节（见 M7 计划「小节是唯一真值」）。
-        # set_duration 会同时写 total_duration 和影子副本 segment_duration。
-        projectlib.set_duration(latest, bp["exact_duration"])
         projectlib.save_project(latest)
 
         project["score_blueprint"] = bp
-        project["total_duration"] = latest["total_duration"]
-        project["segment_duration"] = latest["segment_duration"]
         return bp
 
 
@@ -218,21 +216,25 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
     if not (math.isfinite(start_time) and math.isfinite(end_time) and 0 <= start_time < end_time):
         raise ValueError("请选择有效的重绘起止时间。")
     instrument = projectlib.get_instrument(project, instrument_id)
-    bp = await ensure_blueprint(project, composer)
     current = None
     for t in instrument.get("takes", []):
         if t["take_id"] == instrument.get("current_take_id"):
+            params = t.get("params") or {}
+            if any(params.get(k) is not None and params[k] != project.get(k)
+                   for k in ("bpm", "time_signature", "key")):
+                raise ValueError("这条分谱的速度、拍号或调性与当前设置不同。请恢复原设置或重新生成整轨，再局部重绘。")
             current = load_part(project["project_id"], t)
             break
     if current is None:
         raise ValueError("这件乐器还没有可重绘的谱子，先生成一次。")
 
+    bp = await ensure_blueprint(project, composer)
     bar_len = scorelib.bar_seconds(bp["bpm"], bp["beats_per_bar"],
                                    bp.get("beat_unit") or 4)
-    first = max(1, int(start_time // bar_len) + 1)
+    first = max(1, math.floor(start_time / bar_len + 1e-9) + 1)
     if first > bp["bars"] or start_time >= bp["exact_duration"]:
         raise ValueError("重绘起点超出了乐曲时长。")
-    last = min(int(bp["bars"]), max(first, int((end_time - 1e-6) // bar_len) + 1))
+    last = min(int(bp["bars"]), max(first, math.ceil(end_time / bar_len - 1e-9)))
 
     if seed is None:
         seed = (len(instrument.get("takes") or []) * 104729 + first * 31 + last) & 0x7FFFFFFF
@@ -273,6 +275,8 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
         "repairs": fresh["warnings"],
         "beat_grid": {"bpm": bp["bpm"], "beats_per_bar": bp["beats_per_bar"], "offset": 0.0},
         "bpm": bp["bpm"],
+        "key": bp["key"],
+        "time_signature": bp["time_signature"],
         "duration": bp["exact_duration"],
     })
     merged["take_id"] = take["take_id"]
@@ -295,7 +299,7 @@ def project_midi(project: dict) -> bytes:
         raise ValueError("还没有任何已生成的声部。")
     return midi_out.merged_midi(
         parts, bpm=bp["bpm"], beats_per_bar=bp["beats_per_bar"],
-        beat_unit=bp.get("beat_unit") or 4,
+        beat_unit=bp.get("beat_unit") or 4, end_beats=scorelib.duration_beats(bp),
     )
 
 

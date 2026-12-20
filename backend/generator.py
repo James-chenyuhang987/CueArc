@@ -12,7 +12,6 @@
 每次生成一个乐器 take。已有声部通过 multipart 上传给 ACE-Step。
 """
 import asyncio
-import io
 import json
 import logging
 import time
@@ -22,16 +21,16 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
-import numpy as np
-import soundfile as sf
 
 try:
     from .config import (ACESTEP_API_URL, ACESTEP_INFERENCE_STEPS, ACESTEP_USE_LM,
                          ALLOW_SYNTH_FALLBACK, get_instrument_spec)
+    from .audio_utils import project_wav
     from . import synth
 except Exception:
     from config import (ACESTEP_API_URL, ACESTEP_INFERENCE_STEPS, ACESTEP_USE_LM,
                         ALLOW_SYNTH_FALLBACK, get_instrument_spec)
+    from audio_utils import project_wav
     import synth
 
 logger = logging.getLogger(__name__)
@@ -74,31 +73,7 @@ _INSTRUMENT_LYRIC_TAGS = {
 
 
 def _project_wav(data: bytes, duration: Optional[float]) -> bytes:
-    """保留采样率和声道，转为 CueArc 混音器可读的 PCM16，并按项目时长裁剪。
-
-    ACE-Step 偶尔会返回接近满幅的峰值。逐轨播放时这类文件会在浏览器合奏或
-    指挥调大力度时产生刺耳削波，所以只在峰值超过 0.98 时轻微留出 0.92 的
-    余量，正常文件的动态范围保持不变。
-    """
-    with sf.SoundFile(io.BytesIO(data)) as src:
-        if not src.frames or src.format not in ("WAV", "WAVEX"):
-            raise ValueError("ACE-Step 没有返回有效的 WAV 音轨")
-        frames = src.frames if duration is None else min(src.frames, round(src.samplerate * duration))
-        if frames == src.frames and src.subtype == "PCM_16" and src.format == "WAV":
-            samples = src.read(frames, dtype="float32")
-            peak = float(np.max(np.abs(samples))) if samples.size else 0.0
-            if peak <= 0.98:
-                return data
-            samples *= 0.92 / peak
-        else:
-            samples = src.read(frames, dtype="float32")
-            peak = float(np.max(np.abs(samples))) if samples.size else 0.0
-            if peak > 0.98:
-                samples *= 0.92 / peak
-        out = io.BytesIO()
-        sf.write(out, samples, src.samplerate,
-                 format="WAV", subtype="PCM_16")
-        return out.getvalue()
+    return project_wav(data, duration, source="ACE-Step")
 
 
 class UnsupportedAdapterError(ValueError):

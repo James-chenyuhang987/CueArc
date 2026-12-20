@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
+import { DurationPicker } from "../../components/DurationPicker/DurationPicker";
 import { EmotionChart } from "../../components/EmotionChart/EmotionChart";
 import { keyName, roleNames } from "../../lib/musicLabels";
-import { api, type FormationTemplate, type MusicFormation, type SectionShape } from "../../lib/api";
-import { climaxWindow, rescaleSections, sectionStarts, totalDuration } from "../../lib/formation";
+import { api, type FormationTemplate, type MusicFormation, type FormationSection, type SectionShape } from "../../lib/api";
+import { climaxWindow, moveBoundary, sectionStarts, toggleClimax } from "../../lib/formation";
+import { clockTime, durationLabel, roundedSeconds, totalDuration } from "../../lib/duration";
+import { pendingWrites, writeProject } from "../../lib/projectWrites";
 import { useAppStore } from "../../state/store";
 import styles from "./FormationPage.module.css";
 
@@ -27,24 +30,45 @@ const TIER_LABEL: Record<string, string> = {
   core: "贯穿", climax: "高潮", accent: "点缀",
 };
 
-function fmt(sec: number): string {
-  const seconds = Math.round(sec);
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${s} 秒`;
+function SectionValue({ label, value, min, max, step, onCommit }: {
+  label: string; value: number; min: number; max: number; step: number; onCommit: (n: number) => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  return (
+    <input className={styles.number} aria-label={label} type="number" min={min} max={max} step={step}
+      value={editing ?? roundedSeconds(value)} onChange={(e) => setEditing(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setEditing(null);
+      }}
+      onBlur={(e) => {
+        const n = e.currentTarget.valueAsNumber;
+        if (editing !== null && Number.isFinite(n) && n !== roundedSeconds(value)) {
+          onCommit(Math.max(min, Math.min(max, n)));
+        }
+        setEditing(null);
+      }}
+    />
+  );
 }
 
 export function FormationPage() {
   const project = useAppStore((s) => s.project);
   const setProject = useAppStore((s) => s.setProject);
-  const refreshProject = useAppStore((s) => s.refreshProject);
+  const pendingInstruments = useAppStore((s) => s.pendingInstruments);
   const setActivePage = useAppStore((s) => s.setActivePage);
 
-  const applyRow = useRef<HTMLDivElement>(null);
+  const chart = useRef<HTMLElement>(null);
   const [templates, setTemplates] = useState<FormationTemplate[]>([]);
-  const [formation, setFormation] = useState<MusicFormation | null>(null);
+  const [draft, setDraft] = useState<MusicFormation | null>(null);
+  const draftRef = useRef<MusicFormation | null>(null);
+  const savingRef = useRef<MusicFormation | null>(null);
+  const [saveError, setSaveError] = useState("");
+  const formation = draft ?? project?.formation;
   const [llmReady, setLlmReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const [durationValid, setDurationValid] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -53,7 +77,7 @@ export function FormationPage() {
   const [moods, setMoods] = useState("");
   const [ensemble, setEnsemble] = useState("orchestral");
   const [climaxHint, setClimaxHint] = useState("");
-  const [templateId, setTemplateId] = useState<string>("");
+  const templateId = formation?.source_template_id ?? "";
   const [refineText, setRefineText] = useState("");
 
   useEffect(() => {
@@ -65,8 +89,10 @@ export function FormationPage() {
   }, []);
 
   useEffect(() => {
-    setFormation(project?.formation ?? null);
-    setTemplateId(project?.formation?.source_template_id ?? "");
+    draftRef.current = null;
+    setDraft(null);
+    setSelectedId(null);
+    setDurationValid(true);
     setStyle(project?.style_description ?? "");
   }, [project?.project_id]);
 
@@ -91,11 +117,49 @@ export function FormationPage() {
   }
 
 
+  const id = project.project_id;
+  const generating = project.instruments.some((inst) => pendingInstruments.has(inst.id));
+  const hasRecordings = project.instruments.some((inst) => inst.takes.length > 0);
+  const currentProject = () => {
+    const current = useAppStore.getState().project;
+    return current?.project_id === id ? current : null;
+  };
+
+  const changeDraft = (next: MusicFormation) => {
+    draftRef.current = next;
+    setDraft(next);
+  };
+
+  // 拖动时只更新本地预览，松手时保存。较早的响应不能清掉后一次编辑。
+  const saveDraft = () => {
+    const next = draftRef.current;
+    if (!next || next === savingRef.current) return;
+    savingRef.current = next;
+    setSaveError("");
+    void writeProject(id, async () => {
+      const saved = await api.saveFormation(id, next);
+      const current = currentProject();
+      if (current) setProject({ ...current, formation: saved });
+      if (next === draftRef.current) {
+        draftRef.current = null;
+        setDraft(null);
+        setSaveError("");
+      }
+    }).catch((e: Error) => {
+      if (next === draftRef.current) setSaveError(e.message || "请检查本机服务。");
+    }).finally(() => {
+      if (next === savingRef.current) savingRef.current = null;
+    });
+  };
+
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
     setError(null);
     try {
-      await fn();
+      saveDraft();
+      await pendingWrites(id);
+      if (!currentProject() || draftRef.current) return;
+      await writeProject(id, fn);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -103,99 +167,133 @@ export function FormationPage() {
     }
   };
 
-  const useTemplate = (id: string) =>
-    run("模板", async () => {
-      const fm = await api.applyFormationTemplate(project.project_id, id);
-      setTemplateId(id);
-      setSelectedId(null);
-      setFormation(fm);
-      await refreshProject();
-      applyRow.current?.scrollIntoView({ block: "nearest" });
-    });
+  const changeDuration = async (seconds: number) => {
+    // 数字输入框失焦和点击模板可能来自同一次点击。先入队，模板和应用会等本次保存。
+    setResizing(true);
+    setError(null);
+    try {
+      saveDraft();
+      await writeProject(id, async () => {
+        if (draftRef.current) throw new Error("请先保存段落，再调整时长。");
+        const updated = await api.updateProject(id, { total_duration: seconds });
+        if (currentProject()) setProject(updated);
+      });
+    } catch (e) {
+      setError("时长未修改。" + (e as Error).message);
+    } finally {
+      setResizing(false);
+    }
+  };
+
+  const showFormation = (fm: MusicFormation) => {
+    const current = currentProject();
+    if (!current) return;
+    setProject({ ...current, formation: fm });
+    setSelectedId(null);
+    requestAnimationFrame(() => chart.current?.scrollIntoView({ block: "nearest" }));
+  };
+
+  const useTemplate = (template: string) => run("模板", async () => {
+    showFormation(await api.applyFormationTemplate(id, template));
+  });
 
   const generate = () =>
     run("AI", async () => {
-      const fm = await api.generateFormation(project.project_id, {
+      showFormation(await api.generateFormation(id, {
         style_description: style || undefined,
         mood_tags: moods ? moods.split(/[、,，\s]+/).filter(Boolean) : undefined,
         ensemble_size: ensemble,
         climax_hint: climaxHint || undefined,
         template_id: templateId || undefined,
-      });
-      setSelectedId(null);
-      setFormation(fm);
-      await refreshProject();
-      applyRow.current?.scrollIntoView({ block: "nearest" });
+      }));
     });
 
   const refine = () =>
     run("改写", async () => {
       const scope = selectedSection ? `section:${selectedSection.id}` : undefined;
-      const fm = await api.refineFormation(project.project_id, refineText, scope);
-      setFormation(fm);
+      showFormation(await api.refineFormation(id, refineText, scope));
       setRefineText("");
-      await refreshProject();
     });
 
-  const persist = (next: MusicFormation) => {
-    setFormation(next);
-    api.saveFormation(project.project_id, next).catch(() => {});
+  const updateSection = (idx: number, patch: Partial<FormationSection>, preview = false) => {
+    const fm = draftRef.current ?? formation;
+    if (!fm) return;
+    const sections = fm.sections.map((s, i) => i === idx ? { ...s, ...patch } : s);
+    changeDraft({ ...fm, sections, dirty: true });
+    if (!preview) saveDraft();
   };
 
-  const onIntensity = (idx: number, v: number) => {
-    if (!formation) return;
-    const sections = formation.sections.map((s, i) => (i === idx ? { ...s, intensity: v } : s));
-    setFormation({ ...formation, sections, dirty: true });
+  const onBoundary = (idx: number, seconds: number, preview = false) => {
+    const fm = draftRef.current ?? formation;
+    if (!fm) return;
+    const sections = moveBoundary(fm.sections, idx, seconds);
+    if (sections === fm.sections) return;
+    changeDraft({ ...fm, sections, dirty: true });
+    if (!preview) saveDraft();
   };
 
-  const onBoundary = (idx: number, seconds: number) => {
-    if (!formation) return;
-    const sections = formation.sections.map((s) => ({ ...s }));
-    const prevEnd = starts[idx - 1];
-    const nextEnd = starts[idx] + sections[idx].duration;
-    const clamped = Math.max(prevEnd + 0.5, Math.min(nextEnd - 0.5, seconds));
-    sections[idx - 1].duration = clamped - prevEnd;
-    sections[idx].duration = nextEnd - clamped;
-    setFormation({ ...formation, sections, dirty: true });
-  };
-
-  const toggleClimax = (idx: number) => {
-    if (!formation) return;
-    const sections = formation.sections.map((s, i) =>
-      i === idx ? { ...s, is_climax: !s.is_climax } : s,
-    );
-    persist({ ...formation, sections, dirty: true });
+  const onClimax = (index: number) => {
+    const fm = draftRef.current ?? formation;
+    if (!fm) return;
+    changeDraft({ ...fm, sections: toggleClimax(fm.sections, index), dirty: true });
+    saveDraft();
   };
 
   const applyToGenerate = () =>
     run("应用", async () => {
-      if (formation) await api.saveFormation(project.project_id, formation);
-      const r = await api.applyFormation(project.project_id);
-      if (useAppStore.getState().project?.project_id !== project.project_id) return;
+      const r = await api.applyFormation(id);
+      if (!currentProject()) return;
       setProject(r.project);
       if (useAppStore.getState().activePage === "formation") setActivePage("generate");
     });
 
+  const status = (
+    <span className={styles.meta} role="status">
+      {!durationValid ? "请检查时长" : saveError ? "尚未保存" : draft || resizing ? "正在保存…" : "已保存"}
+    </span>
+  );
+
   return (
     <>
-      <PageHeader eyebrow="CueArc" title="构型" step="formation" meta={`${fmt(total)} · ${project.name}`} />
+      <PageHeader eyebrow="CueArc" title="构型" step="formation" meta={`${durationLabel(total)} · ${project.name}`} />
       <div className={styles.body}>
+        <section className={styles.card} id="tutorial-formation" tabIndex={-1}>
+          <DurationPicker key={id} seconds={total} onChange={changeDuration} onValidityChange={setDurationValid}
+            disabled={!!busy || resizing || generating} />
+          <div className={styles.cardHead}>
+            <p className={styles.lead}>
+              {generating ? "音轨生成完成后可调整时长。" : formation
+                ? "更改时长会按比例调整所有段落，保留强弱、高潮和配器。"
+                : "先定全曲时长，再选择配器模板或用 AI 安排段落。"}
+              {hasRecordings && " 新时长需要重新生成音轨，切回原时长可继续用原音轨。"}
+            </p>
+            {status}
+          </div>
+        </section>
+        {(error || saveError) && (
+          <div role="alert" className={styles.error}>
+            {saveError ? <>段落未保存。{saveError} <button className={styles.link} onClick={saveDraft}>重新保存</button></> : error}
+          </div>
+        )}
         <section className={styles.card}>
           <div className={styles.cardHead}>
-            <h2 className={styles.cardTitle} id="tutorial-formation" tabIndex={-1}>从模板开始</h2>
-            <button type="button" className={styles.link} disabled={!!busy} onClick={() => setActivePage("generate")}>
-              {project.instruments.length ? "沿用现有乐器" : "手动添加乐器"} →
-            </button>
+            <h2 className={styles.cardTitle}>配器模板</h2>
+            {!formation && (
+              <button type="button" className={styles.link} disabled={!!busy || !durationValid}
+                onClick={() => run("乐器", async () => setActivePage("generate"))}>
+                {project.instruments.length ? "沿用现有乐器" : "手动添加乐器"} →
+              </button>
+            )}
           </div>
-          <p className={styles.lead}>选一套配器，段落会按乐曲时长排列。</p>
+          {formation && <p className={styles.lead}>换模板会重新安排段落与配器，时长保持不变。</p>}
           <div className={styles.templates}>
             {templates.map((t) => (
-              <button key={t.id} aria-pressed={templateId === t.id} onClick={() => useTemplate(t.id)} disabled={!!busy}
+              <button key={t.id} aria-pressed={templateId === t.id} onClick={() => useTemplate(t.id)} disabled={!!busy || !durationValid || templateId === t.id}
                 className={`${styles.template} ${templateId === t.id ? styles.templateActive : ""}`}>
                 <strong>{t.name}</strong>
                 <span className={styles.templateMeta}>
-                  {keyName(t.key)} · {t.bpm} BPM · {t.time_signature} · {t.instrument_count} 件乐器
-                  {t.has_climax ? "" : " · 无高潮"}
+                  {keyName(t.key)} · {project.tempo_locked ? project.bpm : t.bpm} BPM · {t.time_signature}
+                  <small>{t.instrument_count} 件乐器{t.has_climax ? " · 含高潮" : ""}</small>
                 </span>
                 <span className={styles.templateDesc}>{t.description}</span>
               </button>
@@ -247,23 +345,22 @@ export function FormationPage() {
               </label>
             </div>
             <div className={styles.actions}>
-              <Button variant="primary" onClick={generate} disabled={!llmReady || !!busy}>
+              <Button variant="primary" onClick={generate} disabled={!llmReady || !!busy || !durationValid}>
                 {busy === "AI" ? "生成中…" : "生成构型"}
               </Button>
             </div>
           </div>
         </details>
 
-        {error && <div role="alert" className={styles.error}>{error}</div>}
 
         {formation && (
           <>
             {/* ---- 情绪柱状图 ---- */}
-            <section className={styles.card}>
+            <section className={styles.card} ref={chart}>
               <div className={styles.cardHead}>
                 <h2 className={styles.cardTitle}>乐曲情绪</h2>
                 <span className={styles.meta}>
-                  {climax ? `高潮 ${fmt(climax.start)} – ${fmt(climax.end)}` : "未标记高潮"}
+                  {climax ? `高潮 ${clockTime(climax.start)} – ${clockTime(climax.end)}` : "未标记高潮"}
                 </span>
               </div>
               <EmotionChart
@@ -272,8 +369,10 @@ export function FormationPage() {
                 timeSignature={formation.global.time_signature}
                 selectedSection={selectedIndex < 0 ? null : selectedIndex}
                 onSelectSection={(i) => setSelectedId(i === null ? null : formation.sections[i]?.id ?? null)}
-                onIntensityChange={onIntensity}
-                onBoundaryChange={onBoundary}
+                disabled={!!busy || resizing || !durationValid}
+                onIntensityChange={(i, v) => updateSection(i, { intensity: roundedSeconds(v) }, true)}
+                onBoundaryChange={(i, seconds) => onBoundary(i, seconds, true)}
+                onEditEnd={saveDraft}
               />
               {formation.warnings.length > 0 && (
                 <ul className={styles.warnings}>
@@ -282,38 +381,56 @@ export function FormationPage() {
               )}
             </section>
 
-            <div className={styles.footer} ref={applyRow}>
-              <Button variant="primary" onClick={applyToGenerate} disabled={!!busy}>
-                {busy === "应用" ? "应用中…" : "应用到生成页"}
-              </Button>
-              <span className={styles.meta}>
-                应用后会更新项目的调性、拍号、速度、时长、风格和乐器。
-              </span>
-            </div>
-            {/* ---- 段落 ---- */}
             <section className={styles.card}>
-              <h2 className={styles.cardTitle}>段落</h2>
-              <table className={styles.table}>
-                <thead>
-                  <tr><th>段落</th><th>起止</th><th>强度</th><th>走向</th><th>高潮</th></tr>
-                </thead>
-                <tbody>
-                  {formation.sections.map((s, i) => (
-                    <tr key={s.id} className={selectedId === s.id ? styles.rowSel : ""}
-                        onClick={() => setSelectedId(s.id)}>
-                      <td>{s.label}</td>
-                      <td className={styles.mono}>{fmt(starts[i])} – {fmt(starts[i] + s.duration)}</td>
-                      <td className={styles.mono}>{s.intensity.toFixed(2)}</td>
-                      <td>{shapeNames[s.shape] ?? s.shape}</td>
-                      <td>
-                        <button className={styles.toggle} aria-label={`${s.label}设为高潮`} aria-pressed={s.is_climax} onClick={(e) => { e.stopPropagation(); toggleClimax(i); }}>
-                          {s.is_climax ? "是" : "—"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className={styles.cardHead}>
+                <h2 className={styles.cardTitle}>段落</h2>
+                <span className={styles.summary}>{formation.sections.length} 段 · 全曲 {clockTime(total)}</span>
+              </div>
+              <p className={styles.lead}>修改结束时间，下一段会接着开始。末段固定到曲终。高潮可连续多段，点选不相邻的段落会移动高潮。</p>
+              <fieldset disabled={!!busy || resizing || !durationValid} className={styles.editor}>
+                <table className={styles.table} aria-label="段落时间与强度">
+                  <thead>
+                    <tr><th>段落</th><th>起止</th><th>结束（秒）</th><th>时长</th><th>强度</th><th>走向</th><th>高潮</th></tr>
+                  </thead>
+                  <tbody>
+                    {formation.sections.map((s, i, sections) => (
+                      <tr key={s.id} className={selectedId === s.id ? styles.rowSel : ""}
+                          onClick={() => setSelectedId(s.id)}>
+                        <td>{s.label}</td>
+                        <td className={styles.mono}>{clockTime(starts[i])} – {clockTime(starts[i + 1] ?? total)}</td>
+                        <td data-label="结束（秒）">
+                          {i === sections.length - 1 ? (
+                            <span className={styles.end}>{roundedSeconds(total)} 秒</span>
+                          ) : (
+                            <SectionValue label={`${s.label}结束时间（秒）`} value={starts[i + 1]}
+                              min={roundedSeconds(starts[i] + Math.min(0.5, s.duration))}
+                              max={roundedSeconds(starts[i + 1] + Math.max(0, sections[i + 1].duration - 0.5))}
+                              step={0.01} onCommit={(v) => onBoundary(i + 1, v)} />
+                          )}
+                        </td>
+                        <td className={styles.mono} data-label="时长">{roundedSeconds(s.duration)} 秒</td>
+                        <td data-label="强度">
+                          <SectionValue label={`${s.label}强度`} value={s.intensity} min={0} max={1} step={0.01}
+                            onCommit={(v) => updateSection(i, { intensity: roundedSeconds(v) })} />
+                        </td>
+                        <td data-label="走向">
+                          <select className={styles.shape} aria-label={`${s.label}走向`} value={s.shape}
+                            onChange={(e) => updateSection(i, { shape: e.target.value as SectionShape })}>
+                            {Object.entries(shapeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                          </select>
+                        </td>
+                        <td data-label="高潮">
+                          <button type="button" className={styles.toggle} aria-label={`${s.label}设为高潮`}
+                            aria-pressed={s.is_climax} onClick={() => onClimax(i)}>
+                            {s.is_climax ? "是" : "—"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </fieldset>
+              {status}
             </section>
 
             {/* ---- 编配 ---- */}
@@ -322,11 +439,12 @@ export function FormationPage() {
               <p className={styles.lead}>
                 数字表示乐器在该段的参与程度。0 为休止，1 为完全参与。
               </p>
-              <table className={styles.table}>
+              <div className={styles.scroller} tabIndex={0} aria-label="乐器与各段参与度">
+              <table className={styles.table} aria-label="分段编配">
                 <thead>
                   <tr>
                     <th>乐器</th><th>声部</th><th>定位</th>
-                    {formation.sections.map((s) => <th key={s.id} className={styles.num}>{s.label}</th>)}
+                    {formation.sections.map((s, i) => <th key={s.id} className={styles.num}>{s.label}<small>{clockTime(starts[i])}</small></th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -347,24 +465,34 @@ export function FormationPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </section>
 
-            {/* ---- 改写 ---- */}
-            <section className={styles.card}>
+            {llmReady && <section className={styles.card}>
               <h2 className={styles.cardTitle}>用 AI 调整构型</h2>
               <p className={styles.lead}>
                 {selectedSection
-                  ? `当前选中「${selectedSection.label}」。`
+                  ? <>只调整「{selectedSection.label}」的强弱、走向和乐器参与度。<button type="button"
+                      className={styles.link} onClick={() => setSelectedId(null)}>改为全曲</button></>
                   : "当前将调整全曲。点击情绪图或段落表，可指定一段。"}
               </p>
               <div className={styles.refineRow}>
                 <input value={refineText} onChange={(e) => setRefineText(e.target.value)}
                   placeholder="例如，让弦乐在高潮前逐渐增强" />
-                <Button onClick={refine} disabled={!llmReady || !refineText.trim() || !!busy}>
+                <Button onClick={refine} disabled={!llmReady || !refineText.trim() || !!busy || !durationValid}>
                   {busy === "改写" ? "改写中…" : "改写"}
                 </Button>
               </div>
-            </section>
+            </section>}
+
+            <div className={styles.footer}>
+              <span className={styles.meta}>
+                {durationLabel(total)} · {formation.sections.length} 段 · {formation.instruments.length} 件乐器
+              </span>
+              <Button variant="primary" onClick={applyToGenerate} disabled={!!busy || generating || !durationValid}>
+                {busy === "应用" ? "应用中…" : "应用到生成页"}
+              </Button>
+            </div>
           </>
         )}
       </div>

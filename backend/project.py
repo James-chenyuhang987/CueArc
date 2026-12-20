@@ -11,8 +11,10 @@ generate/regenerate/repaint 都追加一个新 take，不覆盖旧的），curre
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -41,7 +43,7 @@ PROJECT_DEFAULTS: dict = {
     # 模式三「符号乐谱」：全曲共用的和声/段落蓝图，见 backend/score_gen.py。
     # 各声部的音符不在这里，落在 PROJECTS_DIR/{id}/scores/{take_id}.json。
     "score_blueprint": None,
-    # 生成页的时长预设。旧项目没有这个字段时按短乐曲兼容。
+    # 预设由项目的实际总时长推导，旧项目仍保留原秒数。
     "duration_mode": "short",
     "tempo_locked": False,
 }
@@ -58,9 +60,13 @@ INSTRUMENT_DEFAULTS: dict = {
 
 
 def duration_mode_for(seconds: float) -> str:
-    """把秒数映射到生成页的三个预设，兼容旧调用方只传时长的情况。"""
+    """兼容旧版三档分类，界面按实际秒数区分预设与自定义时长。"""
     value = float(seconds or 16)
     return "long" if value >= 100 else "medium" if value >= 32 else "short"
+
+
+def _preset_seconds(mode: Optional[str]) -> float:
+    return {"short": 16.0, "medium": 48.0, "long": 120.0}.get(mode, 16.0)
 
 
 def _now() -> str:
@@ -86,11 +92,125 @@ def total_duration(project: dict) -> float:
     return float(v if v is not None else 16.0)
 
 
-def set_duration(project: dict, seconds: float) -> None:
-    """写时长。两个字段一起写，保证影子副本不漂移。"""
+def normalize_durations(sections: list[dict], total: float) -> list[dict]:
+    """按累计比例移动分界，给每一段留出空间。保留原段落及其编配的对应关系。"""
+    if not sections:
+        return sections
+    weights = [float(s.get("duration") or 0) for s in sections]
+    if all(w > 0 for w in weights) and math.isclose(sum(weights), total, abs_tol=1e-8):
+        return sections
+    weights = [w if math.isfinite(w) and w > 0 else 0.1 for w in weights]
+    minimum = min(0.1, total / len(sections))
+    scale = total / sum(weights)
+    cursor = elapsed = 0.0
+    for i, (section, weight) in enumerate(zip(sections, weights)):
+        elapsed += weight
+        remaining = len(sections) - i - 1
+        end = min(total - minimum * remaining, max(cursor + minimum, elapsed * scale))
+        if not remaining:
+            end = total
+        # 不按界面显示精度取整，避免从长曲缩短、再切回时损失手动分界。
+        section["duration"] = round(end - cursor, 10)
+        cursor = end
+    return sections
+
+
+def _align_takes(project: dict, previous: float, seconds: float) -> bool:
+    """只让同长度的版本参与参考、合奏和指挥。切回原时长时恢复对应版本。"""
+    changed = False
+    for inst in project.get("instruments", []):
+        takes = inst.get("takes") or []
+        if not takes:
+            continue
+        matching = []
+        for take in takes:
+            params = take.setdefault("params", {})
+            # 早期局部重绘未记时长。首次改长度前补记，避免随后把短音轨当成长音轨。
+            if not isinstance(params.get("duration"), (int, float)):
+                # 有些旧项目已经改过时长，重绘版没有元数据时优先取 WAV 文件头。
+                params["duration"] = previous
+                if take.get("audio_file") and project.get("project_id"):
+                    path = takes_dir(project["project_id"], inst["id"]) / take["audio_file"]
+                    try:
+                        with wave.open(str(path), "rb") as wav:
+                            actual = wav.getnframes() / wav.getframerate()
+                            if abs(actual - previous) > 0.2:
+                                params["duration"] = actual
+                    except (OSError, EOFError, wave.Error):
+                        pass
+                changed = True
+            if math.isclose(params["duration"], seconds, abs_tol=1e-4):
+                matching.append(take["take_id"])
+        current = inst.get("current_take_id")
+        if current not in matching and (current or matching):
+            inst["current_take_id"] = matching[-1] if matching else None
+            changed = True
+    return changed
+
+
+def set_duration(project: dict, seconds: float) -> bool:
+    """项目秒数是唯一依据。改时长和读取旧项目用同一条路径对齐构型与可播放版本。"""
     seconds = float(seconds)
-    project["total_duration"] = seconds
-    project["segment_duration"] = seconds
+    previous = total_duration(project)
+    fields = {"total_duration": seconds, "segment_duration": seconds,
+              "duration_mode": duration_mode_for(seconds)}
+    changed = any(project.get(k) != v for k, v in fields.items())
+    project.update(fields)
+    formation = project.get("formation")
+    if formation:
+        g = formation.setdefault("global", {})
+        sections = formation.get("sections") or []
+        before = [s.get("duration") for s in sections]
+        normalize_durations(sections, seconds)
+        if g.get("total_duration") != seconds or before != [s["duration"] for s in sections]:
+            g["total_duration"] = seconds
+            formation["warnings"] = [w for w in formation.get("warnings", [])
+                                     if w.get("code") != "duration_rescaled"]
+            changed = True
+        # 已应用构型的全局参数以项目为准。加载旧文件、从界面修改和直接写谱都走这里，
+        # 否则下次只改时长并应用构型时，模板的旧拍号会覆盖实际分谱的拍号。
+        if formation.get("revision") and not formation.get("dirty"):
+            for key in ("key", "bpm", "time_signature", "style_description"):
+                field = "global_prompt" if key == "style_description" else key
+                if key in project and project[key] != g.get(field):
+                    g[field] = project[key]
+                    if key == "style_description":
+                        g[key] = project[key]
+                    changed = True
+
+    # 写谱项目切换长度时也要切换乐谱，不能拿上一首的蓝图导出当前声部。
+    bp = project.get("score_blueprint")
+    if bp and bp.get("exact_duration") and not math.isclose(bp["exact_duration"], seconds, abs_tol=1e-4):
+        project.setdefault("previous_blueprints", {})[str(float(bp["exact_duration"]))] = bp
+        project["score_blueprint"] = None
+        changed = True
+    history = project.get("previous_blueprints") or {}
+    if not project.get("score_blueprint") and str(seconds) in history:
+        project["score_blueprint"] = history.pop(str(seconds))
+        changed = True
+    return _align_takes(project, previous, seconds) or changed
+
+
+def _align_legacy_formation(project: dict) -> bool:
+    """旧版应用后仍用模板自己的乐器 ID，并可能保留 dirty 标记。仅修复已落地的配器。"""
+    formation = project.get("formation") or {}
+    parts = formation.get("instruments") or []
+    order = project.get("generation_order") or []
+    if not formation.get("revision") or not parts or len(order) != len(parts):
+        return False
+    if [part.get("id") for part in parts] == order:
+        return False
+    by_id = {inst["id"]: inst for inst in project["instruments"]}
+    for part, iid in zip(parts, order):
+        inst = by_id.get(iid)
+        if not inst or any(part.get(k) != inst.get(k) for k in ("library_key", "role", "participation", "tier")):
+            return False
+    for part, iid in zip(parts, order):
+        part["id"] = iid
+    # 旧版的高级设置只写在项目上。回到构型调整长度时要保留这些设置。
+    if not formation.get("dirty") or formation.get("created_by") == "manual":
+        formation["dirty"] = False
+    return True
 
 
 def migrate_project(project: dict) -> bool:
@@ -100,32 +220,22 @@ def migrate_project(project: dict) -> bool:
     不需要单独的批处理脚本。
     """
     changed = False
-    missing_duration_mode = "duration_mode" not in project
 
     for k, v in PROJECT_DEFAULTS.items():
         if k not in project:
             project[k] = [] if isinstance(v, list) else ({} if isinstance(v, dict) else v)
             changed = True
 
-    # total_duration 的默认值是 None，上面那轮只是把 key 补上，真正的取值在这里。
-    if project.get("total_duration") is None:
-        project["total_duration"] = float(project.get("segment_duration") or 16.0)
-        changed = True
-    # 影子副本对齐（老项目里两者本来就相等，这里主要防手工改过 JSON 的情况）
-    if project.get("segment_duration") != project["total_duration"]:
-        project["segment_duration"] = project["total_duration"]
-        changed = True
-
-    if missing_duration_mode:
-        seconds = float(project.get("total_duration") or 16)
-        project["duration_mode"] = duration_mode_for(seconds)
-        changed = True
-
     for inst in project.get("instruments", []):
         for k, v in INSTRUMENT_DEFAULTS.items():
             if k not in inst:
                 inst[k] = [] if isinstance(v, list) else ({} if isinstance(v, dict) else v)
                 changed = True
+
+    if _align_legacy_formation(project):
+        changed = True
+    if set_duration(project, total_duration(project)):
+        changed = True
 
     if project.get("schema_version") != SCHEMA_VERSION:
         project["schema_version"] = SCHEMA_VERSION
@@ -150,7 +260,7 @@ def take_score_path(project_id: str, take: dict) -> Optional[Path]:
 
 
 def create_project(style_description: str, key: str = "D major", bpm: int = 80,
-                    time_signature: str = "4/4", segment_duration: float = 16.0,
+                    time_signature: str = "4/4", segment_duration: Optional[float] = None,
                     name: str = "", generation_mode: str = "multitrack",
                     duration_mode: Optional[str] = None, tempo_locked: bool = False) -> dict:
     project_id = _short_id()
@@ -166,9 +276,8 @@ def create_project(style_description: str, key: str = "D major", bpm: int = 80,
         **{k: ([] if isinstance(v, list) else v) for k, v in PROJECT_DEFAULTS.items()},
     }
     project["generation_mode"] = generation_mode
-    project["duration_mode"] = duration_mode if duration_mode in {"short", "medium", "long"} else duration_mode_for(segment_duration)
     project["tempo_locked"] = bool(tempo_locked)
-    set_duration(project, segment_duration)
+    set_duration(project, segment_duration if segment_duration is not None else _preset_seconds(duration_mode))
     save_project(project)
     return project
 
@@ -252,16 +361,17 @@ def update_settings(project: dict, **fields) -> dict:
     allowed = {
         "style_description", "key", "bpm", "time_signature", "name",
         "generation_mode", "formation", "generation_order",
-        "duration_mode", "tempo_locked",
+        "tempo_locked",
     }
     for k, v in fields.items():
         if k in allowed and v is not None:
             project[k] = v
-    # 时长走 set_duration，保证 total_duration 与影子副本 segment_duration 一起写。
-    for k in ("total_duration", "segment_duration"):
-        if fields.get(k) is not None:
-            set_duration(project, fields[k])
-            break
+    seconds = fields.get("total_duration")
+    if seconds is None:
+        seconds = fields.get("segment_duration")
+    if seconds is None and fields.get("duration_mode") and fields["duration_mode"] != project.get("duration_mode"):
+        seconds = _preset_seconds(fields["duration_mode"])
+    set_duration(project, seconds if seconds is not None else total_duration(project))
     save_project(project)
     return project
 
@@ -304,6 +414,7 @@ def add_take(project: dict, instrument_id: str, audio_bytes: bytes,
     audio_file = f"{take_id}.wav"
     (d / audio_file).write_bytes(audio_bytes)
 
+    params.setdefault("duration", total_duration(project))
     take = {
         "take_id": take_id,
         "created_at": _now(),
@@ -317,7 +428,8 @@ def add_take(project: dict, instrument_id: str, audio_bytes: bytes,
         (d / audio_file).unlink(missing_ok=True)
         raise
     instrument["takes"].append(take)
-    instrument["current_take_id"] = take_id
+    if math.isclose(total_duration(project), params["duration"], abs_tol=1e-4):
+        instrument["current_take_id"] = take_id
     return take
 
 
@@ -336,7 +448,8 @@ def _merge_take(project_id: str, instrument_id: str, take: dict) -> None:
     inst = get_instrument(fresh, instrument_id)
     inst["takes"] = [t for t in inst["takes"] if t.get("take_id") != take["take_id"]]
     inst["takes"].append(take)
-    inst["current_take_id"] = take["take_id"]
+    if math.isclose(total_duration(fresh), take["params"]["duration"], abs_tol=1e-4):
+        inst["current_take_id"] = take["take_id"]
     save_project(fresh)
 
 

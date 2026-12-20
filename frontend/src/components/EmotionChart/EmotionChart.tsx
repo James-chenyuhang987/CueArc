@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormationSection } from "../../lib/api";
 import { emotionBars, sectionStarts, sectionsSpan } from "../../lib/formation";
+import { clockTime } from "../../lib/duration";
 import styles from "./EmotionChart.module.css";
 import { canvasFont } from "../../lib/canvasFont";
 
@@ -15,8 +16,7 @@ import { canvasFont } from "../../lib/canvasFont";
  * 第二真源，一致性就守不住了。段落边界的调整是另一个手势（底部把手）。
  *
  * 拖动**不反向改编配** —— 用户把某段拉高了，系统不会自动往里加乐器。那种「我只是想
- * 看看」却被改掉编配的行为最招人烦。取而代之的是段落上方浮出一个「按新强度重编这一段」
- * 按钮，点了才走局部重问，主动权在用户手里。
+ * 看看」却被改掉编配的行为最招人烦。只有在选定段落后主动点「改写」，才会请模型调整配器。
  */
 
 interface Props {
@@ -27,6 +27,8 @@ interface Props {
   onIntensityChange?: (sectionIndex: number, intensity: number) => void;
   /** 拖动底部把手改段落边界（秒） */
   onBoundaryChange?: (boundaryIndex: number, seconds: number) => void;
+  onEditEnd?: () => void;
+  disabled?: boolean;
   selectedSection?: number | null;
   onSelectSection?: (index: number | null) => void;
   height?: number;
@@ -37,15 +39,9 @@ const PAD_R = 12;
 const PAD_T = 14;
 const HANDLE_H = 22;
 
-function fmtTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${s}s`;
-}
-
 export function EmotionChart({
   sections, bpm, timeSignature,
-  onIntensityChange, onBoundaryChange,
+  onIntensityChange, onBoundaryChange, onEditEnd, disabled,
   selectedSection, onSelectSection, height = 220,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -147,15 +143,22 @@ export function EmotionChart({
       // 段落边界把手
       sections.forEach((s, i) => {
         if (i === 0) return;
-        ctx.fillStyle = grid;
-        ctx.fillRect(x(starts[i]) - 3, PAD_T + plotH + 3, 6, 10);
+        ctx.fillStyle = label;
+        ctx.fillRect(x(starts[i]) - 3, PAD_T + plotH + 3, 2, 13);
+        ctx.fillRect(x(starts[i]) + 1, PAD_T + plotH + 3, 2, 13);
       });
 
       // 时间刻度
       ctx.fillStyle = label;
       ctx.font = canvasFont(10);
-      ctx.fillText("0s", PAD_L, PAD_T - 4);
-      const tt = fmtTime(total);
+      ctx.fillText("0:00", PAD_L, PAD_T - 4);
+      const ticks = plotW >= 460 ? 4 : 2;
+      for (let i = 1; i < ticks; i++) {
+        const pos = total * i / ticks;
+        const label = clockTime(pos);
+        ctx.fillText(label, x(pos) - ctx.measureText(label).width / 2, PAD_T - 4);
+      }
+      const tt = clockTime(total);
       ctx.fillText(tt, w - PAD_R - ctx.measureText(tt).width, PAD_T - 4);
     }
   }, [sections, bars, starts, total, hover, selectedSection]);
@@ -175,7 +178,7 @@ export function EmotionChart({
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (total <= 0) return;
+    if (disabled || total <= 0 || !e.isPrimary || e.button !== 0) return;
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
     const localY = e.clientY - rect.top;
@@ -198,6 +201,7 @@ export function EmotionChart({
       return;
     }
 
+    if (t < 0 || t > total || localY < PAD_T) return;
     const idx = sectionAt(t);
     onSelectSection?.(idx);
     dragRef.current = { kind: "bar", index: idx };
@@ -225,8 +229,10 @@ export function EmotionChart({
   };
 
   const endDrag = (e: React.PointerEvent) => {
+    if (!dragRef.current) return;
     dragRef.current = null;
-    canvasRef.current?.releasePointerCapture(e.pointerId);
+    if (canvasRef.current?.hasPointerCapture(e.pointerId)) canvasRef.current.releasePointerCapture(e.pointerId);
+    onEditEnd?.();
   };
 
   if (total <= 0) {
@@ -236,6 +242,7 @@ export function EmotionChart({
   return (
     <div className={styles.wrap}>
       <canvas
+        aria-label={`全曲情绪 0:00 至 ${clockTime(total)}，也可在段落表中编辑`}
         ref={canvasRef}
         className={styles.canvas}
         style={{ height }}
@@ -243,6 +250,7 @@ export function EmotionChart({
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
         onPointerLeave={() => setHover(null)}
       />
       <p className={styles.hint}>

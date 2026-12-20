@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
+import { DurationPicker } from "../../components/DurationPicker/DurationPicker";
+import { durationOptions, durationLabel, totalDuration } from "../../lib/duration";
 import { api, type GenerationMode, type Project, type RenderProgress, type RepertoireItem } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { resumeStep } from "../../lib/projectFlow";
+import { pendingWrites } from "../../lib/projectWrites";
 import { useAppStore } from "../../state/store";
 import styles from "./FilePage.module.css";
 
@@ -38,6 +41,7 @@ export function FilePage() {
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
 
   // 随程序附带的真实曲目。和「已有项目」并列摆，卡片样式一样 —— 对用户来说
@@ -47,15 +51,21 @@ export function FilePage() {
   const [importProgress, setImportProgress] = useState<RenderProgress | null>(null);
 
   const [name, setName] = useState("");
-  const [totalDuration, setTotalDuration] = useState(16);
+  const [seconds, setSeconds] = useState<number>(durationOptions[0].seconds);
+  const [durationValid, setDurationValid] = useState(true);
   const [mode, setMode] = useState<GenerationMode>("multitrack");
   const { health, status } = useGenerationHealth();
 
   const loadProjects = async () => {
     setLoading(true);
+    setLoadError("");
     try {
+      const previous = useAppStore.getState().project;
+      if (previous) await pendingWrites(previous.project_id);
       const { projects } = await api.listProjects();
       setProjects(projects);
+    } catch (e) {
+      setLoadError((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -105,7 +115,7 @@ export function FilePage() {
   };
 
   const handleCreate = async () => {
-    if (creating || importing) return;
+    if (creating || importing || !durationValid) return;
     setCreating(true);
     try {
       const project = await api.createProject({
@@ -114,7 +124,7 @@ export function FilePage() {
         key: DEFAULT_KEY,
         bpm: DEFAULT_BPM,
         time_signature: DEFAULT_TIME_SIGNATURE,
-        segment_duration: totalDuration,
+        total_duration: seconds,
         generation_mode: mode,
       });
       openProject(project);
@@ -138,17 +148,8 @@ export function FilePage() {
             <input id="tutorial-file" aria-label="项目名称" value={name} onChange={(e) => setName(e.target.value)} placeholder="例如《林间清晨》" />
           </div>
 
-          <div className={styles.field}>
-            <span className="field-label">乐曲总时长（秒）</span>
-            <input
-              type="number"
-              aria-label="乐曲总时长（秒）"
-              min={4}
-              max={120}
-              value={totalDuration}
-              onChange={(e) => setTotalDuration(Number(e.target.value))}
-            />
-          </div>
+          <DurationPicker seconds={seconds} onChange={setSeconds} onValidityChange={setDurationValid}
+            disabled={creating || !!importing} />
 
           {/* 生成方式建完就锁死，所以放在这里而不是「生成」页 */}
           <div className={styles.field}>
@@ -179,7 +180,7 @@ export function FilePage() {
             )}
           </div>
 
-          <Button variant="primary" disabled={creating || !!importing} onClick={handleCreate}>
+          <Button variant="primary" disabled={creating || !!importing || !durationValid} onClick={handleCreate}>
             {creating ? "创建中…" : "创建项目"}
           </Button>
         </div>
@@ -239,6 +240,10 @@ export function FilePage() {
           </p>
           {loading ? (
             <div className={styles.empty}>加载中…</div>
+          ) : loadError ? (
+            <div className={styles.empty} role="alert">
+              无法读取最新项目。{loadError} <Button onClick={loadProjects}>重试</Button>
+            </div>
           ) : projects.length === 0 ? (
             <div className={styles.empty}>还没有项目。可新建项目，也可打开一首内置曲目。</div>
           ) : (
@@ -250,7 +255,7 @@ export function FilePage() {
                   </h3>
                   {p.style_description && <p className={styles.cardDesc}>{p.style_description}</p>}
                   <div className={styles.cardChips}>
-                    <span className="mono-chip">{p.segment_duration} 秒</span>
+                    <span className="mono-chip">{durationLabel(totalDuration(p))}</span>
                     <span className="mono-chip">{keyName(p.key)}</span>
                     <span className="mono-chip">{p.bpm} BPM</span>
                   </div>

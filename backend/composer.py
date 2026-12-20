@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import random
 import re
 from abc import ABC, abstractmethod
@@ -79,21 +80,29 @@ def _sections_from_project(project: dict, bars: int) -> list[dict]:
         return [{"id": "whole", "label": "全曲", "start_bar": 1, "end_bar": bars,
                  "intensity": 0.6, "is_climax": False}]
 
-    total = sum(float(s.get("duration") or 0) for s in raw) or 1.0
+    bpb, unit = scorelib.parse_time_signature(project.get("time_signature") or "4/4")
+    bar_seconds = scorelib.bar_seconds(project.get("bpm") or 92, bpb, unit)
+    elapsed = 0.0
     out: list[dict] = []
     cursor = 1
     for i, s in enumerate(raw):
-        share = float(s.get("duration") or 0) / total
-        # 最后一段直接吃掉剩下的，避免逐段取整之后总数对不上
-        span = (bars - cursor + 1) if i == len(raw) - 1 else max(1, round(share * bars))
-        end = min(bars, cursor + span - 1)
-        if cursor > bars:
-            break
+        start_time = elapsed
+        elapsed = round(elapsed + float(s.get("duration") or 0), 10)
+        # 用绝对分界对齐最近的小节线，避免逐段取整把误差全部推给收束段。
+        remaining = len(raw) - i - 1
+        end = max(cursor, min(bars - remaining, round(elapsed / bar_seconds))) if remaining else bars
+        if bars < len(raw):
+            # 极慢的短乐曲可能一小节内有多个段落，仍要保留尾段及其实际分界。
+            cursor = min(bars, math.floor(start_time / bar_seconds + 1e-9) + 1)
+            end = min(bars, max(cursor, math.ceil(elapsed / bar_seconds - 1e-9)))
         out.append({
             "id": s.get("id") or f"s{i}",
             "label": s.get("label") or s.get("kind") or f"第 {i + 1} 段",
             "start_bar": cursor,
             "end_bar": end,
+            "start_time": start_time,
+            "end_time": elapsed,
+            "shape": s.get("shape", "flat"),
             "intensity": float(s["intensity"]) if s.get("intensity") is not None else 0.6,
             "is_climax": bool(s.get("is_climax")),
         })
@@ -119,7 +128,7 @@ def skeleton(project: dict) -> dict:
         "beats_per_bar": bpb,
         "beat_unit": unit,
         "bars": bars,
-        "exact_duration": round(scorelib.exact_duration(bars, bpm, bpb, unit), 4),
+        "exact_duration": projectlib.total_duration(project),
         "sections": _sections_from_project(project, bars),
     }
 
@@ -146,6 +155,37 @@ def _progression_for(intensity: float) -> tuple[int, ...]:
     return _PROGRESSIONS[-1][1]
 
 
+def _note_dynamics(notes: list[list], bp: dict, instrument: dict) -> list[list]:
+    """和声按小节安排，力度按每个音的实际起点读取，与情绪图的段内曲线一致。"""
+    sections = bp["sections"]
+    weights = instrument.get("participation") or []
+    result = []
+    for note in notes:
+        t = scorelib.bar_beat_to_seconds(note[0], note[1], bp["bpm"], bp["beats_per_bar"], bp["beat_unit"])
+        idx = next((i for i, s in enumerate(sections) if t < s["end_time"] - 1e-8), None)
+        if idx is None:
+            continue
+        weight = weights[idx] if idx < len(weights) else 1.0
+        if weight <= .02:
+            continue
+        sec = sections[idx]
+        progress = (t - sec["start_time"]) / (sec["end_time"] - sec["start_time"])
+        level = sec["intensity"]
+        previous = sections[idx - 1]["intensity"] if idx else 0
+        shape = sec["shape"]
+        if shape == "rise":
+            level -= (level - min(previous, level * .75)) * (1 - progress)
+        elif shape == "fall":
+            level += (max(previous, level + (1 - level) * .25) - level) * (1 - progress)
+        elif shape == "arch":
+            level *= 1 - .25 * abs(2 * progress - 1)
+        elif shape == "dip":
+            level *= 1 - .25 * (1 - abs(2 * progress - 1))
+        note[scorelib.N_VEL] = round(note[scorelib.N_VEL] * (.55 + .45 * level) * weight)
+        result.append(note)
+    return result
+
+
 class AlgorithmicComposer(Composer):
     """纯规则作曲。
 
@@ -162,19 +202,16 @@ class AlgorithmicComposer(Composer):
         triads = scorelib.diatonic_triads(key)
 
         chords: list[str] = []
-        for sec in bp["sections"]:
+        for bar in range(1, bp["bars"] + 1):
+            sec = _section_of(bp, bar)
             prog = _progression_for(sec["intensity"])
-            span = sec["end_bar"] - sec["start_bar"] + 1
-            for i in range(span):
-                degree = prog[i % len(prog)]
-                # 每一段的最后一小节回主和弦（末段）或落到属和弦（中间段），
-                # 让段落之间有明确的呼吸口，而不是四小节循环无限接下去。
-                if i == span - 1:
-                    degree = 0 if sec is bp["sections"][-1] else 4
-                chords.append(triads[degree])
-        bp["chords"] = chords[: bp["bars"]]
-        while len(bp["chords"]) < bp["bars"]:
-            bp["chords"].append(triads[0])
+            degree = prog[(bar - sec["start_bar"]) % len(prog)]
+            if bar == bp["bars"]:
+                degree = 0
+            elif bar == sec["end_bar"]:
+                degree = 4
+            chords.append(triads[degree])
+        bp["chords"] = chords
         bp["created_by"] = "algorithmic"
         return bp
 
@@ -187,14 +224,17 @@ class AlgorithmicComposer(Composer):
         lo, hi = scorelib.instrument_range(library_key)
         bpb = int(blueprint["beats_per_bar"])
         notes: list[list] = []
+        precise = "end_time" in blueprint["sections"][0]
 
         for bar in range(1, int(blueprint["bars"]) + 1):
             sec = _section_of(blueprint, bar)
-            weight = _participation_at(project, instrument, blueprint, bar)
-            if weight <= 0.02:
-                continue  # 构型说这一段这件乐器不参与，就真的一个音都不写
             chord = scorelib.blueprint_chord(blueprint, bar)
-            vel = _ROLE_VELOCITY.get(role, 70) * (0.55 + 0.45 * sec["intensity"]) * weight
+            vel = _ROLE_VELOCITY.get(role, 70)
+            if not precise:
+                weight = _participation_at(project, instrument, blueprint, bar)
+                if weight <= .02:
+                    continue
+                vel *= (0.55 + 0.45 * sec["intensity"]) * weight
 
             if scorelib.is_percussion(library_key):
                 notes += _percussion(bar, bpb, sec, vel, rng)
@@ -209,7 +249,7 @@ class AlgorithmicComposer(Composer):
             else:
                 notes += _pad(bar, bpb, chord, lo, hi, vel, notes)
 
-        return {"notes": notes}
+        return {"notes": _note_dynamics(notes, blueprint, instrument) if precise else notes}
 
     @staticmethod
     def edit_notes(edit: ScoreEdit) -> dict:
@@ -538,7 +578,7 @@ class LLMComposer(Composer):
         triads = scorelib.diatonic_triads(key)
         sections = "\n".join(
             f"- {s['label']}：第 {s['start_bar']}–{s['end_bar']} 小节，"
-            f"强度 {s['intensity']:.2f}{'（高潮）' if s['is_climax'] else ''}"
+            f"强度 {s['intensity']:.2f}，走向 {s.get('shape', 'flat')}{'（高潮）' if s['is_climax'] else ''}"
             for s in bp["sections"]
         )
         user = (
@@ -601,6 +641,8 @@ class LLMComposer(Composer):
             f"同时发声上限：{scorelib.POLYPHONY.get('rhythm' if perc else role, 4)} 个音\n"
             f"调性：{blueprint['key']}；拍号：{blueprint['time_signature']}；"
             f"速度：{blueprint['bpm']} BPM；每小节 {bpb} 拍；共 {bars} 小节。\n"
+            f"全长 {blueprint['exact_duration']:g} 秒，末小节可不完整。按段落起止秒数和强弱走向安排力度。\n"
+            f"段落：{json.dumps(blueprint['sections'], ensure_ascii=False)}\n"
             f"风格：{project.get('style_description') or '管弦乐'}\n"
             f"要写音符的小节：{_ranges(active)}\n"
             f"每小节的和弦：\n{chord_lines}\n\n"

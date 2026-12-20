@@ -10,7 +10,9 @@
  * sections 的投影。同一事实存两份，用户改一次段落边界另一份就错，而且错得很安静：
  * 不报错，只是播出来不对。
  */
-import type { FormationInstrument, MusicFormation, FormationSection, Project } from "./api";
+import type { FormationInstrument, MusicFormation, FormationSection } from "./api";
+import { roundedSeconds } from "./duration";
+export { totalDuration } from "./duration";
 
 /** 一段参与区间：[t0, t1) 秒内以 weight 的权重出声。 */
 export interface Span {
@@ -21,17 +23,6 @@ export interface Span {
 
 /** 低于此权重视为「不出声」，用于算出声时间段的支撑集。 */
 export const SILENT_THRESHOLD = 0.05;
-
-/**
- * 全曲时长（秒）。读新字段，回退老字段。
- *
- * 历史包袱见 backend/project.py 的同名函数：segment_duration 一个字段曾被当两个
- * 概念用（UI 写「总时长」、后端当「单次生成时长」）。M4d 起 total_duration 是正式
- * 字段，segment_duration 是后端同步写入的影子副本。
- */
-export function totalDuration(project: Project): number {
-  return project.total_duration ?? project.segment_duration ?? 16;
-}
 
 /** 每段的起始时刻（秒）。sections 存 duration，start 由前缀和算出来。 */
 export function sectionStarts(sections: FormationSection[]): number[] {
@@ -47,6 +38,23 @@ export function sectionStarts(sections: FormationSection[]): number[] {
 /** 段落覆盖的总时长。不变式：应当等于 formation.global.total_duration。 */
 export function sectionsSpan(sections: FormationSection[]): number {
   return sections.reduce((a, s) => a + s.duration, 0);
+}
+
+/** 输入已经对全曲取模的播放位置。同一段落内的进度决定渐强、渐弱的方向。 */
+export function sectionPosition(sections: FormationSection[], seconds: number) {
+  let start = 0;
+  for (const [index, section] of sections.entries()) {
+    const end = start + section.duration;
+    if (seconds < end - 1e-8 || index === sections.length - 1) {
+      const progress = Math.max(0, Math.min(1, (seconds - start) / section.duration));
+      const direction = section.shape === "arch" ? (progress < .5 ? "rise" : "fall")
+        : section.shape === "dip" ? (progress < .5 ? "fall" : "rise") : section.shape;
+      const phase = section.shape === "arch" || section.shape === "dip" ? (progress * 2) % 1 : progress;
+      return { index, section, progress, direction, phase };
+    }
+    start = end;
+  }
+  return null;
 }
 
 /**
@@ -120,6 +128,19 @@ export function climaxWindow(sections: FormationSection[]): { start: number; end
   return start === null ? null : { start, end };
 }
 
+/** 只有一段连续高潮。邻段可扩展它，选远处则移动它，取消中间一段则在此处结束。 */
+export function toggleClimax(sections: FormationSection[], index: number): FormationSection[] {
+  if (!sections[index]) return sections;
+  const removing = sections[index].is_climax;
+  const adjacent = !!(sections[index - 1]?.is_climax || sections[index + 1]?.is_climax);
+  const trimEnd = removing && sections[index - 1]?.is_climax;
+  return sections.map((section, i) => {
+    const enabled = i === index ? !removing
+      : section.is_climax && (removing ? !trimEnd || i < index : adjacent);
+    return enabled === section.is_climax ? section : { ...section, is_climax: enabled };
+  });
+}
+
 // ---------------- 情绪柱状图 ----------------
 
 /** 目标柱数。固定「每秒一根」在 16 秒曲子上只有 16 根太粗、4 分钟上 240 根太密。 */
@@ -130,14 +151,13 @@ const MAX_BARS = 64;
  * 按小节自适应选一个分桶单位（秒），让柱数接近 TARGET_BARS。
  *
  * 候选是「拍 / 1 小节 / 2 小节 / 4 小节 / 8 小节」，取柱数不超过 MAX_BARS 且最接近
- * 目标的那个。段落边界会吸附到柱边界，因此这个单位同时也是段落时间的量化精度 ——
- * 好处是段落边界自动落在小节线上，音乐上本来就该如此。
+ * 目标的那个。分界可以单独微调，不受柱宽限制。
  */
 export function bucketSeconds(bpm: number, timeSignature: string, total: number): number {
-  const beat = 60 / (bpm || 80);
+  const beat = 60 / (bpm || 80) * 4 / (Number(timeSignature?.split("/")[1]) || 4);
   const beatsPerBar = Number(timeSignature?.split("/")[0]) || 4;
   const bar = beat * beatsPerBar;
-  const candidates = [beat, bar, bar * 2, bar * 4, bar * 8];
+  const candidates = [beat, bar, bar * 2, bar * 4, bar * 8, bar * 16, bar * 32, bar * 64];
 
   let best = candidates[0];
   let bestScore = Infinity;
@@ -158,9 +178,9 @@ function shapeValue(s: FormationSection, t: number, prev: number): number {
   const v = s.intensity;
   switch (s.shape) {
     case "rise":
-      return prev + (v - prev) * t;
+      return v - (v - Math.min(prev, v * .75)) * (1 - t);
     case "fall":
-      return prev + (v - prev) * t; // 目标值本身更低，线性过去即可
+      return v + (Math.max(prev, v + (1 - v) * .25) - v) * (1 - t);
     case "arch":
       return v - (v * 0.25) * Math.abs(2 * t - 1);
     case "dip":
@@ -200,7 +220,7 @@ export function emotionBars(
   const bars: EmotionBar[] = [];
 
   for (let t = 0; t < total - 1e-6; t += unit) {
-    const center = Math.min(t + unit / 2, total);
+    const center = t + Math.min(unit, total - t) / 2;
     let idx = sections.length - 1;
     for (let i = 0; i < sections.length; i++) {
       if (center >= starts[i] && center < starts[i] + sections[i].duration) {
@@ -221,19 +241,19 @@ export function emotionBars(
   return bars;
 }
 
-/**
- * 改全曲时长：按比例缩放所有段落，让 Σduration 恒等于新总长。
- *
- * 四舍五入到 0.1 秒、误差由最后一段吸收 —— 否则反复改时长会让不变式慢慢漂掉。
- */
-export function rescaleSections(sections: FormationSection[], newTotal: number): FormationSection[] {
-  const old = sectionsSpan(sections);
-  if (old <= 0 || sections.length === 0) return sections;
-  const k = newTotal / old;
-  const out = sections.map((s) => ({ ...s, duration: Math.round(s.duration * k * 10) / 10 }));
-  const drift = newTotal - sectionsSpan(out);
-  out[out.length - 1].duration = Math.max(0.1, out[out.length - 1].duration + drift);
-  return out;
+/** 分界 index 是右侧段落的索引。两段共享一个分界，首尾和其它段落不动。 */
+export function moveBoundary(sections: FormationSection[], index: number, seconds: number): FormationSection[] {
+  if (index <= 0 || index >= sections.length || !Number.isFinite(seconds)) return sections;
+  const starts = sectionStarts(sections);
+  const start = starts[index - 1];
+  const end = starts[index] + sections[index].duration;
+  const min = Math.min(0.5, sections[index - 1].duration, sections[index].duration);
+  const boundary = Math.max(start + min, Math.min(end - min, roundedSeconds(seconds)));
+  if (Math.abs(boundary - starts[index]) < 1e-8) return sections;
+  const next = sections.slice();
+  next[index - 1] = { ...next[index - 1], duration: boundary - start };
+  next[index] = { ...next[index], duration: end - boundary };
+  return next;
 }
 
 /** 构型里声明了但在整首曲子里全程不出声的乐器（生成时应跳过）。 */

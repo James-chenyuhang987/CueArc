@@ -1,69 +1,38 @@
 import { useEffect, useState } from "react";
+import { durationLabel, totalDuration } from "../../lib/duration";
 import { keyName } from "../../lib/musicLabels";
 import type { Project } from "../../lib/api";
 import styles from "./PromptPanel.module.css";
 
 interface PromptPanelProps {
   project: Project;
+  onAdjust: () => void;
   onCommit: (patch: Partial<Project>) => void;
 }
 
 const KEY_OPTIONS = ["C", "G", "D", "A", "E", "F", "Bb", "Eb"].flatMap((k) => [`${k} major`, `${k} minor`]);
 
 const PROMPT_PLACEHOLDER = "描述乐曲风格，如「弦乐轻轻开场，高潮加入铜管」";
-type DurationMode = "short" | "medium" | "long";
-const DURATION_OPTIONS: { id: DurationMode; label: string; seconds: number; hint: string }[] = [
-  { id: "short", label: "短乐曲", seconds: 16, hint: "16 秒" },
-  { id: "medium", label: "中乐曲", seconds: 48, hint: "48 秒" },
-  { id: "long", label: "长乐曲", seconds: 120, hint: "2–3 分钟" },
-];
 
-function durationModeOf(project: Project): DurationMode {
-  if (project.duration_mode === "short" || project.duration_mode === "medium" || project.duration_mode === "long") {
-    return project.duration_mode;
-  }
-  if (project.segment_duration >= 100) return "long";
-  if (project.segment_duration >= 32) return "medium";
-  return "short";
-}
-
-export function PromptPanel({ project, onCommit }: PromptPanelProps) {
+export function PromptPanel({ project, onCommit, onAdjust }: PromptPanelProps) {
   const [mode, setMode] = useState<"basic" | "advanced">("basic");
   const [desc, setDesc] = useState(project.style_description);
-  const [durationMode, setDurationMode] = useState<DurationMode>(() => durationModeOf(project));
-  const [longMinutes, setLongMinutes] = useState(project.segment_duration >= 150 ? 3 : 2);
   const [tempoLocked, setTempoLocked] = useState(!!project.tempo_locked);
   const [bpm, setBpm] = useState(project.bpm);
 
-  useEffect(() => {
-    setDesc(project.style_description);
-    setDurationMode(durationModeOf(project));
-    setLongMinutes(project.segment_duration >= 150 ? 3 : 2);
-    setTempoLocked(!!project.tempo_locked);
-    setBpm(project.bpm);
-  }, [project.project_id, project.style_description, project.segment_duration,
-    project.duration_mode, project.tempo_locked, project.bpm]);
-
-  const applyDuration = (next: DurationMode, minutes = longMinutes) => {
-    const seconds = next === "short" ? 16 : next === "medium" ? 48 : minutes * 60;
-    setDurationMode(next);
-    onCommit({ duration_mode: next, segment_duration: seconds });
-  };
-
-  const applyLongMinutes = (minutes: number) => {
-    setLongMinutes(minutes);
-    if (durationMode === "long") onCommit({ duration_mode: "long", segment_duration: minutes * 60 });
-  };
+  useEffect(() => setDesc(project.style_description), [project.project_id, project.style_description]);
+  useEffect(() => setTempoLocked(!!project.tempo_locked), [project.project_id, project.tempo_locked]);
+  useEffect(() => setBpm(project.bpm), [project.project_id, project.bpm]);
 
   const applyTempoMode = (locked: boolean) => {
     setTempoLocked(locked);
-    onCommit({ tempo_locked: locked, bpm });
+    onCommit({ tempo_locked: locked });
   };
 
   const applyBpm = (value: number) => {
     const next = Math.max(40, Math.min(200, Math.round(value) || 80));
     setBpm(next);
-    onCommit({ bpm: next });
+    if (next !== project.bpm) onCommit({ bpm: next });
   };
 
   return (
@@ -77,35 +46,11 @@ export function PromptPanel({ project, onCommit }: PromptPanelProps) {
             高级
           </button>
         </div>
-      </div>
-
-      <div className={styles.durationSection}>
-        <span className="field-label">乐曲长度</span>
-        <div className={styles.durationModes} role="group" aria-label="乐曲长度">
-          {DURATION_OPTIONS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={durationMode === option.id}
-              className={`${styles.durationBtn} ${durationMode === option.id ? styles.durationActive : ""}`}
-              onClick={() => applyDuration(option.id)}
-            >
-              <strong>{option.label}</strong>
-              <small>{option.hint}</small>
-            </button>
-          ))}
+        <div className={styles.length}>
+          <strong>{durationLabel(totalDuration(project))}</strong>
+          {project.formation && <span>{project.formation.sections.length} 个段落</span>}
+          <button type="button" onClick={onAdjust}>调整时长与段落</button>
         </div>
-        {durationMode === "long" && (
-          <div className={styles.longChoices} role="group" aria-label="长乐曲时长">
-            {[2, 3].map((minutes) => (
-              <button key={minutes} type="button" aria-pressed={longMinutes === minutes}
-                className={`${styles.longChoice} ${longMinutes === minutes ? styles.longChoiceActive : ""}`}
-                onClick={() => applyLongMinutes(minutes)}>
-                {minutes} 分钟
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {mode === "advanced" && (

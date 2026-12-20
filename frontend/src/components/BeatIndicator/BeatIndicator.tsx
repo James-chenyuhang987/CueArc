@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { sharedAudioEngine } from "../../lib/audioEngine";
+import { loopPosition } from "../../lib/duration";
 import { BeatPatternDemo } from "../BeatPatternDemo/BeatPatternDemo";
 import { PATTERNS, type Meter } from "../../lib/teaching/patterns";
 import styles from "./BeatIndicator.module.css";
@@ -19,13 +20,13 @@ import styles from "./BeatIndicator.module.css";
  * 不是墙上时间。指挥把速度压到 0.7 倍时两者每秒差 0.3 秒，用墙上时间的话
  * 指示器会越走越前，那比不显示更糟。
  *
- * 拍号不在 1/2/3/4 之内（6/8 之类）时没有对应图形，退回一排圆点 ——
- * 少一层信息好过整块不显示。
+ * 6/8 拍已在指挥台换算为两大拍。其余没有对应图形的拍号退回一排圆点。
  */
-export function BeatIndicator({ bpm, beatsPerBar, running }: {
+export function BeatIndicator({ bpm, beatsPerBar, running, totalDuration }: {
   bpm: number;
   beatsPerBar: number;
   running: boolean;
+  totalDuration?: number;
 }) {
   /** 从起播算起的绝对拍数（0 起）。`BeatPatternDemo` 自己会对小节取模。 */
   const [beat, setBeat] = useState(0);
@@ -37,10 +38,10 @@ export function BeatIndicator({ bpm, beatsPerBar, running }: {
     // 不用 requestAnimationFrame —— 页面被切到后台时它会被节流甚至停掉，
     // 而指挥时用户完全可能把窗口放到一边看手机。
     const id = setInterval(() => {
-      setBeat(Math.max(0, Math.floor(sharedAudioEngine.musicSeconds() / (60 / bpm))));
+      setBeat(Math.floor(loopPosition(sharedAudioEngine.musicSeconds(), totalDuration) * bpm / 60));
     }, 50);
     return () => clearInterval(id);
-  }, [running, bpm, beatsPerBar]);
+  }, [running, bpm, beatsPerBar, totalDuration]);
 
   if (!running) return null;
 

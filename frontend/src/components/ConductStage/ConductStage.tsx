@@ -10,6 +10,7 @@ import type { InstrumentRole } from "../../lib/gesture";
 import styles from "./ConductStage.module.css";
 import { ConductGuide } from "../ConductGuide/ConductGuide";
 import type { FormationSection } from "../../lib/api";
+import { conductingPulse } from "../../lib/duration";
 
 /**
  * 指挥台：占满整屏宽度的一块，指挥时该看的东西全在这里面。
@@ -53,7 +54,7 @@ interface Props {
   /** 相对基准速度的倍率。 */
   tempo: number;
   baseBpm: number;
-  beatsPerBar: number;
+  timeSignature: string;
   /** 用户打完的拍数，每确认一拍 +1。只用它的「变没变」。 */
   beatCount: number;
   /** 画面中央该说的一句话。调用方按状态给（它才知道手机接没接进来）。 */
@@ -76,10 +77,11 @@ function Meter({ role, level }: { role: InstrumentRole; level: number }) {
 
 export function ConductStage({
   mode, region, running, camera, swapHands, roleActivation, dynamics,
-  tempo, baseBpm, beatsPerBar, beatCount, hint, sections, totalDuration,
+  tempo, baseBpm, timeSignature, beatCount, hint, sections, totalDuration,
 }: Props) {
   const level = (role: InstrumentRole) => roleActivation[role] * dynamics;
   const bpm = Math.round(baseBpm * tempo);
+  const pulse = conductingPulse(baseBpm, timeSignature);
 
   return (
     <div
@@ -129,7 +131,7 @@ export function ConductStage({
             </div>
           )}
 
-          <ConductGuide bpm={baseBpm} beatsPerBar={beatsPerBar} running={running}
+          <ConductGuide {...pulse} timeSignature={timeSignature} running={running}
             sections={sections} totalDuration={totalDuration} />
 
           <div className={styles.hud}>
@@ -148,7 +150,7 @@ export function ConductStage({
               )}
             </div>
             <div className={styles.hudRight}>
-              <BeatIndicator bpm={baseBpm} beatsPerBar={beatsPerBar} running={running} />
+              <BeatIndicator {...pulse} running={running} totalDuration={totalDuration} />
             </div>
           </div>
         </div>

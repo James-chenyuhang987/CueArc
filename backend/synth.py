@@ -111,7 +111,7 @@ def _synth_percussion(dur: float, sr: int, amp: float = 0.5) -> List[float]:
     return out
 
 
-def synth_stem(instrument: str, duration: int = 30, bpm: int = 80,
+def synth_stem(instrument: str, duration: float = 30, bpm: int = 80,
                key: str = "D major", seed: int = -1) -> bytes:
     """为指定声部合成一段占位音频，返回 WAV bytes。"""
     instrument = (instrument or "full").lower()
@@ -121,7 +121,7 @@ def synth_stem(instrument: str, duration: int = 30, bpm: int = 80,
     else:
         random.seed(hash(instrument) % 100000)
 
-    total = int(duration * SR)
+    total = round(duration * SR)
     out = [0.0] * total
 
     beat_sec = 60.0 / max(1, bpm)
@@ -161,10 +161,10 @@ def synth_stem(instrument: str, duration: int = 30, bpm: int = 80,
     return _to_wav_bytes(out, SR)
 
 
-def synth_full_mix(duration: int = 30, bpm: int = 80, key: str = "D major",
+def synth_full_mix(duration: float = 30, bpm: int = 80, key: str = "D major",
                    seed: int = -1, parts: Tuple[str, ...] = ("violin", "cello", "trumpet", "woodwind", "percussion")) -> bytes:
     """把多个声部叠加成一个 full mix。"""
-    total = int(duration * SR)
+    total = round(duration * SR)
     out = [0.0] * total
     for inst in parts:
         wav_bytes = synth_stem(inst, duration=duration, bpm=bpm, key=key, seed=seed)

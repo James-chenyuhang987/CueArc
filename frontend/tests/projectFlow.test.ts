@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Instrument, Project, Take } from "../src/lib/api";
-import { currentTake, projectSteps, resumeStep, stepDestination, trackCount } from "../src/lib/projectFlow";
+import { currentTake, projectSteps, resumeStep, stepDestination, trackChange, trackCount } from "../src/lib/projectFlow";
 
 const take: Take = {
   take_id: "v1", created_at: "", audio_file: "voice.wav", url: "/voice.wav",
@@ -38,6 +38,11 @@ test("a new project starts at formation and a saved template needs to be applied
   const draft = { ...fresh, formation: { revision: 0 } } as Project;
   assert.equal(stepDestination("generate", draft), "formation");
   assert.equal(stepDestination("output", draft), "formation");
+  const edited = { ...project(violin), formation: { revision: 1, dirty: true } } as Project;
+  assert.equal(resumeStep(edited), "formation");
+  for (const step of ["generate", "browse", "output"] as const) {
+    assert.equal(stepDestination(step, edited), "formation");
+  }
 });
 
 test("instruments without selected recordings lead to generation, even with historical takes", () => {
@@ -60,4 +65,16 @@ test("one selected take unlocks audition and conducting, without locking earlier
   assert.equal(trackCount(p), 1);
   assert.equal(resumeStep(p), "browse");
   for (const step of projectSteps) assert.equal(stepDestination(step.id, p), step.id);
+});
+
+test("keep existing recordings playable while explaining changes to timing or arrangement", () => {
+  const p = project(violin);
+  const recorded = { ...take, created_at: "2026-12-20T10:00:00Z", params: { bpm: 76, time_signature: "4/4" } };
+  assert.equal(trackChange(p, recorded), null);
+  assert.equal(trackChange({ ...p, time_signature: "6/8" }, recorded), "settings");
+  assert.equal(trackChange({ ...p, bpm: 97 }, recorded), "settings");
+  p.formation = { updated_at: "2026-12-20T10:01:00Z" } as Project["formation"];
+  assert.equal(trackChange(p, recorded), "formation");
+  assert.equal(trackChange(p, null), null);
+  assert.equal(trackCount(p), 1);
 });

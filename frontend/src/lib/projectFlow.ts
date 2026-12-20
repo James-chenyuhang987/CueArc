@@ -1,10 +1,10 @@
-import type { Instrument, Project } from "./api";
+import type { Instrument, Project, Take } from "./api";
 
 export const projectSteps = [
-  { id: "file", label: "文件", purpose: "新建项目", title: "给乐曲起个名字",
-    instruction: "设定时长，选「分轨生成」或「写谱演奏」，再点「创建项目」。", action: "新建项目" },
-  { id: "formation", label: "构型", purpose: "安排段落与配器", title: "选出乐队的声音",
-    instruction: "选一套配器模板，拖动柱子调整各段强弱，再点「应用到生成页」。", action: "去选配器" },
+  { id: "file", label: "文件", purpose: "新建项目", title: "先定乐曲时长",
+    instruction: "取个名字，选短、中或长乐曲。选好生成方式后，点「创建项目」。", action: "新建项目" },
+  { id: "formation", label: "构型", purpose: "安排段落与配器", title: "在全曲里安排起伏",
+    instruction: "选模板，拖动分界或输入每段结束时间。调好强弱和高潮，再点「应用到生成页」。", action: "去安排段落" },
   { id: "generate", label: "生成", purpose: "制作音轨", title: "让乐器逐一加入",
     instruction: "选中一件乐器，点「生成」。想听合奏，就换一件乐器继续生成。", action: "去制作音轨" },
   { id: "browse", label: "浏览", purpose: "试听与调整", title: "听听乐器合在一起的效果",
@@ -24,9 +24,21 @@ export function trackCount(project: Project | null) {
   return project?.instruments.filter(currentTake).length ?? 0;
 }
 
+/** 同长度的录音仍可试听。提示用户恢复原音乐设置，或重新生成以听到新版。 */
+export function trackChange(project: Project, take: Take | null) {
+  if (!take) return null;
+  if ((["bpm", "time_signature", "key"] as const).some((field) =>
+    take.params[field] != null && take.params[field] !== project[field])) return "settings";
+  if (project.formation?.updated_at && Date.parse(project.formation.updated_at) > Date.parse(take.created_at)) {
+    return "formation";
+  }
+  return null;
+}
+
 // 已有项目按实际内容接续。只保存了模板、还没应用配器时仍回到构型。
 export function resumeStep(project: Project | null): ProjectStep {
   if (!project) return "file";
+  if (project.formation && (!project.formation.revision || project.formation.dirty)) return "formation";
   if (trackCount(project)) return "browse";
   return project.instruments.length ? "generate" : "formation";
 }
@@ -34,6 +46,9 @@ export function resumeStep(project: Project | null): ProjectStep {
 // 演示始终能看。只有点击操作按钮时才需要检查项目和音轨。
 export function stepDestination(step: ProjectStep, project: Project | null): ProjectStep {
   if (!project) return "file";
+  if (step !== "file" && project.formation && (!project.formation.revision || project.formation.dirty)) {
+    return "formation";
+  }
   if (step === "browse" || step === "output") {
     return trackCount(project) ? step : resumeStep(project);
   }

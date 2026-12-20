@@ -14,6 +14,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Optional
 
+import soundfile as sf
+
 try:
     from .generator import ACEStepGenerator
     from .tme_backend import TMEBackend as _TMEBackendImpl
@@ -86,8 +88,10 @@ class LocalACEStepBackend(GenerationBackend):
 
     async def repaint(self, *, src_audio_path, prompt, start_time, end_time,
                        lora_path=None) -> bytes:
+        info = sf.info(src_audio_path)
         return await self._run(
             "repaint", prompt=prompt, src_audio_path=src_audio_path,
+            duration=info.frames / info.samplerate,
             repainting_start=start_time, repainting_end=end_time, lora_path=lora_path,
         )
 

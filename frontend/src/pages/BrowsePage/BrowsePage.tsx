@@ -7,7 +7,8 @@ import { roleNames } from "../../lib/musicLabels";
 import type { Instrument } from "../../lib/api";
 import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
-import { currentTake } from "../../lib/projectFlow";
+import { currentTake, trackChange } from "../../lib/projectFlow";
+import { durationLabel, totalDuration } from "../../lib/duration";
 import { useAppStore } from "../../state/store";
 import styles from "./BrowsePage.module.css";
 
@@ -15,7 +16,8 @@ type PlayingMode = "all" | string | null;
 
 type TrackState = "loading" | "ready" | "failed";
 
-function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack }: {
+function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed }: {
+  changed: boolean;
   onTrack: (url: string, state: TrackState) => void;
   instrument: Instrument;
   playing: PlayingMode;
@@ -47,6 +49,8 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack }: {
         ) : (
           <span className={styles.rowRole}>
             {roleNames[instrument.role] ?? instrument.role}{take?.task_type_used === "demo" && " · 演示音频"}
+            {!take && instrument.takes.length > 0 && " · 需按新时长生成"}
+            {changed && " · 沿用旧版"}
           </span>
         )}
       </div>
@@ -132,9 +136,10 @@ export function BrowsePage() {
         eyebrow={project.name || "浏览"}
         title="浏览"
         step="browse"
-        meta={<span className="mono-chip">{loaded} / {project.instruments.length} 条音轨就绪</span>}
+        meta={<span className="mono-chip">{durationLabel(totalDuration(project))} · {loaded} / {project.instruments.length} 条音轨就绪</span>}
         actions={
           <>
+            <Button variant="ghost" onClick={() => setActivePage("formation")}>调整时长与段落</Button>
             <Button id="tutorial-browse" variant="primary" disabled={playing !== "all" && (loading || !loaded)} onClick={() => togglePlayback("all")}>
               {playing === "all" ? <StopIcon /> : <PlayIcon />}
               {playing === "all" ? "停止" : loading ? "加载中…" : loaded && loaded < playableCount ? "播放可用音轨" : "播放全部"}
@@ -148,7 +153,8 @@ export function BrowsePage() {
           <div className={styles.emptyState}>在「生成」页添加乐器并生成音轨后，即可试听。</div>
         ) : (
           project.instruments.map((inst) => (
-            <InstrumentRow key={inst.id} instrument={inst} playing={playing} onTrack={onTrack} onToggle={togglePlayback} onEdit={editInstrument} />
+            <InstrumentRow key={inst.id} instrument={inst} changed={!!trackChange(project, currentTake(inst))}
+              playing={playing} onTrack={onTrack} onToggle={togglePlayback} onEdit={editInstrument} />
           ))
         )}
       </div>

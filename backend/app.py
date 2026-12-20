@@ -531,7 +531,7 @@ class CreateProjectRequest(BaseModel):
     # total_duration 是 M4d 起的正式字段；segment_duration 保留为兼容入参，
     # 两者都收，projectlib.set_duration 会一起写。
     total_duration: Optional[float] = Field(default=None, gt=0, le=MAX_DURATION_SEC)
-    segment_duration: float = Field(default=16.0, gt=0, le=MAX_DURATION_SEC)
+    segment_duration: Optional[float] = Field(default=None, gt=0, le=MAX_DURATION_SEC)
     name: str = ""
     generation_mode: str = "multitrack"
     duration_mode: Optional[str] = Field(default=None, pattern="^(short|medium|long)$")
@@ -595,7 +595,7 @@ def _content_disposition(filename: str) -> str:
 
 def _serialize_project(project: dict) -> dict:
     """给每个 take 补一个可直接播放的 url 字段，前端不用自己拼路径。"""
-    out = json.loads(json.dumps(project))
+    out = json.loads(json.dumps({k: v for k, v in project.items() if k != "previous_blueprints"}))
     for inst in out.get("instruments", []):
         for take in inst.get("takes", []):
             take["url"] = _take_url(out["project_id"], inst["id"], take["audio_file"])
@@ -947,12 +947,21 @@ async def apply_formation_template(project_id: str, template_id: str):
     return formation
 
 
+def _save_ai_formation(original: dict, formation: dict) -> dict:
+    # 模型响应期间可能已经切换时长、调整分界或生成了新的音轨。
+    latest = _load_or_404(original["project_id"])
+    if (projectlib.total_duration(latest) != projectlib.total_duration(original)
+            or latest.get("formation") != original.get("formation")):
+        raise HTTPException(409, "乐曲时长或段落已调整，已保留最新编辑。请重新生成构型。")
+    projectlib.update_settings(latest, formation=formation)
+    return formation
+
+
 @app.post("/api/projects/{project_id}/formation/generate")
 async def generate_formation_endpoint(project_id: str, req: FormationSkeletonRequest):
     project = _load_or_404(project_id)
     formation = await configlib.generate_formation(project, req.model_dump(exclude_none=True))
-    projectlib.update_settings(project, formation=formation)
-    return formation
+    return _save_ai_formation(project, formation)
 
 
 @app.post("/api/projects/{project_id}/formation/refine")
@@ -965,8 +974,7 @@ async def refine_formation_endpoint(project_id: str, req: FormationRefineRequest
         updated = await configlib.refine_formation(project, formation, req.instruction, req.scope)
     except llmlib.LLMError as e:
         raise HTTPException(status_code=502, detail=str(e))
-    projectlib.update_settings(project, formation=updated)
-    return updated
+    return _save_ai_formation(project, updated)
 
 
 @app.put("/api/projects/{project_id}/formation")
@@ -995,9 +1003,10 @@ async def apply_formation_to_project(project_id: str):
         raise HTTPException(status_code=400, detail="请先在「构型」选择模板或生成构型。")
 
     g = formation["global"]
+    if project.get("tempo_locked"):
+        g["bpm"] = project["bpm"]
     projectlib.update_settings(
         project, key=g["key"], bpm=g["bpm"], time_signature=g["time_signature"],
-        total_duration=g["total_duration"],
         # 全局提示词写进 style_description：project_gen._build_prompt 里
         # spec["prompt"].format(style=...) 会自动让它全程生效，后端一行不用改。
         style_description=g["global_prompt"],
@@ -1014,6 +1023,7 @@ async def apply_formation_to_project(project_id: str):
             hit["participation"] = list(fi["participation"])
             hit["tier"] = fi["tier"]
             order.append(hit["id"])
+            fi["id"] = hit["id"]
         else:
             inst = projectlib.add_instrument(
                 project, fi["library_key"], fi["display_name"],
@@ -1021,9 +1031,11 @@ async def apply_formation_to_project(project_id: str):
                 participation=list(fi["participation"]), tier=fi["tier"],
             )
             order.append(inst["id"])
+            fi["id"] = inst["id"]
             created += 1
 
     formation["revision"] = int(formation.get("revision") or 0) + 1
+    formation["dirty"] = False
     projectlib.update_settings(project, formation=formation, generation_order=order)
     extra = [i for i in project["instruments"] if i["id"] not in order]
     return {
@@ -1062,12 +1074,12 @@ async def get_project_endpoint(project_id: str):
 
 @app.patch("/api/projects/{project_id}")
 async def update_project_endpoint(project_id: str, req: UpdateProjectRequest):
-    """更新项目级共享上下文（生成页「高级」面板用：调式/拍号/BPM/单段时长）。"""
+    """更新项目全曲时长和生成参数。"""
     try:
         project = projectlib.load_project(project_id)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="找不到这个项目，请在「文件」中重新选择。")
-    project = projectlib.update_settings(project, **req.model_dump(exclude_unset=True))
+    project = projectlib.update_settings(project, **req.model_dump(exclude_unset=True, exclude_none=True))
     return _serialize_project(project)
 
 
@@ -1209,6 +1221,9 @@ async def repaint_instrument_endpoint(project_id: str, instrument_id: str,
         project = projectlib.load_project(project_id)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="找不到这个项目，请在「文件」中重新选择。")
+
+    if req.end_time > projectlib.total_duration(project):
+        raise HTTPException(status_code=400, detail="重绘结束时间不能超过乐曲总时长。")
 
     # 符号模式下重绘是真能做的：重写那几小节的音符再整轨重渲染，
     # 不需要模型支持音频层面的局部重绘（天琴那边直接 501）。
