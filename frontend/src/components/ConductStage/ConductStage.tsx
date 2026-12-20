@@ -142,7 +142,7 @@ export function ConductStage({
           )}
 
           <ConductGuide timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
-            swapHands={swapHands} calibration={calibration} />
+            swapHands={camera?.conductingLeft ?? swapHands} calibration={calibration} />
 
           {running && (
             <div className={styles.judge} aria-label="挥拍判定" data-grade={showResult ? verdict.grade : "ready"}>
@@ -158,6 +158,9 @@ export function ConductStage({
                   </div>
                   <strong>{gradeText[verdict.grade]}</strong>
                   <span>{verdict.signature} 第 {verdict.inBar} 拍 · {verdict.hint}</span>
+                  {verdict.previousMisses.map(beat => (
+                    <small key={beat.serial} data-omission={beat.serial}>漏拍 · {beat.signature} 第 {beat.inBar} 拍</small>
+                  ))}
                 </div>
               ) : <span className={styles.ready}>{verdict ? tracking ? "跟随拍点挥拍" : "等待继续" : "落手回弹起拍"}</span>}
               {verdict && (

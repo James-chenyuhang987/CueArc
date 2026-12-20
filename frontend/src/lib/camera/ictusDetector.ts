@@ -104,6 +104,11 @@ export const DEFAULT_ICTUS_OPTIONS: IctusOptions = {
 /** 轨迹要留够两条边才认得出中间那个角。2 秒在 60 BPM 下也盖得住两拍。 */
 export const ICTUS_WINDOW_MS = 2000;
 
+/** 慢速下落腕更缓，回弹确认需要更长的回看窗口。 */
+export function liveConfirmationMs(interval: number) {
+  return Math.min(430, Math.max(150, interval * .4));
+}
+
 /**
  * 现场指挥需要在回弹刚开始时给出结果。只找最近一个有明显来路和回弹的低点，
  * 不必等到下一条长边成形。横向折返可以很浅，但手抖、直线横移和停顿都不计拍。
@@ -113,7 +118,7 @@ export function liveIctus(path: PathPoint[], interval: number, last: number): nu
   const end = path.length - 1;
   if (end < 3) return null;
   // 在样本自身的时刻做对称平滑。快拍和低帧率下缩短窗口，避免把整拍揉平。
-  const radius = Math.min(160, Math.max(58, interval * .11));
+  const radius = Math.min(215, Math.max(58, interval * .14));
   const filtered = (index: number) => {
     const { t } = path[index];
     let x = 0, y = 0, weight = 0;
@@ -128,8 +133,17 @@ export function liveIctus(path: PathPoint[], interval: number, last: number): nu
     return { t, x: x / weight, y: y / weight };
   };
   const now = filtered(end);
-  const earliest = Math.max(last ? last + Math.max(155, interval * .5) : 0,
-    now.t - Math.min(430, Math.max(150, interval * .4)));
+  // 拍底附近丢了几帧时，若最后两个样本有明确下行、重见时已经明显回弹，
+  // 允许回查到丢帧前的实测低点。只补这一帧，不连接长期遮挡或手的横向跳变。
+  const previous = path[end - 1];
+  const gap = now.t - previous.t;
+  const confirmation = liveConfirmationMs(interval);
+  const recovered = gap > confirmation && gap <= Math.min(320, interval * .55)
+    && path[end - 2].y - previous.y >= .025 && now.y - previous.y >= .04
+    && Math.abs(now.x - previous.x) < .18;
+  // 7/8 末尾转短拍、加速演奏且只有 15 fps 时，相邻落点可能只隔三帧。
+  const earliest = Math.max(last ? last + Math.max(155, interval * .46) : 0,
+    recovered ? previous.t : now.t - confirmation);
   let low = end;
   let point = now;
   for (let i = end - 1; i > 0 && path[i].t >= earliest; i--) {
@@ -139,7 +153,8 @@ export function liveIctus(path: PathPoint[], interval: number, last: number): nu
   const rise = now.y - point.y;
   if (rise < .010 || (end - low === 1 && rise < .019) || dist(now, point) < .014) return null;
 
-  const from = Math.max(last, point.t - Math.min(1400, interval * .75));
+  // 慢挥、长短拍和换拍前的延长回弹需要更长的来路，始终不越过上一个实测落点。
+  const from = Math.max(last, point.t - Math.min(1800, interval * 1.15));
   for (let i = low - 1; i >= 0 && path[i].t >= from; i--) {
     const before = filtered(i);
     if (before.y < point.y - .012) break;
@@ -147,11 +162,20 @@ export function liveIctus(path: PathPoint[], interval: number, last: number): nu
     if (drop >= .014 && dist(before, point) >= .052 && (low - i >= 2 || drop > .045)) {
       // 低帧率时单个噪点也可能跨过上面的阈值，确认最近确实挥动了一段距离。
       const recent: PathPoint[] = [];
-      for (let j = end; j >= 2 && now.t - path[j].t < Math.min(1500, interval * 1.5); j--) {
+      let top = now.y, bottom = now.y;
+      const spacing = last > 0 ? Math.min(interval, point.t - last) : interval;
+      for (let j = end; j >= 2 && now.t - path[j].t < Math.min(1950, interval * 1.7); j--) {
         const a = path[j - 2], b = path[j - 1], c = path[j];
-        recent.push({ t: b.t, x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 });
+        top = Math.max(top, a.y, b.y, c.y);
+        bottom = Math.min(bottom, a.y, b.y, c.y);
+        // 一拍只有三到五帧时，三帧均值会压平整个动作。保留中间帧的转折，
+        // 仍然要求明显的下行、回弹和足够的整体幅度。
+        const weight = c.t - a.t > spacing * .38 ? 4 : 1;
+        recent.push({ t: b.t, x: (a.x + weight * b.x + c.x) / (2 + weight),
+          y: (a.y + weight * b.y + c.y) / (2 + weight) });
       }
-      return boundingSpan(recent) >= .075 ? point.t : null;
+      // 纯横移时画面抖动也会制造浅拐角。要求原始帧有可辨的纵向起伏。
+      return top - bottom >= .028 && boundingSpan(recent) >= .075 ? point.t : null;
     }
   }
   return null;

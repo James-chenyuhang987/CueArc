@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { canvasFont } from "../../lib/canvasFont";
 import type { Meter } from "../../lib/teaching/patterns";
-import { LESSON_PATTERNS, lessonPointAt } from "../../lib/teaching/wristPatterns";
+import { guidePointAt, LESSON_PATTERNS, lessonPointAt } from "../../lib/teaching/wristPatterns";
 import styles from "./BeatPatternDemo.module.css";
 
 /**
@@ -33,6 +33,9 @@ interface Props {
   /** 舞台按实时音乐时钟传入连续拍位，暂停时保持静止。 */
   synchronized?: boolean;
   mirrored?: boolean;
+  landingMeter?: Meter;
+  /** 现场连续拍号。即使换拍前后都是第一拍，也各自闪一次。 */
+  pulseId?: number;
 }
 
 /** 拍点闪光的持续时间。比 CameraPreview 的 160ms 长一点，示范要看得清。 */
@@ -57,6 +60,7 @@ function withAlpha(hex: string, alpha: number): string {
 
 export function BeatPatternDemo({
   meter, bpm, playing, onBeat, height = 300, beat: extBeat, compact = false, synchronized = false, mirrored = false,
+  landingMeter, pulseId,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef(0);
@@ -72,6 +76,10 @@ export function BeatPatternDemo({
   extBeatRef.current = extBeat;
   const mirroredRef = useRef(mirrored);
   mirroredRef.current = mirrored;
+  const landingRef = useRef(landingMeter);
+  landingRef.current = landingMeter;
+  const pulseRef = useRef(pulseId);
+  pulseRef.current = pulseId;
   /** 上一次已经对过的外部拍。用来只在**变化时**校准，中间照常自己往前走。 */
   const syncedRef = useRef<number | null | undefined>(undefined);
 
@@ -126,7 +134,7 @@ export function BeatPatternDemo({
       const ext = extBeatRef.current;
       if (synchronized && ext != null) {
         beatRef.current = ext % meter;
-        const index = Math.floor(ext);
+        const index = !playing ? -1 : pulseRef.current ?? Math.floor(ext);
         if (index !== lastBeatIndexRef.current) flashAtRef.current = playing ? ts : -Infinity;
         lastBeatIndexRef.current = index;
       } else if (ext !== undefined) {
@@ -281,14 +289,28 @@ export function BeatPatternDemo({
 
       // 手的位置，带一小段尾迹表示速度：尾迹长就是走得快
       const TAIL = 14;
+      const start = Math.floor(beatRef.current);
+      const landing = landingRef.current;
+      if (landing) {
+        // 淡金色连接到下一小节，线和光点使用同一条曲线。
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const p = i === 40 ? lessonPointAt(landing, 0) : guidePointAt(meter, start + i / 40, landing);
+          ctx.lineTo(px(p.x), py(p.y));
+        }
+        ctx.strokeStyle = "#ffdb90";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
       for (let i = TAIL; i > 0; i -= 1) {
-        const p = lessonPointAt(meter, beatRef.current - i * 0.02);
+        const t = beatRef.current - i * 0.02;
+        const p = guidePointAt(meter, t, t >= start ? landing : undefined);
         ctx.beginPath();
         ctx.arc(px(p.x), py(p.y), compact ? 1.7 : 2.2, 0, Math.PI * 2);
         ctx.fillStyle = withAlpha(colors.accent, (1 - i / TAIL) * 0.45);
         ctx.fill();
       }
-      const now = lessonPointAt(meter, beatRef.current);
+      const now = guidePointAt(meter, beatRef.current, landing);
       ctx.beginPath();
       ctx.arc(px(now.x), py(now.y), compact ? 5 : 7, 0, Math.PI * 2);
       ctx.fillStyle = colors.ink;

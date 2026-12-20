@@ -145,7 +145,7 @@ export function CameraPreview({
       const frame = source.previewFrame(now);
       const primaryHand = frame && !leftOnly ? (swapHands ? frame.left : frame.right) : null;
       const exprHand = frame ? (swapHands ? frame.right : frame.left) : null;
-      const beatHand = strict ? primaryHand : primaryHand ?? exprHand;
+      const beatHand = source.requiresBeatHand ? primaryHand : primaryHand ?? exprHand;
       const side = !beatHand ? null : beatHand === frame?.right ? "right" : "left";
       if (!side || side !== previousSide) {
         trail.length = 0;
@@ -259,8 +259,9 @@ export function CameraPreview({
         }
       }
 
+      const hand = source.requiresBeatHand ? (swapHands ? "左手" : "右手") : "手";
       const missing = strict || beatHand ? "" : sceneRegion && sceneRegion !== "full"
-        ? "请把手移到亮起的半屏" : "请让手完整入镜";
+        ? `请把${hand}移到亮起的半屏` : `请让${hand}完整入镜`;
       if (missing && !quiet) {
         ctx.font = canvasFont(12);
         const tw = ctx.measureText(missing).width;

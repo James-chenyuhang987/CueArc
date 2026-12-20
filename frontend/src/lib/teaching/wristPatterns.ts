@@ -57,3 +57,21 @@ export function lessonPointAt(meter: Meter, beat: number) {
     y: bottom.y + (top.y - bottom.y) * rise,
   };
 }
+
+/** 最后一挥在回弹顶点之后转向下个拍号的第一拍，避免半途换拍时光点横跳。 */
+export function guidePointAt(meter: Meter, beat: number, landingMeter?: Meter) {
+  const point = lessonPointAt(meter, beat);
+  if (!landingMeter) return point;
+  const index = Math.floor(beat);
+  const phase = beat - index;
+  const u = Math.max(0, phase * 2 - 1);
+  const original = lessonPointAt(meter, index + 1);
+  const landing = lessonPointAt(landingMeter, 0);
+  // 截短小节时原本可能只是浅浅的弱拍。略提腕给新强拍留出预备幅度。
+  const lift = Math.max(0, .61 - LESSON_PATTERNS[meter].rebound[index % meter].y);
+  const w = u * u * (3 - 2 * u);
+  return {
+    x: point.x + (landing.x - original.x) * w,
+    y: point.y + (landing.y - original.y) * w + lift * Math.sin(phase * Math.PI) ** 2,
+  };
+}

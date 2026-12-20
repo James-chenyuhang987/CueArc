@@ -8,8 +8,8 @@ const point = (x: number, y = .5, score = .95): HandPoint => ({ x, y, score, spr
 const left = point(.75, .625);
 const right = point(.25, .375);
 
-async function simulated(teachingHands?: TeachingHands, deviceId?: string) {
-  const src = new CameraIntentSource({ teachingHands });
+async function simulated(teachingHands?: TeachingHands, deviceId?: string, liveScoring = false) {
+  const src = new CameraIntentSource({ teachingHands, liveScoring });
   if (deviceId) Object.defineProperty(src.tracker, "deviceId", { value: deviceId });
   let emit!: (frame: HandFrame) => void;
   src.tracker.onFrame = cb => { emit = cb; };
@@ -274,4 +274,90 @@ test("right-hand rhythm and free conducting still work with a single visible han
     assert.equal(feed(null, null), undefined);
     src.stop();
   }
+});
+
+test("live single-hand guidance mirrors the active hand, dual roles stay fixed through occlusion", async () => {
+  const { src, feed, hold } = await simulated(undefined, undefined, true);
+  assert.equal(feed(left, null)?.beatSide, "left");
+  assert.equal(src.conductingLeft, true);
+  hold(left, right);
+  assert.equal(src.requiresBeatHand, true);
+  assert.equal(src.conductingLeft, false);
+  for (let i = 0; i < 110; i++) {
+    assert.equal(feed(point(.75, .5 + .15 * Math.cos(i * .45)), null), undefined);
+  }
+  assert.equal(src.model.lastIctusAt, 0);
+  assert.equal(feed(left, right)?.beatSide, "right");
+  src.setOptions({ swapHands: true });
+  assert.equal(src.conductingLeft, true);
+  assert.equal(feed(null, right), undefined);
+  assert.equal(feed(left, null)?.beatSide, "left");
+  src.stop();
+});
+
+test("the live stage does not exchange the hands when two labels flip mid-gesture", async () => {
+  const { src, feed, hold } = await simulated(undefined, undefined, true);
+  hold(left, right);
+  const reversed = feed(right, left);
+  assert.deepEqual(reversed?.beat, { x: .75, y: .625 });
+  assert.deepEqual(reversed?.expr, { x: .25, y: .375 });
+  assert.equal(feed(left, null), undefined);
+  src.stop();
+});
+
+test("changing the active half keeps both hand roles, including when beating with the left", async () => {
+  const { src, feed, hold } = await simulated(undefined, undefined, true);
+  hold(left, right);
+  src.setRegion("left");
+  assert.equal(feed(left, right), undefined);
+  assert.equal(src.conductingLeft, false);
+  assert.equal(src.lastFrame?.left, left);
+  assert.equal(src.lastFrame?.right, null);
+  src.setRegion("right");
+  assert.equal(feed(left, right)?.beatSide, "right");
+  src.setOptions({ swapHands: true });
+  assert.equal(feed(left, right), undefined);
+  src.setRegion("left");
+  assert.equal(feed(left, right)?.beatSide, "left");
+  src.setRegion("full");
+  assert.equal(feed(left, right)?.bothVisible, true);
+  src.stop();
+});
+
+test("the live score updates before the same frame is mixed", async () => {
+  const { src, feed } = await simulated(undefined, undefined, true);
+  const order: string[] = [];
+  src.onSample(() => order.push("judge"));
+  src.onIntent(() => order.push("mix"));
+  feed(left, right);
+  assert.deepEqual(order, ["judge", "mix"]);
+  src.stop();
+});
+
+test("overlapping duplicate detections cannot erase a single palm or start a false duet", async () => {
+  const { src, feed, hold } = await simulated(undefined, undefined, true);
+  feed(null, right);
+  for (const shadow of [point(.26, .36), point(.25, .425), point(.26, .38)]) {
+    assert.equal(feed(shadow, right)?.beatSide, "right");
+    assert.equal(feed(null, right, shadow)?.bothVisible, false);
+    assert.equal(src.requiresBeatHand, false);
+  }
+  hold(left, right);
+  assert.equal(src.requiresBeatHand, true);
+  assert.equal(feed(point(.51), point(.49)), undefined);
+  assert.equal(feed(left, null), undefined);
+  src.stop();
+});
+
+test("widening the region at the bottom of a stroke preserves its rebound", async () => {
+  const { src, feed } = await simulated(undefined, undefined, true);
+  src.setBaseBpm(120);
+  src.setRegion("right");
+  const actions = [];
+  src.onSample(s => { if (s.ictus) actions.push(s.ictusAt); });
+  for (const h of [.35, .38, .43, .5, .58, .63, .65]) feed(null, point(.25, h));
+  src.setRegion("full");
+  for (const h of [.6, .55, .48, .39]) feed(null, point(.25, h));
+  assert.equal(actions.length, 1);
+  src.stop();
 });

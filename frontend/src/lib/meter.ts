@@ -82,9 +82,11 @@ export function createMeterTimeline(bpm: number, signature: string, changes: Met
       for (const [i, count] of groups.entries()) {
         if (at >= end - EPS) break;
         const length = unitSeconds * count;
-        // 截到不足半拍的尾巴只做预备，不要求玩家在换拍前抢打两下。
-        pulses.push({ at, length, beat: bar * groups.length + i, inBar: i + 1, span,
-          gradeable: end - at >= Math.min(.24, length * .5) - EPS });
+        // 换拍前的零头不能短到比摄像头的防抖间隔还短。给最快 1.3 倍的指挥
+        // 也留出回弹时间。独立短区间的第一拍仍保留，不吞掉用户指定的强拍。
+        const beat = bar * groups.length + i;
+        const minimum = beat === 0 ? Math.min(.24, length * .5) : length * .7;
+        pulses.push({ at, length, beat, inBar: i + 1, span, gradeable: end - at >= minimum - EPS });
         at += length;
       }
     }
@@ -108,15 +110,24 @@ export function meterPosition(timeline: MeterTimeline, elapsed: number) {
   const pulse = pulses[lo];
   const span = spans[pulse.span];
   const next = spans[pulse.span + 1] ?? spans[0];
+  // 不足一挥的尾拍接在前一挥上，一次回弹直接带向新的第一拍。
+  // serial 仍指向音乐本身的网格，避免改变音轨、换拍时间或旧判定的编号。
+  const motionIndex = !pulse.gradeable && pulse.beat > 0 ? lo - 1 : lo;
+  const motion = pulses[motionIndex];
+  const following = pulses[motionIndex + 1];
+  const landing = following?.span !== pulse.span || !following.gradeable;
+  const motionEnd = landing ? span.end : following.at;
+  const phase = Math.max(0, (seconds - motion.at) / (motionEnd - motion.at));
   const remaining = span.end - seconds;
-  const untilChange = next.timeSignature === span.timeSignature && spans.length > 1
-    ? remaining + next.end : remaining;
-  const nextSpan = next.timeSignature === span.timeSignature ? spans[1] : next;
+  // 曲末与开头同拍号时，下次换拍发生在下一轮。倒计时跨轮，显示的时间仍在曲内。
+  const nextLoop = next.timeSignature === span.timeSignature;
+  const nextSpan = nextLoop ? spans[1] : next;
   return {
     span, seconds, loop, pulse, serial: loop * pulses.length + lo,
-    beat: pulse.beat + Math.max(0, (seconds - pulse.at) / pulse.length),
-    next: nextSpan ? { signature: nextSpan.timeSignature, remaining: untilChange,
-      restart: nextSpan === spans[0] } : null,
+    beat: motion.beat + phase, motionSerial: loop * pulses.length + motionIndex,
+    landingMeter: landing && (next.meter !== span.meter || motion.inBar !== span.meter) ? next.meter : undefined,
+    next: nextSpan ? { signature: nextSpan.timeSignature, remaining: remaining + (nextLoop ? nextSpan.start : 0),
+      at: nextSpan.start, nextLoop, restart: nextSpan === spans[0] } : null,
   };
 }
 export type MeterPosition = ReturnType<typeof meterPosition>;

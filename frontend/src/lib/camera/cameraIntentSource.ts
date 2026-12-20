@@ -13,6 +13,8 @@ import { visibleHands, type RecognitionRegion } from "./recognitionRegion";
 import { calibratedFrame, TeachingHandTracker, type CalibrationStep, type TeachingHands } from "./teachingHands";
 export type { CalibrationStep, TeachingHands } from "./teachingHands";
 
+const SEPARATE_PALMS = .08;
+
 /**
  * 一帧的完整产出，给录制与评分用。
  *
@@ -57,6 +59,9 @@ export class CameraIntentSource implements IntentSource {
   private lastBeatHandAt = -Infinity;
   private lastSampleAt = -Infinity;
   private readonly liveScoring: boolean;
+  private readonly liveHands?: TeachingHandTracker;
+  private paired = false;
+  private lastPairAt = -Infinity;
   /** 最近一帧的手部数据，供 UI 画骨架/状态用。 */
   lastFrame: HandFrame | null = null;
 
@@ -67,6 +72,11 @@ export class CameraIntentSource implements IntentSource {
     this.teachingHands = opts.teachingHands;
     this.liveScoring = !!opts.liveScoring;
     if (opts.teachingHands) this.hands = new TeachingHandTracker(opts.teachingHands);
+    else if (this.liveScoring) {
+      // 只复用身份追踪，现场无需再做课堂的两步校准。
+      this.liveHands = new TeachingHandTracker("both");
+      this.liveHands.reset("ready");
+    }
     // Only the video preview is CSS-mirrored. Every live camera supplies raw pixels.
     this.swapHands = !this.hands && !!opts.swapHands;
     this.model = new ConductingModel({
@@ -76,6 +86,16 @@ export class CameraIntentSource implements IntentSource {
 
   private get strictHands(): boolean {
     return this.teachingHands === "left" || this.teachingHands === "both";
+  }
+
+  /** 双手已经分工后，即使打拍手暂时被遮住，也不能拿表情手补拍。 */
+  get requiresBeatHand(): boolean {
+    return this.strictHands || this.paired || (this.liveScoring && this.swapHands);
+  }
+
+  /** 单手指挥允许另一只手先起拍，示范也要跟随实际打拍的那一侧。 */
+  get conductingLeft(): boolean {
+    return this.requiresBeatHand || !this.beatSide ? this.swapHands : this.beatSide === "left";
   }
 
   get calibration(): CalibrationStep {
@@ -123,6 +143,16 @@ export class CameraIntentSource implements IntentSource {
   setRegion(region: RecognitionRegion): void {
     if (this.region === region) return;
     this.region = region;
+    // 半屏只改变识别范围，已经分工的两只手不能因为其中一只在暗区就交换职责。
+    this.lastPairAt = -Infinity;
+    if (this.liveScoring && this.lastFrame && this.beatSide) {
+      const visible = visibleHands(this.lastFrame, region);
+      // 打拍手一直处于亮区时，保留落手到回弹之间的轨迹。
+      if (visible[this.beatSide]) {
+        this.lastFrame = visible;
+        return;
+      }
+    }
     this.resetMotion();
   }
 
@@ -148,8 +178,19 @@ export class CameraIntentSource implements IntentSource {
     });
   }
 
+  /** 单手快速折返时，模型偶尔把同一手掌报两次。只续接已知手别，不猜测交叉的双手。 */
+  private singlePalm(frame: HandFrame): HandFrame {
+    if (!this.beatSide || this.paired || frame.t - this.lastBeatHandAt > STALE_FRAME_MS) return frame;
+    const hand = frame[this.beatSide];
+    const other = frame.duplicate ?? frame[this.beatSide === "left" ? "right" : "left"];
+    if (!hand || !other || Math.hypot(hand.x - other.x, hand.y - other.y) >= SEPARATE_PALMS) return frame;
+    const palm = frame.duplicate && other.score > hand.score ? other : hand;
+    return { t: frame.t, capturedAt: frame.capturedAt, left: null, right: null, [this.beatSide]: palm };
+  }
+
   private readFrame = (raw: HandFrame): void => {
-    const resolved = this.hands?.resolve(raw) ?? calibratedFrame(raw, this.tracker.deviceId);
+    const calibrated = this.hands?.resolve(raw) ?? calibratedFrame(raw, this.tracker.deviceId);
+    const resolved = this.liveHands?.resolve(this.singlePalm(calibrated)) ?? calibrated;
     const preview = visibleHands(resolved, this.region);
     if (this.calibration !== "ready") return;
     // An idle right hand can explain a missing left hand in the preview.
@@ -157,12 +198,18 @@ export class CameraIntentSource implements IntentSource {
     const frame = this.teachingHands === "left" && preview.right ? { ...preview, right: null } : preview;
     const primary = this.swapHands ? "left" : "right";
     const secondary = this.swapHands ? "right" : "left";
-    const side = frame[primary] ? primary : !this.strictHands && frame[secondary] ? secondary : null;
+    if (this.liveScoring && frame.left && frame.right
+      && Math.hypot(frame.left.x - frame.right.x, frame.left.y - frame.right.y) >= SEPARATE_PALMS) {
+      // 连续两次见到分开的两只手再确认，避免偶尔的重影锁定手别。
+      if (frame.t - this.lastPairAt <= 180) this.paired = true;
+      this.lastPairAt = frame.t;
+    }
+    const side = frame[primary] ? primary : !this.requiresBeatHand && frame[secondary] ? secondary : null;
     // Clearing the old hand's trajectory avoids inventing a beat on re-entry or handoff.
     if (this.beatSide && (this.region !== "full" || this.teachingHands || this.sampleListeners.length)) {
       const crossedBoundary = this.region !== "full" && resolved[this.beatSide] && !frame[this.beatSide];
       const changedHand = side && side !== this.beatSide;
-      if (crossedBoundary || changedHand || frame.t - this.lastBeatHandAt > 360) this.resetMotion();
+      if (crossedBoundary || changedHand || frame.t - this.lastBeatHandAt > STALE_FRAME_MS) this.resetMotion();
     }
     if (side) {
       this.beatSide = side;
@@ -172,14 +219,14 @@ export class CameraIntentSource implements IntentSource {
     // 一只手都没看到时不产出意图 —— 让 useConductor 的「无数据」检测接管，
     // 而不是喂一串空意图把音量悄悄压下去。
     // 双手跟练显式记录遮挡，评分可跳过缺失区间。
-    if (!this.strictHands && !frame.left && !frame.right) return;
+    if (!this.strictHands && !side) return;
     // 有采样时间时扣除摄像头排队延迟，预览超时仍以收到帧的时间计算。
     const captured = frame.capturedAt;
     const t = this.liveScoring && captured != null && captured > 0 && captured > this.lastSampleAt
       && captured <= frame.t && frame.t - captured <= 120 ? captured : frame.t;
     this.lastSampleAt = t;
     const intent = this.model.read(t === frame.t ? frame : { ...frame, t });
-    this.listeners.forEach((cb) => cb(intent));
+    if (!this.liveScoring) this.listeners.forEach((cb) => cb(intent));
 
     if (this.sampleListeners.length) {
       // 拍点靠 lastIctusAt 变没变来判断，不是靠 beatPulse 的大小 ——
@@ -192,11 +239,16 @@ export class CameraIntentSource implements IntentSource {
         cb({ t, intent, beat: view.beat, beatSide: side, expr: view.expr, bothVisible: !!(frame.left && frame.right), ictus, ictusAt }),
       );
     }
+    // 现场由 onSample 计算音乐速度。同一帧回写音频，避免再落后一帧。
+    if (this.liveScoring) this.listeners.forEach((cb) => cb(intent));
   };
 
   stop(): void {
     this.tracker.stop();
     this.hands?.reset();
+    this.liveHands?.reset("ready");
+    this.paired = false;
+    this.lastPairAt = -Infinity;
     this.resetMotion();
     this.listeners = [];
     this.sampleListeners = [];

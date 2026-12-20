@@ -5,7 +5,7 @@ import { mixIntent, type GestureParams, type InstrumentRole } from "./gesture";
 import { VOLUME_GAMMA } from "./gestureConstants";
 import type { IntentSource } from "./intentSource";
 import { currentTake } from "./projectFlow";
-import { ConductJudge, ExpressionJudge, type ExpressionResult, type Verdict } from "./conductJudge";
+import { ConductJudge, ExpressionJudge, expressionPhase, TRACK_GAP_MS, type ExpressionResult, type Verdict } from "./conductJudge";
 import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
@@ -173,15 +173,16 @@ export function useConductor() {
     const judge = new ConductJudge(timeline, !!source.onSample);
     const expression = new ExpressionJudge();
     let lastData = performance.now();
+    let trackingLost = false;
     let previousPulse = 0;
     let side: "left" | "right" | null = null;
-    let previousStroke: { t: number; length: number } | null = null;
-    let unevenTempo = 1;
     const pause = () => {
       judge.pause();
+      // 离开识别区时没有后续 onIntent。马上撤掉临时追拍的变速，保留已经建立的速度。
+      sharedAudioEngine.setPlaybackRate(judge.tempoRatio);
+      setTempo(judge.tempoRatio);
       expression.reset();
       setExpressionResult(null);
-      previousStroke = null;
     };
     const monitor = () => {
       if (cancelled()) return;
@@ -190,11 +191,12 @@ export function useConductor() {
       if (nextSpan !== span) {
         if (nextSpan.pulseBpm !== span.pulseBpm) source.setBaseBpm(nextSpan.pulseBpm);
         span = nextSpan;
-        previousStroke = null;
-        unevenTempo = 1;
       }
-      if (now - lastData > NO_DATA_TIMEOUT_MS) setStatus("nodata");
-      else if (now - lastData > 350) setStatus("waiting");
+      if (now - lastData > TRACK_GAP_MS) {
+        if (!trackingLost) pause();
+        trackingLost = true;
+        setStatus(now - lastData > NO_DATA_TIMEOUT_MS ? "nodata" : "waiting");
+      }
     };
     const monitorId = window.setInterval(monitor, 50);
     document.addEventListener("visibilitychange", pause);
@@ -207,19 +209,10 @@ export function useConductor() {
       if (cancelled() || document.hidden || sharedAudioEngine.ctx?.state !== "running") return;
       const frame = { ...point(now), x };
       const stroke = ictusAt == null ? undefined : point(ictusAt);
-      if (stroke) setBeatCount(n => n + 1);
       const results = judge.sample(frame, stroke);
       const last = results[results.length - 1];
       if (last) setVerdict(last);
-      if (stroke && last && last.offsetMs != null) {
-        // 非均分拍按上一拍的实际长度估速，避免把正常的「短、长」误当作加速和减速。
-        const target = timeline.pulses[last.serial % timeline.pulses.length];
-        if (previousStroke && stroke.t > previousStroke.t) {
-          const ratio = previousStroke.length * 1000 / (stroke.t - previousStroke.t);
-          if (ratio >= .6 && ratio <= 1.45) unevenTempo = .85 * unevenTempo + .15 * Math.min(1.3, Math.max(.7, ratio));
-        }
-        previousStroke = { t: stroke.t, length: target.length };
-      }
+      if (last?.offsetMs != null) setBeatCount(n => n + 1);
     };
 
     source.onSample?.(sample => {
@@ -233,7 +226,7 @@ export function useConductor() {
       const { seconds, loop } = meterPosition(timeline, point(sample.t).seconds);
       const section = sectionPosition(project.formation?.sections ?? [], seconds);
       if (section?.direction !== "rise" && section?.direction !== "fall") { expression.reset(); return; }
-      const key = [loop, section.index, section.direction].join("/");
+      const key = expressionPhase(loop, section.index, section.direction);
       const result = expression.sample(sample.t, sample.expr.y, key, section.direction === "rise");
       if (result) setExpressionResult(result);
     });
@@ -241,11 +234,12 @@ export function useConductor() {
     source.onIntent((intent) => {
       if (cancelled()) return;
       lastData = performance.now();
+      trackingLost = false;
       // 摄像头只在 onSample 结算，不能让同一次挥手再被脉冲上升沿计一次。
       if (!source.onSample) observe(lastData, intent.beatPulse > previousPulse ? lastData : null);
       previousPulse = intent.beatPulse;
       const params = mixIntent(intent);
-      if (span.groups.some(g => g !== span.groups[0])) params.tempo = unevenTempo;
+      params.tempo = judge.tempoRatio;
       setStatus("active");
       setRoleActivation(params.roles);
       setDynamics(params.dynamics);

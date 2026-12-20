@@ -4,9 +4,10 @@ import { createMeterTimeline, matchesTempo, meterInfo, meterPlan, meterPosition,
 import type { Project, Take } from "../src/lib/api";
 import { ConductJudge, ExpressionJudge, windows } from "../src/lib/conductJudge";
 import { ConductingModel } from "../src/lib/camera/conductingModel";
+import { liveIctus } from "../src/lib/camera/ictusDetector";
 import { PlaybackClock } from "../src/lib/playbackClock";
 import { meterSummary } from "../src/lib/duration";
-import { lessonPointAt } from "../src/lib/teaching/wristPatterns";
+import { guidePointAt, lessonPointAt } from "../src/lib/teaching/wristPatterns";
 
 const change = (at = 10, time_signature = "3/4") => ({ at, time_signature });
 const timeline = createMeterTimeline(120, "4/4", [change()], 48);
@@ -28,6 +29,8 @@ test("48 seconds: the first ten are 4/4, then 38 seconds in 3/4 and a clean rest
   assert.equal(meterPosition(timeline, 10).span.timeSignature, "3/4");
   assert.equal(meterPosition(timeline, 10).beat, 0);
   assert.equal(meterPosition(timeline, 10).next?.remaining, 38);
+  assert.equal(meterPosition(timeline, 10).next?.at, 0);
+  assert.equal(meterPosition(timeline, 10).next?.restart, true);
   assert.equal(meterPosition(timeline, 11.5).pulse.inBar, 1);
   assert.equal(meterPosition(timeline, 48).span.timeSignature, "4/4");
   assert.equal(meterPosition(timeline, 48).serial, 96);
@@ -44,6 +47,9 @@ test("emotion boundaries and repeated meters never restart the bar, the same sig
   assert.equal(meterPosition(song, 10.5).pulse.inBar, 2);
   assert.equal(meterPosition(song, 44).next?.remaining, 14);
   assert.equal(meterPosition(song, 44).next?.signature, "3/4");
+  assert.equal(meterPosition(song, 44).next?.at, 10);
+  assert.equal(meterPosition(song, 44).next?.nextLoop, true);
+  assert.equal(meterPosition(song, 48).next?.nextLoop, false);
   assert.equal(meterPosition(createMeterTimeline(120, "3/4", [], 16), 14).next, null);
 });
 
@@ -150,6 +156,213 @@ test("after two omissions wait for movement, then resume without repeated penalt
   assert.equal(v.counts.miss, 2);
 });
 
+test("timing windows include both exact edges at every beat, not just the first bar", () => {
+  for (const [offset, grade] of [[90, "perfect"], [90.01, "hit"], [190, "hit"], [190.01, "miss"]] as const) {
+    for (const sign of [-1, 1]) for (let i = 1; i <= 96; i++) {
+      const judge = new ConductJudge(timeline, true);
+      const at = i * .5 + sign * offset / 1000;
+      const [v] = judge.sample(frame(at + .1), frame(at));
+      assert.equal(v.grade, grade, [i, offset, sign].join(" "));
+    }
+  }
+});
+
+test("a missed beat and a simultaneous hit both reach the display, without slowing the ensemble", () => {
+  const judge = new ConductJudge(timeline, true);
+  const skip = [5, 10, 16, 22, 28];
+  const shown = new Set<number>();
+  const observations = [];
+  for (let i = 1; i <= 30; i++) {
+    const at = i / 2;
+    judge.sample(frame(at - .25));
+    const results = judge.sample(frame(at + .05), skip.includes(i) ? undefined : frame(at));
+    if (!results.length) continue;
+    const v = results.at(-1)!;
+    shown.add(v.serial);
+    for (const m of v.previousMisses) shown.add(m.serial);
+    if (skip.includes(i - 1)) assert.deepEqual(v.previousMisses.map(m => m.serial), [i - 1]);
+    observations.push(v);
+    close(judge.tempoRatio, 1);
+  }
+  assert.equal(shown.size, 30);
+  assert.deepEqual(observations.at(-1)?.counts, { perfect: 25, hit: 0, miss: 5 });
+  assert.equal(observations.at(-1)?.best, 5);
+});
+
+test("tempo follows sustained changes but ignores gaps, unequal pulses and loop boundaries", () => {
+  const song = createMeterTimeline(120, "5/8", [change(3.75, "7/8")], 9);
+  for (const rate of [.8, 1.2]) {
+    const judge = new ConductJudge(song, true);
+    let previous = 0;
+    for (let lap = 0; lap < 3; lap++) for (const pulse of song.pulses) {
+      const at = lap * song.duration + pulse.at;
+      for (let i = previous + .15; i < at; i += .15) judge.sample(frame(i, rate));
+      const before = judge.tempoRatio;
+      const [v] = judge.sample(frame(at, rate), frame(at, rate));
+      assert.equal(v.grade, "perfect");
+      if (!pulse.beat) close(before, judge.tempoRatio);
+      previous = at;
+    }
+    assert.ok(Math.abs(judge.tempoRatio - rate) < .005);
+    const before = judge.tempoRatio;
+    judge.pause();
+    judge.sample(frame(30), frame(30));
+    close(judge.tempoRatio, before);
+  }
+});
+
+test("changing the actual stroke interval brings both playback speed and beat phase back in sync", () => {
+  const judge = new ConductJudge(timeline, true);
+  const clock = new PlaybackClock();
+  clock.reset(0);
+  const sample = (at: number) => ({ ...clock.read(at, true), t: at * 1000 });
+  let now = 0;
+  for (let i = 1; i <= 56; i++) {
+    // 先按 120 BPM 打拍，第 7 拍起提到 126，之后降至 114。输入不读取乐谱的播放位置。
+    const when = (i <= 6 ? i / 2 : i <= 31 ? 3 + (i - 6) / 2.1 : 15 + (i - 31.2) / 1.9)
+      + .016 + .012 * Math.sin(2 * i);
+    const confirm = when + .095;
+    for (now += .04; now < confirm; now += .04) assert.deepEqual(judge.sample(sample(now)), []);
+    const [v] = judge.sample(sample(confirm), sample(when));
+    assert.equal(v.serial, i);
+    if ((i >= 21 && i <= 31) || i >= 46) {
+      assert.equal(v.grade, "perfect", [i, v.offsetMs].join(" "));
+      assert.ok(Math.abs(120 * judge.tempoRatio - (i <= 31 ? 126 : 114)) < 4);
+    }
+    clock.change(confirm, judge.tempoRatio);
+    now = confirm;
+  }
+});
+
+test("a tracking pause cannot leave a one-beat phase adjustment running for an entire rest", () => {
+  const judge = new ConductJudge(timeline, true);
+  for (const at of [.5, 1.03, 1.6]) {
+    judge.sample(frame(at - .25));
+    judge.sample(frame(at), frame(at));
+  }
+  const temporary = judge.tempoRatio;
+  judge.pause();
+  assert.ok(temporary < judge.tempoRatio);
+  assert.ok(judge.tempoRatio < 1);
+  const steady = judge.tempoRatio;
+  judge.sample(frame(7), frame(7));
+  close(judge.tempoRatio, steady);
+});
+
+test("following the moving guide with camera jitter keeps a steady tempo through all twelve meters", () => {
+  const changes = METER_OPTIONS.slice(1).map((signature, i) => change(4 * (i + 1), signature));
+  const song = createMeterTimeline(120, "4/4", changes, 48);
+  const clock = new PlaybackClock();
+  const judge = new ConductJudge(song, true);
+  clock.reset(0);
+  const sample = (at: number) => ({ ...clock.read(at, true), t: at * 1000 });
+  let now = 0, seed = 12, deviation = 0, strokes = 0;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 31 - 1);
+  for (const beat of song.pulses) {
+    if (!beat.gradeable || beat.at === 0) continue;
+    // 指挥者跟随实际播放时钟。两帧左右的反应时间，另有 ±22 毫秒取样抖动。
+    let lo = now, hi = now + 5;
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2;
+      if (sample(mid).seconds < beat.at) lo = mid;
+      else hi = mid;
+    }
+    const turn = hi + .04 + .022 * random();
+    const confirm = turn + .08 + .015 * random();
+    while (now + .06 < confirm) assert.deepEqual(judge.sample(sample(now += .06)), []);
+    const [v] = judge.sample(sample(confirm), sample(turn));
+    assert.equal(v.grade, "perfect");
+    clock.change(confirm + .018, judge.tempoRatio);
+    now = confirm;
+    deviation += Math.abs(judge.tempoRatio - 1) * 120;
+    strokes++;
+  }
+  assert.equal(strokes, 71);
+  assert.ok(deviation / strokes < 1);
+});
+
+test("a stable offset is graded as played without continually changing tempo", () => {
+  for (const bias of [-.13, .13]) {
+    const judge = new ConductJudge(timeline, true);
+    for (let i = 1; i <= 90; i++) {
+      const at = i / 2 + bias;
+      judge.sample(frame(at - .2));
+      const [v] = judge.sample(frame(at + .08), frame(at));
+      assert.equal(v.grade, "hit");
+      assert.equal(v.offsetMs, Math.round(bias * 1000));
+      close(judge.tempoRatio, 1);
+    }
+  }
+});
+
+test("at 80 BPM a 250 ms fragment is a pickup and cannot consume the new 3/4 downbeat", () => {
+  const song = createMeterTimeline(80, "4/4", [change()], 48);
+  const before = meterPosition(song, 9.5);
+  const pickup = meterPosition(song, 9.75);
+  assert.equal(pickup.pulse.gradeable, false);
+  assert.equal(pickup.motionSerial, before.motionSerial);
+  assert.equal(pickup.landingMeter, 3);
+  close(pickup.beat, 12.75);
+  const judge = new ConductJudge(song, true);
+  judge.sample(frame(9.15), frame(9));
+  judge.sample(frame(9.45));
+  judge.sample(frame(9.7));
+  assert.deepEqual(judge.sample(frame(9.88), frame(9.75)), []);
+  const [v] = judge.sample(frame(10.14), frame(10));
+  assert.deepEqual([v.signature, v.inBar, v.grade, v.counts.miss], ["3/4", 1, "perfect", 0]);
+  close(judge.tempoRatio, 1);
+});
+
+test("the last wrist arc lands on the next pattern's downbeat across 12 meters, including a partial loop", () => {
+  for (const ts of METER_OPTIONS) for (const next of METER_OPTIONS) {
+    const song = createMeterTimeline(80, ts, [change(10, next)], 16.3);
+    for (const at of ts === next ? [16.3] : [10, 16.3]) {
+      const a = meterPosition(song, at - 1e-6);
+      const b = meterPosition(song, at);
+      const end = guidePointAt(a.span.meter, a.beat, a.landingMeter);
+      const start = lessonPointAt(b.span.meter, b.beat);
+      assert.ok(Math.hypot(end.x - start.x, end.y - start.y) < .0001, [ts, next, at].join(" "));
+    }
+  }
+});
+
+test("the camera recognizes the guided switch even at slow, fast and fractional cutoffs", () => {
+  for (const [first, second, bpm, rate] of [
+    ["4/4", "3/4", 80, 1], ["4/4", "3/4", 199, 1], ["9/8", "5/4", 40, 1],
+    ["2/2", "2/4", 43, 1], ["7/8", "5/8", 76, 1], ["4/4", "6/8", 110, 1],
+    ["5/4", "9/8", 40, .7], ["9/8", "3/4", 40, .7], ["5/4", "1/4", 116, .7],
+    ["1/4", "4/4", 200, 1.3], ["4/4", "1/4", 200, 1.3],
+  ] as const) for (const fps of [15, 30]) {
+    const song = createMeterTimeline(bpm, first, [change(10, second)], 48);
+    const model = new ConductingModel({ liveScoring: true });
+    const judge = new ConductJudge(song, true);
+    let last = 0;
+    const seen = new Set<number>();
+    for (let i = 0; i <= 14 * fps / rate; i++) {
+      const s = i * rate / fps;
+      const { span, beat, landingMeter } = meterPosition(song, s);
+      if (model.baseBpm !== span.pulseBpm) model.setBaseBpm(span.pulseBpm);
+      const p = guidePointAt(span.meter, beat, landingMeter);
+      const x = .6 + .4 * (p.x - .5);
+      const t = 3000 + 1000 * i / fps;
+      model.read({ t, left: null, right: { x: 1 - x, y: .5 - .4 * (p.y - .5), spread: .6, score: 1 } });
+      const turn = model.lastIctusAt;
+      const results = judge.sample({ t, seconds: s, x, rate },
+        turn === last ? undefined : { t: turn, seconds: (turn - 3000) * rate / 1000, rate });
+      for (const v of results) {
+        assert.notEqual(v.grade, "miss", [first, second, bpm, fps, v.serial].join(" "));
+        seen.add(v.serial);
+      }
+      last = turn;
+    }
+    for (const [i, pulse] of song.pulses.entries()) {
+      if (pulse.at > 0 && pulse.at < 13.4 && pulse.gradeable) {
+        assert.ok(seen.has(i), [first, second, bpm, fps, rate, pulse.at].join(" "));
+      }
+    }
+  }
+});
+
 test("separate rising and falling gestures give one result per motion, including a retry and a natural return", () => {
   const judge = new ExpressionJudge();
   let t = 0;
@@ -165,6 +378,34 @@ test("separate rising and falling gestures give one result per motion, including
   assert.deepEqual(move([.4, ...Array(8).fill(.46)]), ["hit"]);
   t += 500;
   assert.deepEqual(move([.1, .11, .09, .1]), []);
+});
+
+test("continuous slow crescendos and diminuendos never settle as a partial gesture mid-phrase", () => {
+  for (const fps of [15, 30, 60]) for (const duration of [2, 7.5, 16, 36]) for (const rising of [true, false]) {
+    const judge = new ExpressionJudge();
+    const grades = [];
+    for (let i = 0; i <= (duration + 1) * fps; i++) {
+      const phase = Math.min(1, i / fps / duration);
+      const y = .5 + (rising ? .12 : -.12) * phase + .002 * Math.sin(i / 4);
+      const v = judge.sample(i * 1000 / fps, y, "phrase", rising);
+      if (v) grades.push([v.grade, v.cue, v.phase]);
+    }
+    assert.deepEqual(grades, [["perfect", rising ? "渐强" : "渐弱", "phrase"]], [fps, duration, rising].join(" "));
+  }
+});
+
+test("a short lift is graded at the turn or on settling, and the return is not a second gesture", () => {
+  const judge = new ExpressionJudge();
+  let t = 0;
+  const move = (heights: number[], phase = "a") => heights.flatMap(y => {
+    const result = judge.sample(t += 50, y, phase, true);
+    return result ? [result.grade] : [];
+  });
+  assert.deepEqual(move([.4, .44, .48, .48]), []);
+  assert.deepEqual(move([.435, .4, .4, .4, .4]), ["hit"]);
+  assert.deepEqual(move([.435, .46, ...Array.from({ length: 10 }, (_, i) => .46 + .004 * Math.sin(i))]), ["hit"]);
+  assert.deepEqual(move([.5, .52, .53], "b"), []);
+  assert.deepEqual(move([.63, .66], "b"), ["perfect"]);
 });
 
 test("all twelve patterns can be played at 15 and 30 fps, including long 5/4 downstrokes", () => {
@@ -197,6 +438,41 @@ test("all twelve patterns can be played at 15 and 30 fps, including long 5/4 dow
   }
 });
 
+test("a brief tracking gap can confirm a measured low point, not a stationary hand or a re-entry", () => {
+  const path = [.59, .55, .51, .44, .36].map((y, i) => ({ t: 1000 + 45 * i, x: .68, y }));
+  const read = (gap: number, x = .65, y = .49) =>
+    liveIctus([...path, { t: 1180 + gap, x, y }], 500, 720);
+  for (const gap of [200.01, 216.7, 233, 250]) assert.equal(read(gap), 1180);
+  assert.equal(read(250, .68, .37), null);
+  assert.equal(read(250, .2), null);
+  assert.equal(read(400), null);
+  assert.equal(liveIctus([...path.map(p => ({ ...p, y: .36 })), { t: 1405, x: .68, y: .49 }], 500, 0), null);
+});
+
+test("a quick short group can land three frames after the previous beat at 15 fps", () => {
+  const heights = [.59, .42, .34, .48, .45, .32, .44];
+  const path = heights.map((y, i) => ({ t: 3000 + i * 1000 / 15, x: .62, y }));
+  const previous = path[2].t;
+  const turn = liveIctus(path, 420, previous);
+  assert.equal(turn, path[5].t);
+  assert.equal(liveIctus(path, 420, turn!), null);
+});
+
+test("horizontal sweeps with vertical tracking jitter do not score even at low frame rates", () => {
+  let seed = 91;
+  const noise = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32 - .5) * .028;
+  for (const fps of [15, 30]) for (const bpm of [40, 120, 200]) {
+    const model = new ConductingModel({ liveScoring: true });
+    model.setBaseBpm(bpm);
+    for (let i = 0; i < 10 * fps; i++) {
+      const s = i / fps;
+      model.read({ t: 1000 + s * 1000, left: null,
+        right: { x: .4 + .15 * Math.cos(s * 2 * Math.PI) + noise(), y: .5 + noise(), score: 1, spread: .6 } });
+    }
+    assert.equal(model.lastIctusAt, 0);
+  }
+});
+
 test("stationary jitter and lateral moves are not beats, a slower meter accepts its first stroke", () => {
   const model = new ConductingModel({ liveScoring: true });
   model.setBaseBpm(120);
@@ -225,6 +501,16 @@ test("camera accepts small movements, clearly reversed direction only costs one 
   assert.equal(second(.08).grade, "perfect");
   assert.equal(second(-1).grade, "hit");
   assert.equal(second(-1).hint, "向内收");
+});
+
+test("the last three-beat return stroke checks a clear reversal, including after a change", () => {
+  const judge = new ConductJudge(timeline, true);
+  for (let i = 1; i < 25; i++) {
+    const beat = 1 + i / 25;
+    judge.sample(frame(10 + beat * .5, 1, 1 - lessonPointAt(3, beat).x));
+  }
+  const [v] = judge.sample(frame(11, 1, 1 - lessonPointAt(3, 2).x), frame(11));
+  assert.deepEqual([v.signature, v.inBar, v.grade, v.hint], ["3/4", 3, "hit", "向内收"]);
 });
 
 test("Web Audio linear ramps integrate without changing the past or accumulating pre-roll", () => {

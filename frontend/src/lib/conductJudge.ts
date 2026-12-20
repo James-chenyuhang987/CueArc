@@ -1,5 +1,6 @@
 import { meterPosition, type MeterTimeline } from "./meter";
 import { lessonPointAt } from "./teaching/wristPatterns";
+import { liveConfirmationMs } from "./camera/ictusDetector";
 
 export type Grade = "perfect" | "hit" | "miss";
 export const gradeText = { perfect: "完美", hit: "中等命中", miss: "未命中" } as const;
@@ -8,6 +9,17 @@ export interface ExpressionResult {
   t: number;
   grade: Grade;
   cue: "渐强" | "渐弱";
+  phase: string;
+}
+
+export const expressionPhase = (loop: number, index: number, direction: string) =>
+  [loop, index, direction].join("/");
+
+interface MissedBeat {
+  serial: number;
+  signature: string;
+  inBar: number;
+  t: number;
 }
 
 export interface Verdict {
@@ -22,6 +34,8 @@ export interface Verdict {
   best: number;
   counts: Record<Grade, number>;
   recent: Grade[];
+  /** 与下一次判定几乎同时出现的漏拍。避免同一帧只有最后一个结果可见。 */
+  previousMisses: MissedBeat[];
 }
 
 export interface JudgingFrame {
@@ -32,8 +46,10 @@ export interface JudgingFrame {
   x?: number;
 }
 
-const TRACK_GAP_MS = 350;
-const CONFIRM_MS = 320;
+export const TRACK_GAP_MS = 350;
+// 秒转毫秒会带入浮点误差。正好踩在窗口边界上时，早拍和晚拍应同档。
+const EPS_MS = 1e-6;
+const STEADY_TEMPO_BAND = .02;
 
 /** 窗口按实际听到的速度计算。快拍收窄到相邻拍之间，慢拍有上限。 */
 export function windows(lengthSeconds: number, rate: number) {
@@ -49,7 +65,7 @@ function targetAt(timeline: MeterTimeline, serial: number) {
 
 function closest(timeline: MeterTimeline, seconds: number) {
   const { serial } = meterPosition(timeline, seconds);
-  // 换拍前不足半拍的尾音只用于准备。提前落下的新强拍不能被它截走。
+  // 换拍前过短的尾音只用于准备。提前落下的新强拍不能被它截走。
   let current = targetAt(timeline, serial);
   let next = targetAt(timeline, serial + 1);
   const end = serial + timeline.pulses.length;
@@ -75,6 +91,17 @@ export class ConductJudge {
   private counts = { perfect: 0, hit: 0, miss: 0 };
   private recent: Grade[] = [];
   private omissions = 0;
+  private pendingMisses: MissedBeat[] = [];
+  private previousStroke: { serial: number; t: number; error: number } | null = null;
+  private period = 1;
+  private typicalOffset = 0;
+  private correction = 0;
+
+  get tempoRatio() {
+    const ratio = (1 - this.correction) / this.period;
+    // 原速附近的微小帧差不反复开关音高补偿。持续加减速仍会由拍长与相位共同跟随。
+    return Math.abs(ratio - 1) < STEADY_TEMPO_BAND ? 1 : Math.max(.7, Math.min(1.3, ratio));
+  }
 
   constructor(private timeline: MeterTimeline, private camera: boolean) {}
 
@@ -83,6 +110,10 @@ export class ConductJudge {
     this.path = [];
     this.lastFrame = -Infinity;
     this.omissions = 0;
+    this.pendingMisses = [];
+    this.previousStroke = null;
+    this.correction = 0;
+    if (Math.abs(this.period - 1) < STEADY_TEMPO_BAND) this.period = 1;
   }
 
   private record(target: ReturnType<typeof targetAt>, grade: Grade, hint: string, offsetMs: number | null): Verdict {
@@ -91,8 +122,41 @@ export class ConductJudge {
     this.best = Math.max(this.best, this.combo);
     this.settled = target.serial;
     this.recent = [...this.recent.slice(-5), grade];
+    const previousMisses = this.pendingMisses.filter(miss => this.lastFrame - miss.t < 380);
+    this.pendingMisses = offsetMs === null
+      ? [...previousMisses, { serial: target.serial, signature: target.info.timeSignature, inBar: target.inBar, t: this.lastFrame }]
+      : [];
     return { grade, hint, serial: target.serial, signature: target.info.timeSignature, inBar: target.inBar,
-      offsetMs, combo: this.combo, best: this.best, counts: { ...this.counts }, recent: this.recent };
+      offsetMs, combo: this.combo, best: this.best, counts: { ...this.counts }, recent: this.recent, previousMisses };
+  }
+
+  /** 只有相邻两次有效落点能估速。漏一拍不等于指挥突然慢了一倍。
+   * 按乐谱的实际拍间距比较，避免长短拍、截短小节或循环引起速度漂移。
+   */
+  private followTempo(target: ReturnType<typeof targetAt>, stroke: JudgingFrame) {
+    const { t } = stroke;
+    const error = stroke.seconds - target.at;
+    const prev = this.previousStroke;
+    this.previousStroke = { serial: target.serial, t, error };
+    this.correction = 0;
+    if (!prev) { this.typicalOffset = Math.abs(error); return; }
+    if (target.serial !== prev.serial + 1) return;
+    const prior = targetAt(this.timeline, prev.serial);
+    if (prior.span !== target.span || target.beat === 0) return;
+    const period = (t - prev.t) / ((target.at - prior.at) * 1000);
+    if (period < 1 / 1.45 || period > 1 / .6) return;
+    // 平滑拍长后再求倒数。相等的早晚抖动应相互抵消，不应让音乐越来越快。
+    this.period = .78 * this.period + .22 * Math.min(1 / .7, Math.max(1 / 1.3, period));
+
+    // 平滑变速会积累相位差，即使 BPM 已跟上，乐队也可能一直晚半拍。
+    // 只对连续同向、超出平时偏差的部分微调后续播放，不回改当前拍的评分。
+    // 稳定的设备延迟或习惯性早拍不能让音乐不停加速。
+    if (prev.error * error <= 0) { this.typicalOffset = 0; return; }
+    const distance = Math.abs(error);
+    this.typicalOffset = Math.min(distance, .975 * this.typicalOffset + .025 * distance);
+    const drift = Math.abs((prev.error + error) / 2) - this.typicalOffset;
+    const tolerance = Math.min(.03, target.length * .07);
+    this.correction = Math.sign(error) * Math.min(.07, .32 * Math.max(0, drift - tolerance) / target.length);
   }
 
   /** 只在有清晰反向横移时把完美降一档。小幅动作和单纯的落腕仍可正常命中。 */
@@ -106,7 +170,7 @@ export class ConductJudge {
     const expected = lessonPointAt(target.info.meter, target.beat).x
       - lessonPointAt(target.info.meter, target.beat - .35).x;
     const dx = at.x - before.x;
-    if (Math.abs(dx) < .055 || Math.abs(expected) < .12 || dx * expected >= 0) return "";
+    if (Math.abs(dx) < .055 || Math.abs(expected) < .11 || dx * expected >= 0) return "";
     return expected > 0 ? "向外带" : "向内收";
   }
 
@@ -120,15 +184,23 @@ export class ConductJudge {
 
     const results: Verdict[] = [];
     const valid = stroke && stroke.t > this.lastGesture && frame.t >= stroke.t && frame.t - stroke.t <= 450;
-    const target = valid ? closest(this.timeline, stroke.seconds) : null;
+    let target = valid ? closest(this.timeline, stroke.seconds) : null;
+    if (target && stroke && target.serial > 0 && stroke.seconds < target.at
+      && !targetAt(this.timeline, target.serial - 1).gradeable
+      && (target.at - stroke.seconds) * 1000 / stroke.rate > windows(target.length, stroke.rate).hit + EPS_MS) {
+      // 预备段内尚未到新拍的可命中窗口。不能抢先消耗下一拍。
+      target = null;
+    }
     // 连续跟踪时才结算漏拍。下一击已确认时立即结算跳过的拍，避免迟来的漏拍覆盖它。
     while (this.next !== null) {
       const due = targetAt(this.timeline, this.next);
       const late = (frame.seconds - due.at) * 1000 / frame.rate;
-      const confirmation = Math.min(450, Math.max(CONFIRM_MS, due.length * 240 / frame.rate));
+      // 保留摄像头原有的 320 ms 容差。慢拍回弹更迟，至少等过检测器的回看窗口。
+      const confirmation = Math.max(320, liveConfirmationMs(60000 / due.info.pulseBpm));
       const deadline = windows(due.length, frame.rate).hit + (this.camera ? confirmation : 30);
       if (target ? due.serial >= target.serial : late <= deadline) break;
       if (due.gradeable) {
+        this.correction = 0;
         results.push(this.record(due, "miss", "漏拍", null));
         // 手一直在画面里但已经停下时，等下一次挥拍再继续。
         if (++this.omissions >= 2) { this.next = null; break; }
@@ -139,15 +211,17 @@ export class ConductJudge {
     if (!target || !stroke || !target.gradeable || target.serial <= this.settled) return results;
     const offset = (stroke.seconds - target.at) * 1000 / stroke.rate;
     const window = windows(target.length, stroke.rate);
-    if (stroke.seconds < 0 && offset < -window.hit) return results;
+    if (stroke.seconds < 0 && offset < -window.hit - EPS_MS) return results;
     this.lastGesture = stroke.t;
+    this.followTempo(target, stroke);
     this.omissions = 0;
     this.next = target.serial + 1;
     const direction = this.directionHint(target, stroke);
-    const grade = Math.abs(offset) <= window.perfect && !direction ? "perfect"
-      : Math.abs(offset) <= window.hit ? "hit" : "miss";
+    const onTime = Math.abs(offset) <= window.perfect + EPS_MS;
+    const grade = onTime && !direction ? "perfect"
+      : Math.abs(offset) <= window.hit + EPS_MS ? "hit" : "miss";
     const hint = grade === "perfect" ? "正拍"
-      : direction && Math.abs(offset) <= window.perfect ? direction : offset < 0 ? "偏早" : "偏晚";
+      : direction && onTime ? direction : offset < 0 ? "偏早" : "偏晚";
     results.push(this.record(target, grade, hint, Math.round(offset)));
     return results;
   }
@@ -163,6 +237,8 @@ export class ExpressionJudge {
   private origin = 0;
   private height = 0;
   private extreme = 0;
+  private progress = 0;
+  private started = 0;
   private moved = 0;
   private state: "moving" | "done" | "returning" = "moving";
 
@@ -171,14 +247,20 @@ export class ExpressionJudge {
     this.last = -Infinity;
   }
 
+  private begin(t: number) {
+    this.extreme = this.origin;
+    this.progress = 0;
+    this.started = this.moved = t;
+    this.state = "moving";
+  }
+
   sample(t: number, y: number, phase: string, rising: boolean): ExpressionResult | null {
     const dt = t - this.last;
     this.last = t;
     if (this.phase !== phase || dt > TRACK_GAP_MS || dt <= 0) {
       this.phase = phase;
-      this.origin = this.height = this.extreme = y;
-      this.moved = t;
-      this.state = "moving";
+      this.origin = this.height = y;
+      this.begin(t);
       return null;
     }
     this.height += (y - this.height) * (1 - Math.exp(-dt / 55));
@@ -186,31 +268,34 @@ export class ExpressionJudge {
     if (this.state === "done") {
       // 抬起后的自然回位不扣分，回位结束后可以再做一次。
       if ((this.height - this.extreme) * direction > 0) this.extreme = this.height;
-      else if ((this.extreme - this.height) * direction > .055) {
-        this.origin = this.extreme = this.height;
+      else if ((this.extreme - this.height) * direction > .04) {
+        this.origin = this.height;
         this.state = "returning";
-        this.moved = t;
       }
       return null;
     }
     if (this.state === "returning") {
       if ((this.height - this.origin) * direction < 0) this.origin = this.height;
       if ((this.height - this.origin) * direction < .025) return null;
-      this.state = "moving";
-    }
-    if (Math.abs(this.height - this.extreme) > .008) {
-      this.extreme = this.height;
-      this.moved = t;
+      this.begin(t);
     }
     const distance = (this.height - this.origin) * direction;
+    if ((this.height - this.extreme) * direction > 0) this.extreme = this.height;
+    const peak = (this.extreme - this.origin) * direction;
+    // 只跟踪朝提示方向的进展。慢乐句中，手还在移动时不能按固定的静止时间抢判。
+    if (peak < .01) this.started = t;
+    if (peak - this.progress >= .003) {
+      this.progress = peak;
+      this.moved = t;
+    }
+    const settle = Math.max(150, Math.min(2000, .009 * (this.moved - this.started) / Math.max(.01, peak - .01)));
     let grade: Grade;
-    if (distance >= .09) grade = "perfect";
-    else if (distance >= .045 && t - this.moved >= 130) grade = "hit";
+    if (peak >= .09) grade = "perfect";
+    else if (peak >= .045 && (peak - distance >= .014 || t - this.moved >= settle)) grade = "hit";
     else if (distance <= -.1) grade = "miss";
     else return null;
-    this.extreme = this.origin = this.height;
+    this.origin = this.height;
     this.state = grade === "miss" ? "returning" : "done";
-    this.moved = t;
-    return { t, grade, cue: rising ? "渐强" : "渐弱" };
+    return { t, phase, grade, cue: rising ? "渐强" : "渐弱" };
   }
 }
