@@ -25,6 +25,12 @@ export interface Take {
 
 export type InstrumentRole = "melody" | "harmony" | "bass" | "rhythm";
 
+/** 全曲开头用 time_signature，后续每次换拍以音乐秒数标记。 */
+export interface MeterChange {
+  at: number;
+  time_signature: string;
+}
+
 // ---------------- 构型（「构型」页产出，挂在 project.formation）----------------
 
 export type SectionKind =
@@ -154,6 +160,8 @@ export interface MusicFormation {
     total_duration: number;
     key: string;
     time_signature: string;
+    meter_changes?: MeterChange[];
+    meter_edited?: boolean;
     bpm: number;
     /** 中文，给人看的一句话（进 UI，不直接进模型） */
     style_description: string;
@@ -215,6 +223,8 @@ export interface ScoreBlueprint {
   bpm: number;
   key: string;
   time_signature: string;
+  meter_changes?: MeterChange[];
+  bar_grid?: Array<{ start_q: number; end_q: number; beats_per_bar: number; beat_unit: number; change: boolean }>;
   bars: number;
   beats_per_bar: number;
   beat_unit?: number;
@@ -353,6 +363,7 @@ export interface Project {
   key: string;
   bpm: number;
   time_signature: string;
+  meter_changes?: MeterChange[];
   /** @deprecated M4d 起用 total_duration。这里保留为后端同步写入的影子副本，
    *  老项目与老代码路径仍在读它。取值请用 lib/duration.ts 的 totalDuration()。 */
   segment_duration: number;
@@ -364,6 +375,7 @@ export interface Project {
   generation_mode?: GenerationMode;
   duration_mode?: "short" | "medium" | "long";
   tempo_locked?: boolean;
+  meter_edited?: boolean;
   formation?: MusicFormation | null;
   generation_order?: string[];
   master?: { audio_file: string; duration: number; provider: string; url?: string } | null;
@@ -511,6 +523,7 @@ export const api = {
     key: string;
     bpm: number;
     time_signature: string;
+    meter_changes?: MeterChange[];
     total_duration: number;
     segment_duration?: number;
     name?: string;
@@ -526,7 +539,7 @@ export const api = {
 
   updateProject: (
     projectId: string,
-    body: Partial<Pick<Project, "style_description" | "key" | "bpm" | "time_signature" | "total_duration" | "segment_duration" | "name" | "duration_mode" | "tempo_locked">>,
+    body: Partial<Pick<Project, "style_description" | "key" | "bpm" | "time_signature" | "meter_changes" | "total_duration" | "segment_duration" | "name" | "duration_mode" | "tempo_locked">>,
   ) => req<Project>(`/api/projects/${projectId}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   exportProjectUrl: (projectId: string) => `/api/projects/${projectId}/export`,

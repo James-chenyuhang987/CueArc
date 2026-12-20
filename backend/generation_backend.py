@@ -60,6 +60,11 @@ class GenerationBackend(ABC):
 class LocalACEStepBackend(GenerationBackend):
     """指向本机/局域网 ACESTEP_API_URL 的 ACE-Step 服务。"""
 
+    @staticmethod
+    def continuous_duration(seconds: float) -> float:
+        # 模型习惯在末尾提前 2–3 秒收束。需要接下一段时把收束留在裁切点之外。
+        return max(10.0, seconds + 4.0)
+
     def __init__(self, api_url: Optional[str] = None):
         self._gen = ACEStepGenerator(api_url)
 

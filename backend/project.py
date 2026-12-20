@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Optional
 
 try:
+    from . import meter
     from .config import PROJECTS_DIR, get_instrument_spec
 except Exception:
+    import meter
     from config import PROJECTS_DIR, get_instrument_spec
 
 
@@ -46,6 +48,8 @@ PROJECT_DEFAULTS: dict = {
     # 预设由项目的实际总时长推导，旧项目仍保留原秒数。
     "duration_mode": "short",
     "tempo_locked": False,
+    "meter_changes": [],     # 首拍号用 time_signature，后续只存真正换拍的秒数
+    "meter_edited": False,   # 手动选过拍号，换配器模板时沿用
 }
 
 INSTRUMENT_DEFAULTS: dict = {
@@ -123,6 +127,7 @@ def _align_takes(project: dict, previous: float, seconds: float) -> bool:
         if not takes:
             continue
         matching = []
+        in_time = []
         for take in takes:
             params = take.setdefault("params", {})
             # 早期局部重绘未记时长。首次改长度前补记，避免随后把短音轨当成长音轨。
@@ -141,11 +146,22 @@ def _align_takes(project: dict, previous: float, seconds: float) -> bool:
                 changed = True
             if math.isclose(params["duration"], seconds, abs_tol=1e-4):
                 matching.append(take["take_id"])
+                if meter.matches(project, params):
+                    in_time.append(take["take_id"])
+        # 优先恢复相同节拍的版本。只剩旧版时仍能单独试听，不能拿它当合奏参考。
+        matching = in_time or matching
         current = inst.get("current_take_id")
         if current not in matching and (current or matching):
             inst["current_take_id"] = matching[-1] if matching else None
             changed = True
     return changed
+
+
+def remember_blueprint(project: dict, blueprint: dict) -> None:
+    """同一时长能有多套节拍，保留各自的小节坐标供旧分谱恢复。"""
+    key = json.dumps([blueprint.get("exact_duration"), blueprint.get("bpm"),
+                      blueprint.get("time_signature"), blueprint.get("meter_changes") or []], sort_keys=True)
+    project.setdefault("previous_blueprints", {})[key] = blueprint
 
 
 def set_duration(project: dict, seconds: float) -> bool:
@@ -156,9 +172,21 @@ def set_duration(project: dict, seconds: float) -> bool:
               "duration_mode": duration_mode_for(seconds)}
     changed = any(project.get(k) != v for k, v in fields.items())
     project.update(fields)
+    scale = seconds / previous if previous > 0 else 1
+
+    def align_meter(source: dict):
+        nonlocal changed
+        ts = meter.signature(source.get("time_signature") or project.get("time_signature"))
+        timeline = meter.changes(source.get("meter_changes"), ts, seconds, scale)
+        if source.get("time_signature") != ts or source.get("meter_changes", []) != timeline:
+            source.update(time_signature=ts, meter_changes=timeline)
+            changed = True
+
+    align_meter(project)
     formation = project.get("formation")
     if formation:
         g = formation.setdefault("global", {})
+        align_meter(g)
         sections = formation.get("sections") or []
         before = [s.get("duration") for s in sections]
         normalize_durations(sections, seconds)
@@ -170,24 +198,27 @@ def set_duration(project: dict, seconds: float) -> bool:
         # 已应用构型的全局参数以项目为准。加载旧文件、从界面修改和直接写谱都走这里，
         # 否则下次只改时长并应用构型时，模板的旧拍号会覆盖实际分谱的拍号。
         if formation.get("revision") and not formation.get("dirty"):
-            for key in ("key", "bpm", "time_signature", "style_description"):
+            for key in ("key", "bpm", "time_signature", "meter_changes", "meter_edited", "style_description"):
                 field = "global_prompt" if key == "style_description" else key
                 if key in project and project[key] != g.get(field):
-                    g[field] = project[key]
+                    g[field] = list(project[key]) if key == "meter_changes" else project[key]
                     if key == "style_description":
                         g[key] = project[key]
                     changed = True
 
-    # 写谱项目切换长度时也要切换乐谱，不能拿上一首的蓝图导出当前声部。
+    # 历史里既有旧版的纯时长键，也有带拍号表的键。按实际内容匹配。
     bp = project.get("score_blueprint")
-    if bp and bp.get("exact_duration") and not math.isclose(bp["exact_duration"], seconds, abs_tol=1e-4):
-        project.setdefault("previous_blueprints", {})[str(float(bp["exact_duration"]))] = bp
-        project["score_blueprint"] = None
-        changed = True
-    history = project.get("previous_blueprints") or {}
-    if not project.get("score_blueprint") and str(seconds) in history:
-        project["score_blueprint"] = history.pop(str(seconds))
-        changed = True
+    resized = bp and bp.get("exact_duration") and not math.isclose(bp["exact_duration"], seconds, abs_tol=1e-4)
+    if resized or not bp or not meter.matches(project, bp):
+        history = project.get("previous_blueprints") or {}
+        key = next((k for k, old in reversed(history.items())
+                    if math.isclose(old.get("exact_duration") or 0, seconds, abs_tol=1e-4)
+                    and meter.matches(project, old)), None)
+        if resized or key is not None:
+            if bp:
+                remember_blueprint(project, bp)
+            project["score_blueprint"] = history.pop(key) if key is not None else None
+            changed = True
     return _align_takes(project, previous, seconds) or changed
 
 
@@ -262,7 +293,8 @@ def take_score_path(project_id: str, take: dict) -> Optional[Path]:
 def create_project(style_description: str, key: str = "D major", bpm: int = 80,
                     time_signature: str = "4/4", segment_duration: Optional[float] = None,
                     name: str = "", generation_mode: str = "multitrack",
-                    duration_mode: Optional[str] = None, tempo_locked: bool = False) -> dict:
+                    duration_mode: Optional[str] = None, tempo_locked: bool = False,
+                    meter_changes: Optional[list[dict]] = None) -> dict:
     project_id = _short_id()
     project = {
         "project_id": project_id,
@@ -278,6 +310,8 @@ def create_project(style_description: str, key: str = "D major", bpm: int = 80,
     project["generation_mode"] = generation_mode
     project["tempo_locked"] = bool(tempo_locked)
     set_duration(project, segment_duration if segment_duration is not None else _preset_seconds(duration_mode))
+    project["meter_changes"] = meter.changes(meter_changes, project["time_signature"], total_duration(project))
+    project["meter_edited"] = bool(project["meter_changes"]) or project["time_signature"] != "4/4"
     save_project(project)
     return project
 
@@ -363,15 +397,29 @@ def update_settings(project: dict, **fields) -> dict:
         "generation_mode", "formation", "generation_order",
         "tempo_locked",
     }
+    if any(fields.get(k) is not None for k in ("bpm", "time_signature", "meter_changes")):
+        # 早期内置曲目与局部重绘没有记录拍号。改设置前留住原项目的固定拍号，
+        # 不能让这些录音跟着新设置变化，也不能凭空给旧录音补一张换拍表。
+        for inst in project.get("instruments", []):
+            for take in inst.get("takes", []):
+                params = take.setdefault("params", {})
+                params.setdefault("bpm", (params.get("beat_grid") or {}).get("bpm") or project["bpm"])
+                params.setdefault("time_signature", project["time_signature"])
     for k, v in fields.items():
         if k in allowed and v is not None:
             project[k] = v
+    if fields.get("time_signature") is not None or fields.get("meter_changes") is not None:
+        project["meter_edited"] = fields.get("meter_edited", True)
     seconds = fields.get("total_duration")
     if seconds is None:
         seconds = fields.get("segment_duration")
     if seconds is None and fields.get("duration_mode") and fields["duration_mode"] != project.get("duration_mode"):
         seconds = _preset_seconds(fields["duration_mode"])
     set_duration(project, seconds if seconds is not None else total_duration(project))
+    # 同时提交时长和换拍表时，传入的秒数已对应新长度，无需再次缩放。
+    if fields.get("meter_changes") is not None:
+        project["meter_changes"] = meter.changes(fields["meter_changes"], project["time_signature"], total_duration(project))
+        set_duration(project, total_duration(project))
     save_project(project)
     return project
 
@@ -414,7 +462,9 @@ def add_take(project: dict, instrument_id: str, audio_bytes: bytes,
     audio_file = f"{take_id}.wav"
     (d / audio_file).write_bytes(audio_bytes)
 
-    params.setdefault("duration", total_duration(project))
+    params = {"duration": total_duration(project), "bpm": project["bpm"],
+              "time_signature": project["time_signature"], "meter_changes": project.get("meter_changes") or [],
+              **params}
     take = {
         "take_id": take_id,
         "created_at": _now(),
@@ -428,7 +478,7 @@ def add_take(project: dict, instrument_id: str, audio_bytes: bytes,
         (d / audio_file).unlink(missing_ok=True)
         raise
     instrument["takes"].append(take)
-    if math.isclose(total_duration(project), params["duration"], abs_tol=1e-4):
+    if math.isclose(total_duration(project), params["duration"], abs_tol=1e-4) and meter.matches(project, params):
         instrument["current_take_id"] = take_id
     return take
 
@@ -448,7 +498,8 @@ def _merge_take(project_id: str, instrument_id: str, take: dict) -> None:
     inst = get_instrument(fresh, instrument_id)
     inst["takes"] = [t for t in inst["takes"] if t.get("take_id") != take["take_id"]]
     inst["takes"].append(take)
-    if math.isclose(total_duration(fresh), take["params"]["duration"], abs_tol=1e-4):
+    if (math.isclose(total_duration(fresh), take["params"]["duration"], abs_tol=1e-4)
+            and meter.matches(fresh, take["params"])):
         inst["current_take_id"] = take["take_id"]
     save_project(fresh)
 
@@ -488,4 +539,6 @@ def other_instruments_with_takes(project: dict, exclude_instrument_id: Optional[
     return [
         inst for inst in project["instruments"]
         if inst["id"] != exclude_instrument_id and inst["current_take_id"]
+        and any(t["take_id"] == inst["current_take_id"] and meter.matches(project, t.get("params") or {})
+                for t in inst["takes"])
     ]

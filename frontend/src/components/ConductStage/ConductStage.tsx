@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { BeatIndicator } from "../BeatIndicator/BeatIndicator";
+import { useEffect, useState, type CSSProperties } from "react";
+import { gradeText, type ExpressionResult, type Verdict } from "../../lib/conductJudge";
 import { CameraPreview } from "../CameraPreview/CameraPreview";
 import type { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
 import type { RecognitionRegion } from "../../lib/camera/recognitionRegion";
@@ -10,7 +10,7 @@ import type { InstrumentRole } from "../../lib/gesture";
 import styles from "./ConductStage.module.css";
 import { ConductGuide } from "../ConductGuide/ConductGuide";
 import type { FormationSection } from "../../lib/api";
-import { conductingPulse } from "../../lib/duration";
+import type { MeterTimeline } from "../../lib/meter";
 
 /**
  * 指挥台：占满整屏宽度的一块，指挥时该看的东西全在这里面。
@@ -32,7 +32,7 @@ import { conductingPulse } from "../../lib/duration";
  *
  * ## 两个「拍」不是一回事，所以分开显示
  *
- * - **乐曲的拍**（右上角的拍型小窗）：曲子现在放到第几小节第几拍，来自播放位置。
+ * - **乐曲的拍**（左上角的实时指导）：曲子现在放到第几小节第几拍，来自播放位置。
  * - **你打的拍**（整块屏幕闪一下）：手势解析确认了一个拍点，来自 `beatCount`。
  *
  * 两者对齐的时候就是跟上了。合成一个显示的话，这件最要紧的事恰恰看不出来。
@@ -54,13 +54,17 @@ interface Props {
   /** 相对基准速度的倍率。 */
   tempo: number;
   baseBpm: number;
-  timeSignature: string;
+  timeline: MeterTimeline;
+  calibration: number;
+  verdict: Verdict | null;
+  expressionResult: ExpressionResult | null;
+  tracking: boolean;
   /** 用户打完的拍数，每确认一拍 +1。只用它的「变没变」。 */
   beatCount: number;
   /** 画面中央该说的一句话。调用方按状态给（它才知道手机接没接进来）。 */
   hint: string;
   sections?: FormationSection[];
-  totalDuration?: number;
+
 }
 
 function Meter({ role, level }: { role: InstrumentRole; level: number }) {
@@ -77,11 +81,17 @@ function Meter({ role, level }: { role: InstrumentRole; level: number }) {
 
 export function ConductStage({
   mode, region, running, camera, swapHands, roleActivation, dynamics,
-  tempo, baseBpm, timeSignature, beatCount, hint, sections, totalDuration,
+  tempo, baseBpm, timeline, beatCount, hint, sections, calibration, verdict, tracking, expressionResult,
 }: Props) {
   const level = (role: InstrumentRole) => roleActivation[role] * dynamics;
   const bpm = Math.round(baseBpm * tempo);
-  const pulse = conductingPulse(baseBpm, timeSignature);
+  const [expired, setExpired] = useState<Verdict | null>(null);
+  useEffect(() => {
+    if (!tracking || !verdict) { setExpired(verdict); return; }
+    const timeout = window.setTimeout(() => setExpired(verdict), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [tracking, verdict]);
+  const showResult = tracking && verdict && verdict !== expired;
 
   return (
     <div
@@ -131,28 +141,32 @@ export function ConductStage({
             </div>
           )}
 
-          <ConductGuide {...pulse} timeSignature={timeSignature} running={running}
-            sections={sections} totalDuration={totalDuration} />
+          <ConductGuide timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
+            swapHands={swapHands} calibration={calibration} />
 
-          <div className={styles.hud}>
-            <div className={styles.hudLeft}>
-              {running && (
-                <>
-                  {/*
-                    说「现在的速度」而不是「你打的速度」：起播到手势进来之前
-                    tempo 就是 1，那时它是曲子的基准速度，不是任何人打出来的。
-                    底下并排给基准值 —— 两个数一样就说明跟上了。
-                  */}
-                  <span className={styles.hudNum}>{bpm}</span>
-                  <span className={styles.hudUnit}>BPM · 当前速度</span>
-                  <span className={styles.hudSub}>基准 {baseBpm}</span>
-                </>
+          {running && (
+            <div className={styles.judge} aria-label="挥拍判定" data-grade={showResult ? verdict.grade : "ready"}>
+              <div className={styles.judgeTop}>
+                <span>{bpm} BPM</span>
+                {verdict && <b>{verdict.combo} 连击</b>}
+              </div>
+              {showResult ? (
+                <div role="status" aria-atomic="true" key={verdict.serial} className={styles.result}
+                  data-judgment={verdict.grade} data-serial={verdict.serial}>
+                  <div className={styles.burst} aria-hidden="true">
+                    <i /><i /><i /><i />
+                  </div>
+                  <strong>{gradeText[verdict.grade]}</strong>
+                  <span>{verdict.signature} 第 {verdict.inBar} 拍 · {verdict.hint}</span>
+                </div>
+              ) : <span className={styles.ready}>{verdict ? tracking ? "跟随拍点挥拍" : "等待继续" : "落手回弹起拍"}</span>}
+              {verdict && (
+                <div className={styles.history} aria-label={"最近挥拍 " + verdict.recent.map(g => gradeText[g]).join("、")}>
+                  {verdict.recent.map((g, i) => <i key={i} data-mark={g} />)}
+                </div>
               )}
             </div>
-            <div className={styles.hudRight}>
-              <BeatIndicator {...pulse} running={running} totalDuration={totalDuration} />
-            </div>
-          </div>
+          )}
         </div>
       </div>
 

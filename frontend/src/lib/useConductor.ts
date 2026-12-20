@@ -5,7 +5,10 @@ import { mixIntent, type GestureParams, type InstrumentRole } from "./gesture";
 import { VOLUME_GAMMA } from "./gestureConstants";
 import type { IntentSource } from "./intentSource";
 import { currentTake } from "./projectFlow";
-import { conductingPulse } from "./duration";
+import { ConductJudge, ExpressionJudge, type ExpressionResult, type Verdict } from "./conductJudge";
+import { sectionPosition } from "./formation";
+import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
+import { getLatencyMs } from "./teaching/latency";
 
 export type ConductorStatus = "idle" | "requesting" | "waiting" | "active" | "nodata" | "error";
 
@@ -39,10 +42,11 @@ export function useConductor() {
    * 「是不是新的一拍」只能设阈值，而一拍之内它会在阈值上停留好几帧。
    */
   const [beatCount, setBeatCount] = useState(0);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [expressionResult, setExpressionResult] = useState<ExpressionResult | null>(null);
+  const [calibration, setCalibration] = useState(0);
   const sourceRef = useRef<IntentSource | null>(null);
-  const noDataTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const gotSampleRef = useRef(false);
-  const prevPulseRef = useRef(0);
+  const watchRef = useRef<(() => void) | null>(null);
   /**
    * 第几次启动。`stop()` 把它 +1，在飞的那次 `start()` 就此作废。
    *
@@ -82,15 +86,23 @@ export function useConductor() {
     sharedAudioEngine.setPlaybackRate(params.tempo);
   };
 
-  const start = async (project: Project, source: IntentSource) => {
+  const start = async (project: Project, source: IntentSource, timeline: MeterTimeline) => {
     // 这一轮的编号。每个 await 之后都要问一次「我还是当前这一轮吗」，不是了就
     // 收摊走人：既不能再 setStatus（会把界面从 idle 拽回 active），也不能起播。
     const runId = ++runIdRef.current;
     const cancelled = () => runIdRef.current !== runId;
 
+    setVerdict(null);
+    setExpressionResult(null);
     setStatus("requesting");
-    await sharedAudioEngine.init();
-    await sharedAudioEngine.resume();
+    try {
+      await sharedAudioEngine.init();
+      await sharedAudioEngine.resume();
+    } catch (error) {
+      if (cancelled()) return;
+      setStatus("error");
+      throw error;
+    }
     if (cancelled()) return;
 
     // 一条声部加载不出来**不能拖垮整场指挥**。原来这里是裸的 await，任何一条抛出
@@ -104,7 +116,7 @@ export function useConductor() {
     sharedAudioEngine.keepOnly([]);
     for (const inst of project.instruments) {
       const take = currentTake(inst);
-      if (!take) continue;
+      if (!take || !matchesTempo(project, take)) continue;
       try {
         await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0, controller.signal);
       } catch (e) {
@@ -116,12 +128,17 @@ export function useConductor() {
       if (cancelled()) return;
     }
     tracksRef.current = null;
-    if (failed.length && sharedAudioEngine.trackIds().length === 0) {
+    if (sharedAudioEngine.trackIds().length === 0) {
+      if (!failed.length) {
+        setStatus("error");
+        throw new Error("请按当前拍号和速度生成至少一条音轨。");
+      }
       setStatus("error");
       throw new Error(`音轨加载失败（${failed.join("、")}）。请到「浏览」重试。`);
     }
 
-    source.setBaseBpm(conductingPulse(project.bpm, project.time_signature).bpm);
+    let span = timeline.spans[0];
+    source.setBaseBpm(span.pulseBpm);
     // **先挂上再启动。** `stop()` 唯一够得着源的手段就是 `sourceRef`，晚一步挂，
     // 就等于 `source.start()` 那几秒里怎么点停止都没用。两种源的 `stop()` 都只是
     // 清 listener、对 null 做空操作，没启动就停是安全的。
@@ -150,27 +167,89 @@ export function useConductor() {
     setStatus("waiting");
     sharedAudioEngine.playAll();
 
-    // legacy 版本里有这个「5 秒无数据」检测，M2 移植时漏掉了，导致桌面端
-    // 点了开始后音乐在放、界面却永远停在「等待手势…」。这里补回来。
-    gotSampleRef.current = false;
-    prevPulseRef.current = 0;
-    if (noDataTimerRef.current) clearTimeout(noDataTimerRef.current);
-    noDataTimerRef.current = setTimeout(() => {
-      if (!gotSampleRef.current) setStatus("nodata");
-    }, NO_DATA_TIMEOUT_MS);
+    const compensation = getLatencyMs();
+    setCalibration(compensation);
+    const point = (t: number) => ({ t, ...sharedAudioEngine.heardAt(t, compensation) });
+    const judge = new ConductJudge(timeline, !!source.onSample);
+    const expression = new ExpressionJudge();
+    let lastData = performance.now();
+    let previousPulse = 0;
+    let side: "left" | "right" | null = null;
+    let previousStroke: { t: number; length: number } | null = null;
+    let unevenTempo = 1;
+    const pause = () => {
+      judge.pause();
+      expression.reset();
+      setExpressionResult(null);
+      previousStroke = null;
+    };
+    const monitor = () => {
+      if (cancelled()) return;
+      const now = performance.now();
+      const nextSpan = meterPosition(timeline, point(now).seconds).span;
+      if (nextSpan !== span) {
+        if (nextSpan.pulseBpm !== span.pulseBpm) source.setBaseBpm(nextSpan.pulseBpm);
+        span = nextSpan;
+        previousStroke = null;
+        unevenTempo = 1;
+      }
+      if (now - lastData > NO_DATA_TIMEOUT_MS) setStatus("nodata");
+      else if (now - lastData > 350) setStatus("waiting");
+    };
+    const monitorId = window.setInterval(monitor, 50);
+    document.addEventListener("visibilitychange", pause);
+    watchRef.current = () => {
+      window.clearInterval(monitorId);
+      document.removeEventListener("visibilitychange", pause);
+    };
+
+    const observe = (now: number, ictusAt: number | null, x?: number) => {
+      if (cancelled() || document.hidden || sharedAudioEngine.ctx?.state !== "running") return;
+      const frame = { ...point(now), x };
+      const stroke = ictusAt == null ? undefined : point(ictusAt);
+      if (stroke) setBeatCount(n => n + 1);
+      const results = judge.sample(frame, stroke);
+      const last = results[results.length - 1];
+      if (last) setVerdict(last);
+      if (stroke && last && last.offsetMs != null) {
+        // 非均分拍按上一拍的实际长度估速，避免把正常的「短、长」误当作加速和减速。
+        const target = timeline.pulses[last.serial % timeline.pulses.length];
+        if (previousStroke && stroke.t > previousStroke.t) {
+          const ratio = previousStroke.length * 1000 / (stroke.t - previousStroke.t);
+          if (ratio >= .6 && ratio <= 1.45) unevenTempo = .85 * unevenTempo + .15 * Math.min(1.3, Math.max(.7, ratio));
+        }
+        previousStroke = { t: stroke.t, length: target.length };
+      }
+    };
+
+    source.onSample?.(sample => {
+      if (!sample.beat) { pause(); return; }
+      if (side && side !== sample.beatSide) pause();
+      side = sample.beatSide ?? null;
+      observe(sample.t, sample.ictus ? sample.ictusAt ?? sample.t : null,
+        side === "left" ? 1 - sample.beat.x : sample.beat.x);
+      // 偶发漏检时保留来路，超过跟踪窗口后 ExpressionJudge 自动重置。
+      if (!sample.bothVisible || !sample.expr || document.hidden || cancelled()) return;
+      const { seconds, loop } = meterPosition(timeline, point(sample.t).seconds);
+      const section = sectionPosition(project.formation?.sections ?? [], seconds);
+      if (section?.direction !== "rise" && section?.direction !== "fall") { expression.reset(); return; }
+      const key = [loop, section.index, section.direction].join("/");
+      const result = expression.sample(sample.t, sample.expr.y, key, section.direction === "rise");
+      if (result) setExpressionResult(result);
+    });
 
     source.onIntent((intent) => {
-      gotSampleRef.current = true;
+      if (cancelled()) return;
+      lastData = performance.now();
+      // 摄像头只在 onSample 结算，不能让同一次挥手再被脉冲上升沿计一次。
+      if (!source.onSample) observe(lastData, intent.beatPulse > previousPulse ? lastData : null);
+      previousPulse = intent.beatPulse;
       const params = mixIntent(intent);
+      if (span.groups.some(g => g !== span.groups[0])) params.tempo = unevenTempo;
       setStatus("active");
       setRoleActivation(params.roles);
       setDynamics(params.dynamics);
       setTempo(params.tempo);
-      // 拍点 = beatPulse 的**上升沿**。它平时只会随时间指数衰减，唯一会变大的
-      // 时刻就是解析器把它打回 1 的那一帧（gesture.ts / conductingModel.ts），
-      // 所以严格大于就是「刚刚打了一拍」，不需要任何阈值。
-      if (intent.beatPulse > prevPulseRef.current) setBeatCount((n) => n + 1);
-      prevPulseRef.current = intent.beatPulse;
       applyToAudio(project, params);
     });
   };
@@ -180,19 +259,18 @@ export function useConductor() {
     runIdRef.current++;
     tracksRef.current?.abort();
     tracksRef.current = null;
-    if (noDataTimerRef.current) {
-      clearTimeout(noDataTimerRef.current);
-      noDataTimerRef.current = null;
-    }
+    watchRef.current?.();
+    watchRef.current = null;
     sourceRef.current?.stop();
     sourceRef.current = null;
     sharedAudioEngine.stop();
     setRoleActivation({ melody: 0, harmony: 0, bass: 0, rhythm: 0 });
     setDynamics(0);
     setBeatCount(0);
+    setExpressionResult(null);
     setTempo(1);
     setStatus("idle");
   };
 
-  return { status, roleActivation, dynamics, tempo, beatCount, start, stop };
+  return { status, roleActivation, dynamics, tempo, beatCount, calibration, verdict, expressionResult, start, stop };
 }

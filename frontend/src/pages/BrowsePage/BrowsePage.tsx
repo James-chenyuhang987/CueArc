@@ -8,6 +8,7 @@ import type { Instrument } from "../../lib/api";
 import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
 import { currentTake, trackChange } from "../../lib/projectFlow";
+import { matchesTempo } from "../../lib/meter";
 import { durationLabel, totalDuration } from "../../lib/duration";
 import { useAppStore } from "../../state/store";
 import styles from "./BrowsePage.module.css";
@@ -16,8 +17,9 @@ type PlayingMode = "all" | string | null;
 
 type TrackState = "loading" | "ready" | "failed";
 
-function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed }: {
+function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed, outOfTime }: {
   changed: boolean;
+  outOfTime: boolean;
   onTrack: (url: string, state: TrackState) => void;
   instrument: Instrument;
   playing: PlayingMode;
@@ -26,8 +28,8 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed
 }) {
   const take = currentTake(instrument);
   const { peaks, ready, error, retry } = useInstrumentTrack(instrument.id, take, 0);
-  const isPlayingThis = ready && (playing === instrument.id || playing === "all");
-  const buttonTitle = playing === "all" && ready ? "停止合奏"
+  const isPlayingThis = ready && (playing === instrument.id || (playing === "all" && !outOfTime));
+  const buttonTitle = playing === "all" && isPlayingThis ? "停止合奏"
     : isPlayingThis ? `停止试听${instrument.display_name}` : `单独试听${instrument.display_name}`;
   useEffect(() => {
     if (take) onTrack(take.url, ready ? "ready" : error ? "failed" : "loading");
@@ -50,7 +52,7 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed
           <span className={styles.rowRole}>
             {roleNames[instrument.role] ?? instrument.role}{take?.task_type_used === "demo" && " · 演示音频"}
             {!take && instrument.takes.length > 0 && " · 需按新时长生成"}
-            {changed && " · 沿用旧版"}
+            {outOfTime ? " · 旧节拍，仅单独试听" : changed && " · 沿用旧版"}
           </span>
         )}
       </div>
@@ -71,7 +73,7 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed
         <button
           className={`${styles.playDot} ${isPlayingThis ? styles.playDotActive : ""}`}
           disabled={!ready}
-          onClick={() => onToggle(playing === "all" ? "all" : instrument.id)}
+          onClick={() => onToggle(playing === "all" && isPlayingThis ? "all" : instrument.id)}
           title={buttonTitle}
         >
           {isPlayingThis ? <StopIcon size={14} /> : <PlayIcon size={14} />}
@@ -105,8 +107,10 @@ export function BrowsePage() {
     );
   }
 
+  const ensemble = new Set<string>();
   const states = project.instruments.flatMap((i) => {
     const take = currentTake(i);
+    if (take && matchesTempo(project, take) && tracks[take.url] === "ready") ensemble.add(i.id);
     return take ? [tracks[take.url] ?? "loading"] : [];
   });
   const loading = states.includes("loading");
@@ -120,7 +124,7 @@ export function BrowsePage() {
       return;
     }
     void sharedAudioEngine.resume();
-    if (id === "all") sharedAudioEngine.playAll();
+    if (id === "all") sharedAudioEngine.playAll(ensemble);
     else sharedAudioEngine.playOne(id);
     setPlaying(id);
   };
@@ -140,11 +144,11 @@ export function BrowsePage() {
         actions={
           <>
             <Button variant="ghost" onClick={() => setActivePage("formation")}>调整时长与段落</Button>
-            <Button id="tutorial-browse" variant="primary" disabled={playing !== "all" && (loading || !loaded)} onClick={() => togglePlayback("all")}>
+            <Button id="tutorial-browse" variant="primary" disabled={playing !== "all" && (loading || !ensemble.size)} onClick={() => togglePlayback("all")}>
               {playing === "all" ? <StopIcon /> : <PlayIcon />}
-              {playing === "all" ? "停止" : loading ? "加载中…" : loaded && loaded < playableCount ? "播放可用音轨" : "播放全部"}
+              {playing === "all" ? "停止" : loading ? "加载中…" : ensemble.size < playableCount ? "播放可用音轨" : "播放全部"}
             </Button>
-            {playableCount > 0 && <Button disabled={!loaded} onClick={() => setActivePage("output")}>去指挥 →</Button>}
+            {playableCount > 0 && <Button disabled={!ensemble.size} onClick={() => setActivePage("output")}>去指挥 →</Button>}
           </>
         }
       />
@@ -154,6 +158,7 @@ export function BrowsePage() {
         ) : (
           project.instruments.map((inst) => (
             <InstrumentRow key={inst.id} instrument={inst} changed={!!trackChange(project, currentTake(inst))}
+              outOfTime={!!currentTake(inst) && !matchesTempo(project, currentTake(inst)!)}
               playing={playing} onTrack={onTrack} onToggle={togglePlayback} onEdit={editInstrument} />
           ))
         )}

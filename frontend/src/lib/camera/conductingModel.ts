@@ -29,7 +29,7 @@ import {
   pulseTauMs, QUIET_HOLD_MS, RELEASE_MS, SUSTAIN_FLOOR,
 } from "../gestureConstants";
 import type { Point } from "../teaching/patterns";
-import { ICTUS_WINDOW_MS, IctusTracker } from "./ictusDetector";
+import { ICTUS_WINDOW_MS, IctusTracker, liveIctus } from "./ictusDetector";
 import type { HandFrame, HandPoint } from "./handTracker";
 
 // ---- 摄像头专用参数 ----
@@ -103,6 +103,8 @@ export interface CameraModelOptions {
   mirrored?: boolean;
   /** 练左手和双手时，禁止表情手代打拍。 */
   strictHands?: boolean;
+  /** 现场指挥在回弹初段判定，教学仍使用完整折线。 */
+  liveScoring?: boolean;
 }
 
 export class ConductingModel {
@@ -113,6 +115,7 @@ export class ConductingModel {
   private lastT = 0;
   private bpm = 80;
   private lastBeatAt = 0;
+  private previousPulseMs = 0;
   private beatPulse = 0;
   /** 拍点检测器。轨迹化成多边形取拐角，见 `ictusDetector.ts` 开头那段说明。 */
   private ictus = new IctusTracker();
@@ -138,7 +141,8 @@ export class ConductingModel {
   lastView: { beat: Point | null; expr: Point | null } = { beat: null, expr: null };
 
   constructor(opts: CameraModelOptions = {}) {
-    this.opts = { swapHands: !!opts.swapHands, mirrored: !!opts.mirrored, strictHands: !!opts.strictHands };
+    this.opts = { swapHands: !!opts.swapHands, mirrored: !!opts.mirrored, strictHands: !!opts.strictHands,
+      liveScoring: !!opts.liveScoring };
     // 没人调 setBaseBpm 时也要有个像样的不应期，别退回 200ms 那个绝对下限
     this.setBaseBpm(this.baseBpm);
   }
@@ -148,6 +152,8 @@ export class ConductingModel {
   }
 
   setBaseBpm(bpm: number): void {
+    // 换分组时不能用跨越两个拍号的时间间隔推断下一拍的速度。
+    if (this.baseBpm !== bpm) this.lastBeatAt = 0;
     this.baseBpm = bpm;
     this.bpm = bpm;
     /*
@@ -190,8 +196,15 @@ export class ConductingModel {
       const v = toConductorView(beat, this.opts.mirrored);
       this.traj.push({ t: now, x: v.ux, y: v.h });
       while (this.traj.length && now - this.traj[0].t > ICTUS_WINDOW_MS) this.traj.shift();
-      const at = this.ictus.feed(this.traj);
-      if (at !== null) this.acceptIctus(at);
+      // 从快拍切入慢拍时，第一下距离上一拍仍然很近。
+      const pulse = 60000 / (this.baseBpm || 80);
+      const at = this.opts.liveScoring
+        ? liveIctus(this.traj, Math.min(pulse, this.previousPulseMs || pulse), this.lastIctusAt)
+        : this.ictus.feed(this.traj);
+      if (at !== null) {
+        this.previousPulseMs = pulse;
+        this.acceptIctus(at);
+      }
     } else {
       this.traj = this.traj.filter((p) => now - p.t <= ICTUS_WINDOW_MS);
     }
@@ -243,7 +256,7 @@ export class ConductingModel {
    */
   private acceptIctus(at: number): void {
     const interval = at - this.lastBeatAt;
-    if (interval > MIN_BEAT_INTERVAL_MS && interval < MAX_BEAT_INTERVAL_MS) {
+    if (this.lastBeatAt > 0 && interval > MIN_BEAT_INTERVAL_MS && interval < MAX_BEAT_INTERVAL_MS) {
       const detected = 60000 / interval;
       const lo = this.baseBpm * 0.7;
       const hi = this.baseBpm * 1.3;
@@ -339,6 +352,7 @@ export class ConductingModel {
     this.lastT = 0;
     this.bpm = this.baseBpm;
     this.lastBeatAt = 0;
+    this.previousPulseMs = 0;
     this.beatPulse = 0;
     this.ictus.reset();
     this.smoothDiag = 0;

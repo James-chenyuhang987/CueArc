@@ -6,6 +6,8 @@
  */
 import { VOLUME_TIME_CONSTANT } from "./gestureConstants";
 import { looksLikeWav } from "./wavDecode";
+import { PlaybackClock, RATE_GLIDE_SECONDS } from "./playbackClock";
+import { outputLatency } from "./teaching/metronome";
 
 export interface TrackInfo {
   id: string;
@@ -59,8 +61,8 @@ export class AudioEngine {
   // 不能用「墙上时间 × 1」算：变速之后墙上一秒不等于曲子一秒。这里按**倍速积分**，
   // 每次改速度先把上一段按旧倍速结算掉。拍号指示器和播放头都依赖它。
   private rate = 1;
-  private rateSince = 0;
-  private musicElapsed = 0;
+  private clock = new PlaybackClock();
+  private deviceLatency = 0;
 
   async init(): Promise<void> {
     if (this.ctx) return;
@@ -198,11 +200,14 @@ export class AudioEngine {
   }
 
   /** 统一起播所有已加载的轨道（浏览页"播放全部"）。 */
-  playAll(): void {
+  playAll(only?: Set<string>): void {
     if (!this.ctx || !this.mixGain) return;
-    this.mixGain.gain.value = ensembleGain(Array.from(this.tracks.values(), (track) => track.peak));
+    if (this.isPlaying) this.stop();
+    const tracks = [...this.tracks.values()].filter(t => !only || only.has(t.id));
+    if (!tracks.length) return;
+    this.mixGain.gain.value = ensembleGain(tracks.map(track => track.peak));
     const startTime = this.ctx.currentTime + 0.05;
-    for (const track of this.tracks.values()) {
+    for (const track of tracks) {
       this._start(track, startTime);
     }
     this._resetClock(startTime);
@@ -223,8 +228,9 @@ export class AudioEngine {
   }
 
   private _resetClock(startTime: number): void {
-    this.musicElapsed = 0;
-    this.rateSince = startTime;
+    this.rate = 1;
+    this.clock.reset(startTime);
+    this.deviceLatency = this.ctx ? outputLatency(this.ctx) : 0;
   }
 
   private _start(track: TrackInfo, startTime: number): void {
@@ -252,8 +258,8 @@ export class AudioEngine {
     }
     this.isPlaying = false;
     this.rate = 1;
-    this.musicElapsed = 0;
-    this.pitchNode?.parameters.get("ratio")?.setValueAtTime(1, this.ctx?.currentTime ?? 0);
+    const now = this.ctx?.currentTime ?? 0;
+    this.pitchNode?.parameters.get("ratio")?.cancelScheduledValues(now).setValueAtTime(1, now);
   }
 
   /**
@@ -264,7 +270,16 @@ export class AudioEngine {
    */
   musicSeconds(): number {
     if (!this.ctx || !this.isPlaying) return 0;
-    return this.musicElapsed + Math.max(0, this.ctx.currentTime - this.rateSince) * this.rate;
+    return Math.max(0, this.clock.read(this.ctx.currentTime).seconds);
+  }
+
+  /** 表演者实际听到的音乐位置。at 与摄像头转折点、performance.now 同源。 */
+  heardAt(at: number, calibrationMs: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.isPlaying) return { seconds: 0, rate: 1 };
+    this.deviceLatency = outputLatency(ctx, this.deviceLatency);
+    const time = ctx.currentTime - this.deviceLatency - (performance.now() - at + calibrationMs) / 1000;
+    return this.clock.read(time, !!this.pitchNode);
   }
 
   /** 播放头位置（秒），供波形组件渲染；轨道未播放时返回 0。 */
@@ -309,19 +324,17 @@ export class AudioEngine {
    * 装不上时这一步是空操作，退回「变速也变调」。
    */
   setPlaybackRate(rate: number): void {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    // 先按旧倍速把这一段结算掉，再换新倍速。顺序反了的话，刚才那段会被按新倍速
-    // 重算一遍，拍号指示器会跟着手势抖
-    if (this.isPlaying) {
-      this.musicElapsed += Math.max(0, now - this.rateSince) * this.rate;
-      this.rateSince = now;
-    }
+    if (!this.ctx || !this.isPlaying) return;
+    const change = this.clock.change(this.ctx.currentTime, rate);
+    if (!change) return;
+    const { at, from } = change;
     this.rate = rate;
     for (const track of this.tracks.values()) {
-      track.source?.playbackRate.linearRampToValueAtTime(rate, now + 0.1);
+      track.source?.playbackRate.cancelScheduledValues(at).setValueAtTime(from, at)
+        .linearRampToValueAtTime(rate, at + RATE_GLIDE_SECONDS);
     }
-    this.pitchNode?.parameters.get("ratio")?.linearRampToValueAtTime(1 / rate, now + 0.1);
+    this.pitchNode?.parameters.get("ratio")?.cancelScheduledValues(at).setValueAtTime(1 / from, at)
+      .linearRampToValueAtTime(1 / rate, at + RATE_GLIDE_SECONDS);
   }
 
   /** 当前倍速。界面上要照实说 —— 用户得知道自己把乐队带快了还是带慢了。 */

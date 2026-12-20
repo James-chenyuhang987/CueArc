@@ -14,7 +14,8 @@ import type { RecognitionRegion } from "../../lib/camera/recognitionRegion";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { api, type ConductRoom, type LanShareStatus, type NetworkInfo, type TunnelStatus } from "../../lib/api";
 import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
-import { durationLabel, totalDuration } from "../../lib/duration";
+import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
+import { createMeterTimeline, matchesTempo } from "../../lib/meter";
 import { useAppStore } from "../../state/store";
 import styles from "./OutputPage.module.css";
 
@@ -34,7 +35,9 @@ export function OutputPage() {
   const stage = useRef<HTMLDivElement>(null);
   const project = useAppStore((s) => s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
-  const { status, roleActivation, dynamics, tempo, beatCount, start, stop } = useConductor();
+  const { status, roleActivation, dynamics, tempo, beatCount, verdict, expressionResult, calibration, start, stop } = useConductor();
+  const timeline = useMemo(() => createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
+    project?.meter_changes, project ? totalDuration(project) : 16), [project]);
 
   // 指挥方式现在是「设置」页的一项（见 lib/conductMode.ts），这一页只读它。
   const mode = useAppStore((s) => s.conductMode);
@@ -58,7 +61,11 @@ export function OutputPage() {
   const linkRef = useRef<ConductLink | null>(null);
   const running = status !== "idle" && status !== "error";
 
-  const readyCount = trackCount(project);
+  const readyCount = project?.instruments.filter(instrument => {
+    const take = currentTake(instrument);
+    return take && matchesTempo(project, take);
+  }).length ?? 0;
+  const outdated = trackCount(project) - readyCount;
   const previous = project?.instruments.find((instrument) => trackChange(project, currentTake(instrument)));
 
   const stageMode = mode === "stage" && !!project;
@@ -194,7 +201,7 @@ export function OutputPage() {
     setError(null);
     let source: IntentSource;
     if (mode === "camera") {
-      const cam = new CameraIntentSource({ swapHands });
+      const cam = new CameraIntentSource({ swapHands, liveScoring: true });
       cam.setRegion(region);
       cameraRef.current = cam;
       source = cam;
@@ -204,7 +211,7 @@ export function OutputPage() {
       source = new ImuIntentSource(new RemoteSensorSource(link));
     }
     try {
-      await start(project, source);
+      await start(project, source, timeline);
     } catch (e) {
       setError((e as Error).message || "启动失败");
     }
@@ -217,7 +224,7 @@ export function OutputPage() {
    * 电脑模式下这句必须跟着状态走：起播了但手机还没连上时说「已收到手机动作」是
    * 在说一件没发生的事 —— 而这一刻用户最需要知道的恰恰是「东西没接上」。
    */
-  const hint = readyCount === 0 && !running ? "先在「生成」页生成一条音轨" : mode === "camera"
+  const hint = readyCount === 0 && !running ? (outdated ? "请按新节拍重新生成音轨" : "先在「生成」页生成一条音轨") : mode === "camera"
     ? (status === "requesting" ? "正在准备音轨和摄像头…" : "点击「开始指挥」启用摄像头")
     : !running
       ? (remoteCount > 0 ? "手机已连接，可以开始指挥" : "开启分享，用手机扫描二维码")
@@ -240,6 +247,10 @@ export function OutputPage() {
         <div className={styles.body}>
           <div className={styles.performance} ref={stage}>
             <div className={styles.stageTools}>
+              {!running && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
+                <span>{meterSummary(project)}</span>
+                <b>安排换拍</b>
+              </button>}
               {mode === "camera" && <RegionSelector value={region} onChange={(next) => {
                 cameraRef.current?.setRegion(next);
                 setRegion(next);
@@ -256,11 +267,14 @@ export function OutputPage() {
               dynamics={dynamics}
               tempo={tempo}
               baseBpm={project.bpm}
-              timeSignature={project.time_signature}
+              timeline={timeline}
+              verdict={verdict}
+              expressionResult={expressionResult}
+              tracking={status === "active"}
+              calibration={calibration}
               beatCount={beatCount}
               hint={hint}
               sections={project.formation?.sections}
-              totalDuration={totalDuration(project)}
             />
 
             <div className={styles.controls}>
@@ -287,7 +301,18 @@ export function OutputPage() {
             </div>
 
             {error && <span className={styles.warn} role="status">{error}</span>}
-            {!running && previous && <span className={styles.warn} role="status">
+            {!running && verdict && (
+              <div className={styles.recap} aria-label="本次指挥结果">
+                <strong>本次挥拍</strong><span>完美 {verdict.counts.perfect}</span>
+                <span>中等命中 {verdict.counts.hit}</span><span>未命中 {verdict.counts.miss}</span>
+                <b>最高连击 {verdict.best}</b>
+              </div>
+            )}
+            {!running && outdated > 0 && <span className={styles.warn} role="status">
+              {outdated} 条音轨的拍号或速度已改变，仍可试听，本次指挥会跳过。
+              <button type="button" className={styles.modeLink} onClick={() => setActivePage("generate")}>重新生成</button>
+            </span>}
+            {!running && previous && !outdated && <span className={styles.warn} role="status">
               有音轨仍用旧版，指挥提示按当前编排显示。
               <button type="button" className={styles.modeLink} onClick={() => setActivePage("browse")}>检查音轨</button>
             </span>}

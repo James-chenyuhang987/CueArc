@@ -30,6 +30,9 @@ interface Props {
   beat?: number | null;
   /** 小窗模式：去掉走向文字与箭头，缩小留白和标记，只留「图形 + 第几拍」。 */
   compact?: boolean;
+  /** 舞台按实时音乐时钟传入连续拍位，暂停时保持静止。 */
+  synchronized?: boolean;
+  mirrored?: boolean;
 }
 
 /** 拍点闪光的持续时间。比 CameraPreview 的 160ms 长一点，示范要看得清。 */
@@ -53,7 +56,7 @@ function withAlpha(hex: string, alpha: number): string {
 }
 
 export function BeatPatternDemo({
-  meter, bpm, playing, onBeat, height = 300, beat: extBeat, compact = false,
+  meter, bpm, playing, onBeat, height = 300, beat: extBeat, compact = false, synchronized = false, mirrored = false,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef(0);
@@ -67,6 +70,8 @@ export function BeatPatternDemo({
   // 外部拍号每 100ms 变一次，进依赖数组就是每 100ms 重建一次 rAF 循环
   const extBeatRef = useRef(extBeat);
   extBeatRef.current = extBeat;
+  const mirroredRef = useRef(mirrored);
+  mirroredRef.current = mirrored;
   /** 上一次已经对过的外部拍。用来只在**变化时**校准，中间照常自己往前走。 */
   const syncedRef = useRef<number | null | undefined>(undefined);
 
@@ -99,13 +104,16 @@ export function BeatPatternDemo({
     // clientWidth 在首帧可能还是 0（父容器尚未布局），所以用 ResizeObserver 而不是读一次
     let w = 0;
     let h = 0;
-    const ro = new ResizeObserver(() => {
+    const resize = () => {
       w = canvas.clientWidth;
       h = canvas.clientHeight;
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.round(w * dpr));
-      canvas.height = Math.max(1, Math.round(h * dpr));
-    });
+      const width = Math.max(1, Math.round(w * dpr)), height = Math.max(1, Math.round(h * dpr));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
     ro.observe(canvas);
 
     const draw = (ts: number) => {
@@ -116,7 +124,12 @@ export function BeatPatternDemo({
       const dt = lastTsRef.current ? Math.min(ts - lastTsRef.current, 100) : 0;
       lastTsRef.current = ts;
       const ext = extBeatRef.current;
-      if (ext !== undefined) {
+      if (synchronized && ext != null) {
+        beatRef.current = ext % meter;
+        const index = Math.floor(ext);
+        if (index !== lastBeatIndexRef.current) flashAtRef.current = playing ? ts : -Infinity;
+        lastBeatIndexRef.current = index;
+      } else if (ext !== undefined) {
         // 外部驱动。校准只在拍号变的那一刻做，两次校准之间照常按 BPM 往前走 ——
         // 上游的心跳是 100ms 一次，直接照它跳的话光点是一格一格挪的。
         if (ext !== syncedRef.current) {
@@ -159,7 +172,7 @@ export function BeatPatternDemo({
       const padBottom = compact ? 18 : 40;
       const iw = w - padX * 2;
       const ih = h - padTop - padBottom;
-      const px = (x: number) => padX + x * iw;
+      const px = (x: number) => padX + (mirroredRef.current ? 1 - x : x) * iw;
       const py = (y: number) => padTop + (1 - y) * ih;
 
       // 身体中线。帮助对照左右落点。
@@ -248,7 +261,7 @@ export function BeatPatternDemo({
         const dx = cx - px(centroid.x);
         const dy = cy - py(centroid.y);
         const len = Math.hypot(dx, dy) || 1;
-        const lx = cx + (dx / len) * (compact ? 12 : 24);
+        const lx = cx + (isOneBeat && compact ? 14 : (dx / len) * (compact ? 12 : 24));
         const ly = cy + (dy / len) * (compact ? 12 : 24);
         ctx.fillText(label, lx - tw / 2, ly + 4);
       });
@@ -288,7 +301,7 @@ export function BeatPatternDemo({
       lastTsRef.current = 0;
       ro.disconnect();
     };
-  }, [meter, bpm, playing, compact]);
+  }, [meter, bpm, playing, compact, synchronized]);
 
   return (
     <canvas

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { canvasFont } from "../../lib/canvasFont";
 import { cssVar, withAlpha } from "../../lib/canvasColor";
-import type { ProjectScore, ScoreNote, ScorePart } from "../../lib/api";
+import type { ProjectScore, ScorePart } from "../../lib/api";
 import styles from "./PianoRoll.module.css";
 
 /**
@@ -30,9 +30,6 @@ interface Props {
 const MIN_SPAN = 14;
 /** 上下各留出的半音数，免得最高最低那个音贴着边框。 */
 const PAD_SEMITONES = 2;
-
-const noteStart = (n: ScoreNote, beatsPerBar: number) =>
-  (n[0] - 1) * beatsPerBar + (n[1] - 1);
 
 function pitchBounds(parts: ScorePart[]): { lo: number; hi: number } {
   let lo = Infinity;
@@ -77,7 +74,11 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
     const mine = parts.find((p) => p.instrument_id === instrumentId) ?? null;
     const others = parts.filter((p) => p !== mine);
     const { lo, hi } = pitchBounds(parts);
-    const totalBeats = bp.exact_duration * bp.bpm / 60 * (bp.beat_unit ?? 4) / 4 || bp.bars * bp.beats_per_bar;
+    // 横轴始终用四分音符，换拍后每个小节的起点和分母都可能不同。
+    const defaultUnit = 4 / (bp.beat_unit ?? 4);
+    const totalBeats = bp.exact_duration * bp.bpm / 60 || bp.bars * bp.beats_per_bar * defaultUnit;
+    const barStart = (bar: number) => bar > bp.bars ? totalBeats
+      : bp.bar_grid?.[bar - 1]?.start_q ?? (bar - 1) * bp.beats_per_bar * defaultUnit;
 
     // clientWidth 在首帧可能还是 0（父容器尚未布局），所以用 ResizeObserver 而不是读一次
     let w = 0;
@@ -123,8 +124,8 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
       // 段落：交替底色 + 名字。分隔线比小节线重，一眼能看出结构在哪里换
       ctx.font = canvasFont(10);
       bp.sections.forEach((s, i) => {
-        const x0 = bx(s.start_time == null ? (s.start_bar - 1) * bp.beats_per_bar : s.start_time / bp.exact_duration * totalBeats);
-        const x1 = bx(s.end_time == null ? s.end_bar * bp.beats_per_bar : s.end_time / bp.exact_duration * totalBeats);
+        const x0 = bx(s.start_time == null ? barStart(s.start_bar) : s.start_time / bp.exact_duration * totalBeats);
+        const x1 = bx(s.end_time == null ? barStart(s.end_bar + 1) : s.end_time / bp.exact_duration * totalBeats);
         if (i % 2 === 1) {
           ctx.fillStyle = withAlpha(colors.ink, 0.035);
           ctx.fillRect(x0, padTop, x1 - x0, ih);
@@ -143,13 +144,17 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
       // 小节线 + 小节号。小节多了就隔几根标一个号，否则数字会糊成一条
       const step = 2 ** Math.max(0, Math.ceil(Math.log2(bp.bars * 32 / Math.max(1, iw))));
       for (let bar = 1; bar <= bp.bars; bar += 1) {
-        const x = bx((bar - 1) * bp.beats_per_bar);
-        ctx.strokeStyle = withAlpha(colors.ink, 0.1);
+        const x = bx(barStart(bar));
+        const row = bp.bar_grid?.[bar - 1];
+        ctx.strokeStyle = row?.change ? colors.accent : withAlpha(colors.ink, 0.1);
         ctx.beginPath();
         ctx.moveTo(x, padTop);
         ctx.lineTo(x, h - padBottom);
         ctx.stroke();
-        if ((bar - 1) % step === 0) {
+        if (row?.change) {
+          ctx.fillStyle = colors.accent;
+          ctx.fillText(row.beats_per_bar + "/" + row.beat_unit, x + 3, h - 5);
+        } else if ((bar - 1) % step === 0 && !bp.bar_grid?.slice(Math.max(0, bar - step - 1), bar + step).some(b => b.change)) {
           ctx.fillStyle = withAlpha(colors.ink, 0.32);
           ctx.fillText(String(bar), x + 3, h - 5);
         }
@@ -157,8 +162,10 @@ export function PianoRoll({ score, instrumentId, isPlaying, getProgress, height 
 
       const drawNotes = (part: ScorePart, fill: (vel: number) => string) => {
         for (const n of part.notes) {
-          const x0 = bx(noteStart(n, bp.beats_per_bar));
-          const x1 = bx(noteStart(n, bp.beats_per_bar) + Math.max(n[2], 0.125));
+          const unit = 4 / (bp.bar_grid?.[n[0] - 1]?.beat_unit ?? bp.beat_unit ?? 4);
+          const start = barStart(n[0]) + (n[1] - 1) * unit;
+          const x0 = bx(start);
+          const x1 = bx(start + Math.max(n[2], 0.125) * unit);
           const y = by(n[3]);
           ctx.fillStyle = fill(n[4]);
           // 至少 2px 宽高，否则密集的十六分音符和打击乐会整段消失

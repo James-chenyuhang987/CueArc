@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { durationLabel, totalDuration } from "../../lib/duration";
+import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
+import { METER_OPTIONS } from "../../lib/meter";
 import { keyName } from "../../lib/musicLabels";
 import type { Project } from "../../lib/api";
 import styles from "./PromptPanel.module.css";
@@ -8,13 +9,14 @@ interface PromptPanelProps {
   project: Project;
   onAdjust: () => void;
   onCommit: (patch: Partial<Project>) => void;
+  generating?: boolean;
 }
 
 const KEY_OPTIONS = ["C", "G", "D", "A", "E", "F", "Bb", "Eb"].flatMap((k) => [`${k} major`, `${k} minor`]);
 
 const PROMPT_PLACEHOLDER = "描述乐曲风格，如「弦乐轻轻开场，高潮加入铜管」";
 
-export function PromptPanel({ project, onCommit, onAdjust }: PromptPanelProps) {
+export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptPanelProps) {
   const [mode, setMode] = useState<"basic" | "advanced">("basic");
   const [desc, setDesc] = useState(project.style_description);
   const [tempoLocked, setTempoLocked] = useState(!!project.tempo_locked);
@@ -49,6 +51,7 @@ export function PromptPanel({ project, onCommit, onAdjust }: PromptPanelProps) {
         <div className={styles.length}>
           <strong>{durationLabel(totalDuration(project))}</strong>
           {project.formation && <span>{project.formation.sections.length} 个段落</span>}
+          <span>{meterSummary(project)}</span>
           <button type="button" onClick={onAdjust}>调整时长与段落</button>
         </div>
       </div>
@@ -66,20 +69,22 @@ export function PromptPanel({ project, onCommit, onAdjust }: PromptPanelProps) {
             </select>
           </div>
           <div className={styles.field}>
-            <span className="field-label">拍号</span>
-            <select aria-label="拍号" value={project.time_signature} onChange={(e) => onCommit({ time_signature: e.target.value })}>
-              {["4/4", "3/4", "6/8", "2/4"].map((t) => (
+            <span className="field-label">{project.meter_changes?.length ? "开头拍号" : "拍号"}</span>
+            <select aria-label="拍号" value={project.time_signature} disabled={generating} onChange={(e) => onCommit({ time_signature: e.target.value })}>
+              {METER_OPTIONS.map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>
               ))}
             </select>
+            <button type="button" className={styles.meterLink} onClick={onAdjust}>安排换拍 →</button>
           </div>
           <div className={styles.field}>
             <span className="field-label">速度（BPM）</span>
             <input
               type="number"
               aria-label="速度（BPM）"
+              disabled={generating}
               min={40}
               max={200}
               value={bpm}
@@ -99,7 +104,7 @@ export function PromptPanel({ project, onCommit, onAdjust }: PromptPanelProps) {
                 固定节拍
               </button>
             </div>
-            <small className={styles.fieldHint}>{tempoLocked ? `生成时严格保持 ${bpm} BPM` : "按项目速度生成，可随指挥变化"}</small>
+            <small className={styles.fieldHint}>{tempoLocked ? `全曲按 ${bpm} BPM 生成，换拍不改速度` : "速度可随配器模板调整"}</small>
           </div>
         </div>
       )}

@@ -104,6 +104,59 @@ export const DEFAULT_ICTUS_OPTIONS: IctusOptions = {
 /** 轨迹要留够两条边才认得出中间那个角。2 秒在 60 BPM 下也盖得住两拍。 */
 export const ICTUS_WINDOW_MS = 2000;
 
+/**
+ * 现场指挥需要在回弹刚开始时给出结果。只找最近一个有明显来路和回弹的低点，
+ * 不必等到下一条长边成形。横向折返可以很浅，但手抖、直线横移和停顿都不计拍。
+ * 这里不传节拍网格，避免把用户本来打早或打晚的动作吸到标准答案上。
+ */
+export function liveIctus(path: PathPoint[], interval: number, last: number): number | null {
+  const end = path.length - 1;
+  if (end < 3) return null;
+  // 在样本自身的时刻做对称平滑。快拍和低帧率下缩短窗口，避免把整拍揉平。
+  const radius = Math.min(160, Math.max(58, interval * .11));
+  const filtered = (index: number) => {
+    const { t } = path[index];
+    let x = 0, y = 0, weight = 0;
+    for (let i = index; i >= 0 && path[i].t > t - radius; i--) {
+      const w = 1 - (t - path[i].t) / radius;
+      x += path[i].x * w; y += path[i].y * w; weight += w;
+    }
+    for (let i = index + 1; i <= end && path[i].t < t + radius; i++) {
+      const w = 1 - (path[i].t - t) / radius;
+      x += path[i].x * w; y += path[i].y * w; weight += w;
+    }
+    return { t, x: x / weight, y: y / weight };
+  };
+  const now = filtered(end);
+  const earliest = Math.max(last ? last + Math.max(155, interval * .5) : 0,
+    now.t - Math.min(430, Math.max(150, interval * .4)));
+  let low = end;
+  let point = now;
+  for (let i = end - 1; i > 0 && path[i].t >= earliest; i--) {
+    const candidate = filtered(i);
+    if (candidate.y <= point.y) { point = candidate; low = i; }
+  }
+  const rise = now.y - point.y;
+  if (rise < .010 || (end - low === 1 && rise < .019) || dist(now, point) < .014) return null;
+
+  const from = Math.max(last, point.t - Math.min(1400, interval * .75));
+  for (let i = low - 1; i >= 0 && path[i].t >= from; i--) {
+    const before = filtered(i);
+    if (before.y < point.y - .012) break;
+    const drop = before.y - point.y;
+    if (drop >= .014 && dist(before, point) >= .052 && (low - i >= 2 || drop > .045)) {
+      // 低帧率时单个噪点也可能跨过上面的阈值，确认最近确实挥动了一段距离。
+      const recent: PathPoint[] = [];
+      for (let j = end; j >= 2 && now.t - path[j].t < Math.min(1500, interval * 1.5); j--) {
+        const a = path[j - 2], b = path[j - 1], c = path[j];
+        recent.push({ t: b.t, x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 });
+      }
+      return boundingSpan(recent) >= .075 ? point.t : null;
+    }
+  }
+  return null;
+}
+
 function dist(a: PathPoint, b: PathPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }

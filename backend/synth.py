@@ -17,8 +17,10 @@ import wave
 from typing import List, Tuple
 
 try:
+    from . import meter
     from .audio_utils import mix_into as _mix_into, to_wav_bytes as _to_wav_bytes
 except Exception:
+    import meter
     from audio_utils import mix_into as _mix_into, to_wav_bytes as _to_wav_bytes
 
 
@@ -112,7 +114,7 @@ def _synth_percussion(dur: float, sr: int, amp: float = 0.5) -> List[float]:
 
 
 def synth_stem(instrument: str, duration: float = 30, bpm: int = 80,
-               key: str = "D major", seed: int = -1) -> bytes:
+               key: str = "D major", seed: int = -1, time_signature: str = "4/4") -> bytes:
     """为指定声部合成一段占位音频，返回 WAV bytes。"""
     instrument = (instrument or "full").lower()
     profile = _INSTRUMENT_PROFILES.get(instrument, _INSTRUMENT_PROFILES["full"])
@@ -124,22 +126,30 @@ def synth_stem(instrument: str, duration: float = 30, bpm: int = 80,
     total = round(duration * SR)
     out = [0.0] * total
 
-    beat_sec = 60.0 / max(1, bpm)
-    n_beats = int(duration / beat_sec)
+    n, unit = map(int, meter.signature(time_signature).split("/"))
+    beat_sec = 60.0 / max(1, bpm) * 4 / unit
+    groups = meter.groups(n, unit)
+    beats = []
+    for bar in range(math.ceil(duration / (n * beat_sec))):
+        offset = bar * n
+        for index, count in enumerate(groups):
+            if offset * beat_sec < duration:
+                beats.append((round(offset * beat_sec * SR), index == 0, count * beat_sec))
+            offset += count
     scale = _scale(key)
     key_off = _key_offset(key)
 
     if instrument == "percussion":
-        for b in range(n_beats):
-            if random.random() < profile["trigger"]:
-                hit = _synth_percussion(0.25, SR, amp=0.6 if b % 2 == 0 else 0.35)
-                _mix_into(out, hit, int(b * beat_sec * SR))
+        for start, downbeat, _ in beats:
+            if downbeat or random.random() < profile["trigger"]:
+                hit = _synth_percussion(0.25, SR, amp=0.6 if downbeat else 0.35)
+                _mix_into(out, hit, start)
         return _to_wav_bytes(out, SR)
 
     # 旋律/和声声部：在节拍上随机挑选音阶音
     last_degree = 0
-    for b in range(n_beats):
-        if random.random() > profile["trigger"]:
+    for start, downbeat, length in beats:
+        if not downbeat and random.random() > profile["trigger"]:
             continue
         # 简单旋律走向：在 last_degree 邻域选择
         candidates = [d for d in scale if abs(d - last_degree) <= 5]
@@ -153,9 +163,9 @@ def synth_stem(instrument: str, duration: float = 30, bpm: int = 80,
         elif instrument == "woodwind":
             octave_shift = 12 if random.random() < 0.5 else 0
         freq = _midi_to_freq(degree + key_off + octave_shift, profile["root"])
-        dur = beat_sec * random.choice([0.5, 1.0, 1.0, 1.5, 2.0])
-        tone = _synth_tone(freq, dur, SR, profile, amp=0.22)
-        _mix_into(out, tone, int(b * beat_sec * SR))
+        dur = length * random.choice([0.5, 1.0, 1.0, 1.5, 2.0])
+        tone = _synth_tone(freq, dur, SR, profile, amp=0.26 if downbeat else 0.19)
+        _mix_into(out, tone, start)
         last_degree = degree
 
     return _to_wav_bytes(out, SR)

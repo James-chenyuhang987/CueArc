@@ -17,8 +17,10 @@ from __future__ import annotations
 import struct
 
 try:
+    from . import meter
     from . import score as scorelib
 except Exception:
+    import meter
     import score as scorelib
 
 
@@ -56,7 +58,7 @@ def _meta(kind: int, data: bytes) -> bytes:
     return bytes([_META, kind]) + vlq(len(data)) + data
 
 
-def _tempo_track(bpm: float, beats_per_bar: int, beat_unit: int) -> bytes:
+def _tempo_track(bpm: float, beats_per_bar: int, beat_unit: int, bar_grid=None) -> bytes:
     """第 0 轨：速度 + 拍号。"""
     # set_tempo 的单位是"每四分音符多少微秒"
     us_per_quarter = int(round(60_000_000.0 / max(1e-6, bpm)))
@@ -64,14 +66,21 @@ def _tempo_track(bpm: float, beats_per_bar: int, beat_unit: int) -> bytes:
     body += vlq(0) + _meta(_SET_TEMPO, struct.pack(">I", us_per_quarter)[1:])
 
     # 拍号元事件的分母存的是 2 的幂：4/4 写 (4, 2)，6/8 写 (6, 3)
-    denom_pow = max(0, (beat_unit).bit_length() - 1)
-    # 后两个字节是节拍器咔哒间隔和三十二分音符数，用标准默认值
-    body += vlq(0) + _meta(_TIME_SIGNATURE, bytes([beats_per_bar, denom_pow, 24, 8]))
+    changes = [(r["start_q"], r["beats_per_bar"], r["beat_unit"])
+               for r in bar_grid or [] if r["change"]]
+    last = 0
+    for start, n, unit in changes or [(0, beats_per_bar, beat_unit)]:
+        tick = round(start * TICKS_PER_BEAT)
+        groups = meter.groups(n, unit)
+        # 复拍的节拍器按大拍点击，非均分拍保留分母音符点击。
+        click = round(96 / unit * (groups[0] if len(set(groups)) == 1 else 1))
+        body += vlq(tick - last) + _meta(_TIME_SIGNATURE, bytes([n, unit.bit_length() - 1, click, 8]))
+        last = tick
     body += vlq(0) + bytes([_META]) + _END_OF_TRACK
     return _chunk(b"MTrk", bytes(body))
 
 
-def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0, beat_unit: int = 4) -> bytes:
+def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0, beat_unit: int = 4, bar_grid=None) -> bytes:
     """一个声部一条轨。
 
     `end_beats` 把轨尾（end_of_track）推到指定的绝对拍位置。渲染器要靠它拿到
@@ -95,9 +104,9 @@ def _part_track(part: dict, beats_per_bar: int, end_beats: float = 0.0, beat_uni
         bar, beat, dur = n[scorelib.N_BAR], n[scorelib.N_BEAT], n[scorelib.N_DUR]
         pitch = int(n[scorelib.N_PITCH]) & 0x7F
         vel = int(n[scorelib.N_VEL]) & 0x7F
-        start_beat = (bar - 1) * beats_per_bar + (beat - 1)
-        on = int(round(start_beat * ticks))
-        off = max(on + 1, int(round((start_beat + dur) * ticks)))
+        start_q, length_q = meter.note_quarters(bar, beat, dur, beats_per_bar, beat_unit, bar_grid)
+        on = round(start_q * TICKS_PER_BEAT)
+        off = max(on + 1, round((start_q + length_q) * TICKS_PER_BEAT))
         events.append((on, 1, bytes([0x90 | channel, pitch, vel])))
         # 用 note_on 力度 0 表示 note_off 是通行做法，但这里直接发 0x80，
         # 更直白，体积差别可以忽略。
@@ -120,22 +129,22 @@ def _header(n_tracks: int) -> bytes:
 
 
 def build_midi(parts: list[dict], *, bpm: float, beats_per_bar: int,
-               beat_unit: int = 4, end_beats: float = 0.0) -> bytes:
+               beat_unit: int = 4, end_beats: float = 0.0, bar_grid=None) -> bytes:
     """若干声部 → SMF type-1 字节。"""
-    tracks = [_tempo_track(bpm, beats_per_bar, beat_unit)]
-    tracks += [_part_track(p, beats_per_bar, end_beats, beat_unit) for p in parts]
+    tracks = [_tempo_track(bpm, beats_per_bar, beat_unit, bar_grid)]
+    tracks += [_part_track(p, beats_per_bar, end_beats, beat_unit, bar_grid) for p in parts]
     return _header(len(tracks)) + b"".join(tracks)
 
 
 def single_part_midi(part: dict, *, bpm: float, beats_per_bar: int,
-                     beat_unit: int = 4, end_beats: float = 0.0) -> bytes:
+                     beat_unit: int = 4, end_beats: float = 0.0, bar_grid=None) -> bytes:
     """只含一个声部 —— 渲染成该乐器独立音轨时用。"""
     return build_midi([part], bpm=bpm, beats_per_bar=beats_per_bar,
-                      beat_unit=beat_unit, end_beats=end_beats)
+                      beat_unit=beat_unit, end_beats=end_beats, bar_grid=bar_grid)
 
 
 def merged_midi(parts: list[dict], *, bpm: float, beats_per_bar: int,
-                beat_unit: int = 4, end_beats: float = 0.0) -> bytes:
+                beat_unit: int = 4, end_beats: float = 0.0, bar_grid=None) -> bytes:
     """全部声部合成一个文件，导出给 MuseScore / DAW。
 
     通道分配：非鼓组的声部依次占 0..15（跳过 9），超过 15 个声部就开始复用。
@@ -153,4 +162,4 @@ def merged_midi(parts: list[dict], *, bpm: float, beats_per_bar: int,
             ch += 1
         out.append(q)
     return build_midi(out, bpm=bpm, beats_per_bar=beats_per_bar, beat_unit=beat_unit,
-                      end_beats=end_beats)
+                      end_beats=end_beats, bar_grid=bar_grid)

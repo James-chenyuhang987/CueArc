@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
 import { DurationPicker } from "../../components/DurationPicker/DurationPicker";
+import { MeterEditor } from "../../components/MeterEditor/MeterEditor";
 import { EmotionChart } from "../../components/EmotionChart/EmotionChart";
 import { keyName, roleNames } from "../../lib/musicLabels";
-import { api, type FormationTemplate, type MusicFormation, type FormationSection, type SectionShape } from "../../lib/api";
+import { api, type FormationTemplate, type MeterChange, type MusicFormation, type FormationSection, type SectionShape } from "../../lib/api";
 import { climaxWindow, moveBoundary, sectionStarts, toggleClimax } from "../../lib/formation";
 import { clockTime, durationLabel, roundedSeconds, totalDuration } from "../../lib/duration";
 import { pendingWrites, writeProject } from "../../lib/projectWrites";
@@ -61,6 +62,7 @@ export function FormationPage() {
   const chart = useRef<HTMLElement>(null);
   const [templates, setTemplates] = useState<FormationTemplate[]>([]);
   const [draft, setDraft] = useState<MusicFormation | null>(null);
+  const [pendingMeter, setPendingMeter] = useState<{ time_signature: string; meter_changes: MeterChange[] } | null>(null);
   const draftRef = useRef<MusicFormation | null>(null);
   const savingRef = useRef<MusicFormation | null>(null);
   const [saveError, setSaveError] = useState("");
@@ -91,12 +93,15 @@ export function FormationPage() {
   useEffect(() => {
     draftRef.current = null;
     setDraft(null);
+    setPendingMeter(null);
     setSelectedId(null);
     setDurationValid(true);
     setStyle(project?.style_description ?? "");
   }, [project?.project_id]);
 
   const total = project ? totalDuration(project) : 0;
+  const plan = formation?.global ?? pendingMeter ?? project;
+  const customMeter = !!(pendingMeter || formation?.global.meter_edited || (!formation && project?.meter_edited) || plan?.meter_changes?.length);
   const selectedIndex = formation?.sections.findIndex((section) => section.id === selectedId) ?? -1;
   const selectedSection = formation?.sections[selectedIndex];
   const starts = useMemo(() => sectionStarts(formation?.sections ?? []), [formation]);
@@ -249,7 +254,7 @@ export function FormationPage() {
 
   const status = (
     <span className={styles.meta} role="status">
-      {!durationValid ? "请检查时长" : saveError ? "尚未保存" : draft || resizing ? "正在保存…" : "已保存"}
+      {!durationValid ? "请检查时长" : saveError ? "尚未保存" : draft || pendingMeter || resizing ? "正在保存…" : "已保存"}
     </span>
   );
 
@@ -263,8 +268,8 @@ export function FormationPage() {
           <div className={styles.cardHead}>
             <p className={styles.lead}>
               {generating ? "音轨生成完成后可调整时长。" : formation
-                ? "更改时长会按比例调整所有段落，保留强弱、高潮和配器。"
-                : "先定全曲时长，再选择配器模板或用 AI 安排段落。"}
+                ? "更改时长会按比例调整段落和换拍时间，保留强弱、高潮和配器。"
+                : "先定时长和拍号，再选配器模板或用 AI 安排段落。"}
               {hasRecordings && " 新时长需要重新生成音轨，切回原时长可继续用原音轨。"}
             </p>
             {status}
@@ -276,6 +281,29 @@ export function FormationPage() {
           </div>
         )}
         <section className={styles.card}>
+          <MeterEditor key={id} initial={plan?.time_signature ?? project.time_signature}
+            changes={plan?.meter_changes}
+            bpm={formation?.global.bpm ?? project.bpm} total={total} recorded={hasRecordings}
+            disabled={!!busy || resizing || generating || !durationValid}
+            onCommit={patch => {
+              const fm = draftRef.current ?? formation;
+              if (fm) {
+                changeDraft({ ...fm, global: { ...fm.global, ...patch, meter_edited: true }, dirty: true });
+                saveDraft();
+              } else {
+                // 输入时间后可以直接点拍号或模板。按顺序保存，不能在失焦时锁住下一次点击。
+                setPendingMeter(patch);
+                setError(null);
+                void writeProject(id, async () => {
+                  const result = await api.updateProject(id, patch);
+                  if (currentProject()) setProject(result);
+                  setError(null);
+                }).catch((e: Error) => setError("拍号未保存。" + e.message))
+                  .finally(() => setPendingMeter(value => value === patch ? null : value));
+              }
+            }} />
+        </section>
+        <section className={styles.card}>
           <div className={styles.cardHead}>
             <h2 className={styles.cardTitle}>配器模板</h2>
             {!formation && (
@@ -285,14 +313,15 @@ export function FormationPage() {
               </button>
             )}
           </div>
-          {formation && <p className={styles.lead}>换模板会重新安排段落与配器，时长保持不变。</p>}
+          {formation && <p className={styles.lead}>换模板会重新安排段落与配器，保留时长{customMeter && "和已选拍号"}。</p>}
           <div className={styles.templates}>
             {templates.map((t) => (
               <button key={t.id} aria-pressed={templateId === t.id} onClick={() => useTemplate(t.id)} disabled={!!busy || !durationValid || templateId === t.id}
                 className={`${styles.template} ${templateId === t.id ? styles.templateActive : ""}`}>
                 <strong>{t.name}</strong>
                 <span className={styles.templateMeta}>
-                  {keyName(t.key)} · {project.tempo_locked ? project.bpm : t.bpm} BPM · {t.time_signature}
+                  {keyName(t.key)} · {project.tempo_locked ? project.bpm : t.bpm} BPM · {customMeter ? plan?.time_signature : t.time_signature}
+                  {plan?.meter_changes?.length ? " 起" : ""}
                   <small>{t.instrument_count} 件乐器{t.has_climax ? " · 含高潮" : ""}</small>
                 </span>
                 <span className={styles.templateDesc}>{t.description}</span>

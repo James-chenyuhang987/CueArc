@@ -15,6 +15,7 @@
 import type { ConductIntent } from "./gesture";
 import { GestureInterpreter } from "./gesture";
 import type { SensorSource } from "./sensorSource";
+import type { ConductSample } from "./camera/cameraIntentSource";
 
 export type IntentSourceKind = "local" | "remote" | "camera";
 
@@ -24,6 +25,8 @@ export interface IntentSource {
   start(): Promise<void>;
   stop(): void;
   onIntent(cb: (intent: ConductIntent) => void): void;
+  /** 摄像头有独立的拍点确认和原始拐点时刻。手机使用传感器脉冲上升沿。 */
+  onSample?(cb: (sample: ConductSample) => void): void;
   /** 这个源需要项目的基准速度才能算 tempoRatio。 */
   setBaseBpm(bpm: number): void;
 }

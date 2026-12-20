@@ -24,6 +24,7 @@ try:
     )
     from . import config as cfg
     from .generator import ACEStepGenerator, UnsupportedAdapterError, validate_adapter_choice
+    from . import meter
     from . import project as projectlib
     from . import project_gen
     from .generation_backend import get_backend, backend_capabilities
@@ -48,6 +49,7 @@ except Exception:
     )
     import config as cfg
     from generator import ACEStepGenerator, UnsupportedAdapterError, validate_adapter_choice
+    import meter
     import project as projectlib
     import project_gen
     from generation_backend import get_backend, backend_capabilities
@@ -528,6 +530,7 @@ class CreateProjectRequest(BaseModel):
     key: str = "D major"
     bpm: int = Field(default=80, ge=MIN_BPM, le=MAX_BPM)
     time_signature: str = "4/4"
+    meter_changes: Optional[list[dict]] = None
     # total_duration 是 M4d 起的正式字段；segment_duration 保留为兼容入参，
     # 两者都收，projectlib.set_duration 会一起写。
     total_duration: Optional[float] = Field(default=None, gt=0, le=MAX_DURATION_SEC)
@@ -543,6 +546,7 @@ class UpdateProjectRequest(BaseModel):
     key: Optional[str] = None
     bpm: Optional[int] = Field(default=None, ge=MIN_BPM, le=MAX_BPM)
     time_signature: Optional[str] = None
+    meter_changes: Optional[list[dict]] = None
     total_duration: Optional[float] = Field(default=None, gt=0, le=MAX_DURATION_SEC)
     segment_duration: Optional[float] = Field(default=None, gt=0, le=MAX_DURATION_SEC)
     name: Optional[str] = None
@@ -951,8 +955,9 @@ def _save_ai_formation(original: dict, formation: dict) -> dict:
     # 模型响应期间可能已经切换时长、调整分界或生成了新的音轨。
     latest = _load_or_404(original["project_id"])
     if (projectlib.total_duration(latest) != projectlib.total_duration(original)
+            or not meter.matches(latest, original)
             or latest.get("formation") != original.get("formation")):
-        raise HTTPException(409, "乐曲时长或段落已调整，已保留最新编辑。请重新生成构型。")
+        raise HTTPException(409, "乐曲时长、节拍或段落已调整，已保留最新编辑。请重新生成构型。")
     projectlib.update_settings(latest, formation=formation)
     return formation
 
@@ -987,6 +992,10 @@ async def save_formation(project_id: str, formation: dict):
     )
     repaired["dirty"] = True
     repaired["revision"] = int(formation.get("revision") or 0)
+    previous = (project.get("formation") or {}).get("global") or project
+    g = repaired["global"]
+    if any(g.get(k) != previous.get(k) for k in ("time_signature", "meter_changes")):
+        g["meter_edited"] = True
     projectlib.update_settings(project, formation=repaired)
     return repaired
 
@@ -1007,6 +1016,8 @@ async def apply_formation_to_project(project_id: str):
         g["bpm"] = project["bpm"]
     projectlib.update_settings(
         project, key=g["key"], bpm=g["bpm"], time_signature=g["time_signature"],
+        meter_changes=g.get("meter_changes") or [],
+        meter_edited=g.get("meter_edited", False),
         # 全局提示词写进 style_description：project_gen._build_prompt 里
         # spec["prompt"].format(style=...) 会自动让它全程生效，后端一行不用改。
         style_description=g["global_prompt"],
@@ -1051,6 +1062,7 @@ async def create_project_endpoint(req: CreateProjectRequest):
     project = projectlib.create_project(
         style_description=req.style_description, key=req.key, bpm=req.bpm,
         time_signature=req.time_signature,
+        meter_changes=req.meter_changes,
         segment_duration=req.total_duration if req.total_duration is not None else req.segment_duration,
         name=req.name, generation_mode=req.generation_mode,
         duration_mode=req.duration_mode, tempo_locked=req.tempo_locked,

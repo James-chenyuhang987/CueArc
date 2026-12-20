@@ -57,6 +57,47 @@ def mix_into(target: List[float], src: Sequence[float], offset: int = 0) -> None
         j += 1
 
 
+def wav_slice(source: Path, destination: Path, start: float, end: float, *,
+              extend: float = 0, bar_seconds: float = 0) -> Path:
+    """把参考音轨的同一段交给模型。按绝对帧位置切，不重复累加四舍五入误差。"""
+    with sf.SoundFile(source) as f:
+        begin, finish = round(start * f.samplerate), round(end * f.samplerate)
+        f.seek(begin)
+        chunk = f.read(finish - begin, dtype="int16")
+        if len(chunk) != finish - begin:
+            raise ValueError("参考音轨的长度不足，请重新生成对应声部。")
+        if extend > 0 and len(chunk):
+            # 只填模型额外需要的上下文。重复本段末尾一小节，不把下一个拍号的音乐带进来。
+            bar = chunk[-max(1, round(bar_seconds * f.samplerate)):]
+            extra = round((end - start + extend) * f.samplerate) - len(chunk)
+            chunk = np.concatenate((chunk, np.resize(bar, (extra,) + chunk.shape[1:])))
+        sf.write(destination, chunk, f.samplerate, subtype="PCM_16")
+    return destination
+
+
+def join_meter_spans(parts: list[tuple[float, bytes]]) -> bytes:
+    """每项是截至该段末尾的绝对秒数和音频。接缝两侧各淡化 6 ms，保留落拍位置。"""
+    if len(parts) == 1:
+        return parts[0][1]
+    output = io.BytesIO()
+    with sf.SoundFile(io.BytesIO(parts[0][1])) as f:
+        rate, channels = f.samplerate, f.channels
+    with sf.SoundFile(output, mode="w", samplerate=rate, channels=channels, format="WAV", subtype="PCM_16") as dst:
+        for i, (end, data) in enumerate(parts):
+            frames = round(end * rate) - dst.tell()
+            with sf.SoundFile(io.BytesIO(data)) as src:
+                if (src.samplerate, src.channels) != (rate, channels) or src.frames < frames - 1:
+                    raise ValueError("换拍前后的音频格式或长度不一致，请重试。")
+                samples = src.read(frames, dtype="float32", fill_value=0, always_2d=True)
+            size = min(len(samples) // 2, round(rate * .006))
+            if size:
+                ramp = np.linspace(0, 1, size, dtype="float32")[:, None]
+                samples[:size] *= ramp
+                samples[-size:] *= ramp[::-1]
+            dst.write(samples)
+    return output.getvalue()
+
+
 def to_wav_bytes(samples: Sequence[float], sr: int, normalize: bool = True) -> bytes:
     """float 采样（约 -1..1）编码为 16-bit PCM mono WAV。
 

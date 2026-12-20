@@ -29,6 +29,8 @@ export interface ConductSample {
   intent: ConductIntent;
   /** 指挥视角坐标（x 左→右、y 下→上），与 lib/teaching/patterns.ts 同坐标系。 */
   beat: Point | null;
+  beatSide?: "left" | "right" | null;
+  bothVisible?: boolean;
   expr: Point | null;
   /** 这一帧是否**确认**了一个拍点。 */
   ictus: boolean;
@@ -53,19 +55,22 @@ export class CameraIntentSource implements IntentSource {
   private swapHands = false;
   private beatSide: "left" | "right" | null = null;
   private lastBeatHandAt = -Infinity;
+  private lastSampleAt = -Infinity;
+  private readonly liveScoring: boolean;
   /** 最近一帧的手部数据，供 UI 画骨架/状态用。 */
   lastFrame: HandFrame | null = null;
 
   readonly teachingHands?: TeachingHands;
   private readonly hands?: TeachingHandTracker;
 
-  constructor(opts: { swapHands?: boolean; teachingHands?: TeachingHands } = {}) {
+  constructor(opts: { swapHands?: boolean; teachingHands?: TeachingHands; liveScoring?: boolean } = {}) {
     this.teachingHands = opts.teachingHands;
+    this.liveScoring = !!opts.liveScoring;
     if (opts.teachingHands) this.hands = new TeachingHandTracker(opts.teachingHands);
     // Only the video preview is CSS-mirrored. Every live camera supplies raw pixels.
     this.swapHands = !this.hands && !!opts.swapHands;
     this.model = new ConductingModel({
-      swapHands: this.swapHands, mirrored: false, strictHands: this.strictHands,
+      swapHands: this.swapHands, mirrored: false, strictHands: this.strictHands, liveScoring: this.liveScoring,
     });
   }
 
@@ -127,6 +132,7 @@ export class CameraIntentSource implements IntentSource {
     this.lastFrame = null;
     this.beatSide = null;
     this.lastBeatHandAt = -Infinity;
+    this.lastSampleAt = -Infinity;
   }
 
   setBaseBpm(bpm: number): void {
@@ -153,7 +159,7 @@ export class CameraIntentSource implements IntentSource {
     const secondary = this.swapHands ? "right" : "left";
     const side = frame[primary] ? primary : !this.strictHands && frame[secondary] ? secondary : null;
     // Clearing the old hand's trajectory avoids inventing a beat on re-entry or handoff.
-    if ((this.region !== "full" || this.teachingHands) && this.beatSide) {
+    if (this.beatSide && (this.region !== "full" || this.teachingHands || this.sampleListeners.length)) {
       const crossedBoundary = this.region !== "full" && resolved[this.beatSide] && !frame[this.beatSide];
       const changedHand = side && side !== this.beatSide;
       if (crossedBoundary || changedHand || frame.t - this.lastBeatHandAt > 360) this.resetMotion();
@@ -167,7 +173,12 @@ export class CameraIntentSource implements IntentSource {
     // 而不是喂一串空意图把音量悄悄压下去。
     // 双手跟练显式记录遮挡，评分可跳过缺失区间。
     if (!this.strictHands && !frame.left && !frame.right) return;
-    const intent = this.model.read(frame);
+    // 有采样时间时扣除摄像头排队延迟，预览超时仍以收到帧的时间计算。
+    const captured = frame.capturedAt;
+    const t = this.liveScoring && captured != null && captured > 0 && captured > this.lastSampleAt
+      && captured <= frame.t && frame.t - captured <= 120 ? captured : frame.t;
+    this.lastSampleAt = t;
+    const intent = this.model.read(t === frame.t ? frame : { ...frame, t });
     this.listeners.forEach((cb) => cb(intent));
 
     if (this.sampleListeners.length) {
@@ -178,7 +189,7 @@ export class CameraIntentSource implements IntentSource {
       const view = this.model.lastView;
       const ictusAt = ictus ? this.model.lastIctusAt : null;
       this.sampleListeners.forEach((cb) =>
-        cb({ t: frame.t, intent, beat: view.beat, expr: view.expr, ictus, ictusAt }),
+        cb({ t, intent, beat: view.beat, beatSide: side, expr: view.expr, bothVisible: !!(frame.left && frame.right), ictus, ictusAt }),
       );
     }
   };

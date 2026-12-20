@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -21,15 +22,16 @@ from weakref import WeakValueDictionary
 
 try:
     from .config import get_instrument_spec
-    from . import project as projectlib, synth
-    from .audio_utils import mix_wav_files
-    from .generation_backend import GenerationBackend
+    from . import meter, project as projectlib, synth
+    from .audio_utils import join_meter_spans, mix_wav_files, wav_slice
+    from .generation_backend import GenerationBackend, LocalACEStepBackend
 except Exception:
     from config import get_instrument_spec
     import project as projectlib
+    import meter
     import synth
-    from audio_utils import mix_wav_files
-    from generation_backend import GenerationBackend
+    from audio_utils import join_meter_spans, mix_wav_files, wav_slice
+    from generation_backend import GenerationBackend, LocalACEStepBackend
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +94,8 @@ def _project_lock(project_id: str) -> asyncio.Lock:
     return lock
 
 
-def _build_prompt(project: dict, instrument: dict, others: list[dict]) -> str:
+def _build_prompt(project: dict, instrument: dict, others: list[dict], *,
+                  start: float = 0, stop: float | None = None, time_signature: str | None = None) -> str:
     spec = get_instrument_spec(instrument["library_key"])
     library_key = instrument["library_key"]
     label = _STEM_LABELS.get(library_key, library_key.replace("_", " "))
@@ -105,6 +108,14 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict]) -> str:
         f"{spec['prompt'].format(style=style)}. {constraint}. {_STEM_EXCLUSIONS}. "
         "Render one clean, independent stem with natural dynamics and a clear beginning."
     )
+    ts = time_signature or project.get("time_signature") or "4/4"
+    n, unit = map(int, meter.signature(ts).split("/"))
+    grouping = "+".join(map(str, meter.groups(n, unit)))
+    stop = stop if stop is not None else projectlib.total_duration(project)
+    base += (f" {ts} meter grouped {grouping}. Quarter note = {project.get('bpm') or 80} BPM."
+             " Start on a clear downbeat at 0 seconds and accent beat one of each bar.")
+    if start > 0 or stop < projectlib.total_duration(project):
+        base += " Continue the same musical theme across the meter change, without a pause or fade."
     if project.get("tempo_locked"):
         base += f" Keep a strict, steady tempo at exactly {int(project.get('bpm') or 80)} BPM with no rubato."
     sections = (project.get("formation") or {}).get("sections") or []
@@ -116,7 +127,10 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict]) -> str:
             level = section.get("intensity", 0.5)
             dynamic = "strong" if level >= 0.68 else "soft" if level <= 0.32 else "moderate"
             shape = section.get("shape", "flat")
-            cues.append(f"{cursor:.2f}-{end:.2f}s {dynamic} {shape}")
+            if cursor < stop and end > start:
+                local_start = max(start, cursor) - start
+                local_end = min(stop, end) - start
+                cues.append(f"{local_start:.2f}-{local_end:.2f}s {dynamic} {shape}")
             cursor = end
         base += " Dynamics timeline: " + ", ".join(cues) + "."
     extra = (instrument.get("prompt_extra") or "").strip()
@@ -158,37 +172,53 @@ async def generate_instrument(project: dict, instrument_id: str, backend: Genera
         others = [] if demo else projectlib.other_instruments_with_takes(
             project, exclude_instrument_id=instrument_id,
         )
-        prompt = _build_prompt(project, instrument, others)
-
+        total = projectlib.total_duration(project)
+        spans = meter.spans(project, total)
+        task_type = "demo" if demo else "lego" if others else "text2music"
         common = dict(
-            bpm=project["bpm"], key=project["key"], time_signature=project["time_signature"],
-            duration=projectlib.total_duration(project), lora_path=lora_path,
+            bpm=project["bpm"], key=project["key"], lora_path=lora_path,
             instrument_hint=instrument["library_key"],
         )
-
-        if demo:
-            # 仅响应明确的演示请求，不向音乐服务提交提示词或参考音轨。
-            audio = await asyncio.to_thread(
-                synth.synth_stem, instrument["library_key"], duration=common["duration"],
-                bpm=common["bpm"], key=common["key"],
-            )
-            task_type = "demo"
-            src_ref = None
-        elif not others:
-            audio = await backend.text2music(prompt=prompt, **common)
-            task_type = "text2music"
-            src_ref = None
-        else:
-            # 多轨混音涉及磁盘读取和重采样，放在线程中保持指挥 WebSocket 通畅。
-            mix_path = await asyncio.to_thread(_bounce_mix, project, others, instrument_id)
-            audio = await backend.lego(prompt=prompt, src_audio_path=str(mix_path), **common)
-            task_type = "lego"
-            src_ref = str(mix_path)
+        mix_path = await asyncio.to_thread(_bounce_mix, project, others, instrument_id) if others else None
+        parts = []
+        prompts = []
+        # ACE-Step 每次只能收一个拍号。普通情绪分界不拆分，每个换拍区间独立生成。
+        # 所有区间都成功后才落盘一条完整的 take。
+        with tempfile.TemporaryDirectory() as tmp:
+            for start, end, ts in spans:
+                prompt = _build_prompt(project, instrument, others, start=start, stop=end, time_signature=ts)
+                length = round(end - start, 8)
+                request_length = length
+                if len(spans) > 1 and not demo and isinstance(backend, LocalACEStepBackend):
+                    request_length = backend.continuous_duration(length)
+                    prompt += f" Play continuously for {request_length:g} seconds with no silent outro."
+                prompts.append(prompt)
+                if demo:
+                    clip = await asyncio.to_thread(
+                        synth.synth_stem, instrument["library_key"], duration=length,
+                        bpm=common["bpm"], key=common["key"], time_signature=ts,
+                    )
+                elif not mix_path:
+                    clip = await backend.text2music(prompt=prompt, duration=request_length, time_signature=ts, **common)
+                else:
+                    reference = mix_path
+                    if len(spans) > 1:
+                        n, unit = map(int, ts.split("/"))
+                        reference = await asyncio.to_thread(
+                            wav_slice, mix_path, Path(tmp) / "reference.wav", start, end,
+                            extend=request_length - length, bar_seconds=240 * n / (unit * project["bpm"]))
+                    clip = await backend.lego(prompt=prompt, src_audio_path=str(reference),
+                                              duration=request_length, time_signature=ts, **common)
+                parts.append((end, clip))
+        audio = await asyncio.to_thread(join_meter_spans, parts)
 
         current_project = projectlib.load_project(project_id)
         return projectlib.add_take(current_project, instrument_id, audio, task_type, params={
-            "prompt": prompt,
-            "src_audio_path": src_ref,
+            "prompt": "\n".join(prompts),
+            "duration": total,
+            "time_signature": project["time_signature"],
+            "meter_changes": project.get("meter_changes", []),
+            "src_audio_path": str(mix_path) if mix_path else None,
             "referenced_instruments": [o["id"] for o in others],
             **{k: v for k, v in common.items() if k != "instrument_hint"},
         })
@@ -206,13 +236,23 @@ async def repaint_instrument(project: dict, instrument_id: str, backend: Generat
         if src is None:
             raise ValueError("该乐器还没有任何已生成的 take，无法 repaint")
 
+        inst = projectlib.get_instrument(project, instrument_id)
+        original = next(t for t in inst["takes"] if t["take_id"] == inst["current_take_id"])
+        settings = original.get("params") or {}
+        if not meter.matches(project, settings):
+            raise ValueError("音轨的拍号或速度已改变，请恢复原设置或重新生成整轨。")
+        total = projectlib.total_duration(project)
+        plan = ", ".join(f"{a:g}-{b:g}s {ts}" for a, b, ts in meter.spans(project, total))
         audio = await backend.repaint(
-            src_audio_path=str(src), prompt=prompt,
+            src_audio_path=str(src), prompt=f"{prompt}. Preserve {project['bpm']} BPM and meters: {plan}.",
             start_time=start_time, end_time=end_time, lora_path=lora_path,
         )
         current_project = projectlib.load_project(project_id)
         return projectlib.add_take(current_project, instrument_id, audio, "repaint", params={
-            "duration": projectlib.total_duration(project),
+            "duration": total,
+            "bpm": project["bpm"], "time_signature": project["time_signature"],
+            "meter_changes": project.get("meter_changes", []),
+            "key": settings.get("key", project["key"]),
             "prompt": prompt, "start_time": start_time, "end_time": end_time,
             "src_audio_path": str(src),
         })

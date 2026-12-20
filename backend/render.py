@@ -97,7 +97,7 @@ class FluidSynthRenderer(ScoreRenderer):
         tail_beats = TAIL_SECONDS / scorelib.beat_seconds(bpm, unit)
         mid = midi_out.single_part_midi(
             part, bpm=bpm, beats_per_bar=bpb, beat_unit=unit,
-            end_beats=total_beats + tail_beats,
+            end_beats=total_beats + tail_beats, bar_grid=blueprint.get("bar_grid"),
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,7 +154,7 @@ class SF2Renderer(ScoreRenderer):
         bank = 128 if perc else 0
         program = 0 if perc else int(part.get("gm_program") or 0)
 
-        for ev in scorelib.part_note_events(part, bpm, bpb, unit):
+        for ev in scorelib.part_note_events(part, bpm, bpb, unit, blueprint.get("bar_grid")):
             sf.render_note(
                 buf, int(ev["start"] * SR), SR,
                 bank=bank, program=program, key=ev["pitch"],
@@ -241,7 +241,7 @@ class PySynthRenderer(ScoreRenderer):
         perc = int(part.get("channel") or 0) == scorelib.PERCUSSION_CHANNEL
         timbre = _timbre_for(part.get("library_key") or "")
 
-        for ev in scorelib.part_note_events(part, bpm, bpb, unit):
+        for ev in scorelib.part_note_events(part, bpm, bpb, unit, blueprint.get("bar_grid")):
             start = int(ev["start"] * SR)
             if start >= len(buf):
                 continue

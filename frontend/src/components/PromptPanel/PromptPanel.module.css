@@ -49,6 +49,8 @@
 .length strong { color: var(--ink); font-weight: 500; font-size: 14px; }
 .length button { padding: 5px 0; border: 0; color: var(--accent); background: none; font-size: 12px; }
 .length button:hover { text-decoration: underline; }
+.meterLink { align-self: start; padding: 0; background: transparent; border: 0; color: var(--accent); font-size: 12px; }
+.meterLink:hover { text-decoration: underline; }
 
 .tempoChoices button {
   border: 1px solid var(--line);

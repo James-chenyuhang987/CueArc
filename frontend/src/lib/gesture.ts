@@ -154,6 +154,7 @@ export class GestureInterpreter {
     return this._baseBpm;
   }
   set baseBpm(v: number) {
+    if (this._baseBpm !== v) this.lastBeatTime = 0;
     this._baseBpm = v;
     this.bpm = v;
   }
@@ -364,7 +365,7 @@ export class GestureInterpreter {
       const gate = this.energyEnvelope * ACTIVATE_RATIO;
       if (prev < 0 && curr >= 0 && this.filtered.energy > gate) {
         const interval = now - this.lastBeatTime;
-        if (interval > MIN_BEAT_INTERVAL_MS && interval < MAX_BEAT_INTERVAL_MS) {
+        if (this.lastBeatTime > 0 && interval > MIN_BEAT_INTERVAL_MS && interval < MAX_BEAT_INTERVAL_MS) {
           const detected = 60000 / interval;
           const minBpm = this.baseBpm * 0.7;
           const maxBpm = this.baseBpm * 1.3;

@@ -23,6 +23,7 @@ import logging
 import math
 import random
 import re
+from bisect import bisect_left, bisect_right
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
 from typing import Optional
@@ -30,11 +31,13 @@ from typing import Optional
 import httpx
 
 try:
+    from . import meter
     from . import config
     from . import llm as llmlib
     from . import project as projectlib
     from . import score as scorelib
 except Exception:
+    import meter
     import config
     import llm as llmlib
     import project as projectlib
@@ -72,7 +75,7 @@ class Composer(ABC):
 
 # ---------------- 共享：从项目推出蓝图骨架 ----------------
 
-def _sections_from_project(project: dict, bars: int) -> list[dict]:
+def _sections_from_project(project: dict, bars: int, grid=None) -> list[dict]:
     """把构型的段落（按秒）换算成按小节。没有构型就当成一整段。"""
     formation = project.get("formation") or {}
     raw = formation.get("sections") or []
@@ -82,6 +85,7 @@ def _sections_from_project(project: dict, bars: int) -> list[dict]:
 
     bpb, unit = scorelib.parse_time_signature(project.get("time_signature") or "4/4")
     bar_seconds = scorelib.bar_seconds(project.get("bpm") or 92, bpb, unit)
+    starts = [r["start_q"] * 60 / (project.get("bpm") or 92) for r in grid or []]
     elapsed = 0.0
     out: list[dict] = []
     cursor = 1
@@ -95,6 +99,10 @@ def _sections_from_project(project: dict, bars: int) -> list[dict]:
             # 极慢的短乐曲可能一小节内有多个段落，仍要保留尾段及其实际分界。
             cursor = min(bars, math.floor(start_time / bar_seconds + 1e-9) + 1)
             end = min(bars, max(cursor, math.ceil(elapsed / bar_seconds - 1e-9)))
+        if starts:
+            # 换拍时可能截短原小节。按实际落点定位，短于一小节的段落可以共享小节。
+            cursor = max(1, bisect_right(starts, start_time + 1e-8))
+            end = max(cursor, bisect_left(starts, elapsed - 1e-8))
         out.append({
             "id": s.get("id") or f"s{i}",
             "label": s.get("label") or s.get("kind") or f"第 {i + 1} 段",
@@ -117,20 +125,36 @@ def skeleton(project: dict) -> dict:
     """蓝图里不依赖和声决策的那部分。三个作曲器共用，保证时间轴一致。"""
     bpm = int(project.get("bpm") or 92)
     bpb, unit = scorelib.parse_time_signature(project.get("time_signature") or "4/4")
-    bars = scorelib.bars_for_duration(projectlib.total_duration(project), bpm, bpb, unit)
+    total = projectlib.total_duration(project)
+    timeline = meter.changes(project.get("meter_changes"), f"{bpb}/{unit}", total)
+    grid = meter.bar_grid(project, total, bpm) if timeline else None
+    bars = len(grid) if grid else scorelib.bars_for_duration(total, bpm, bpb, unit)
     return {
         "schema_version": scorelib.SCORE_SCHEMA_VERSION,
         "revision": 1,
         "bpm": bpm,
         "key": project.get("key") or "C major",
         "style_description": project.get("style_description") or "",
-        "time_signature": project.get("time_signature") or "4/4",
+        "time_signature": f"{bpb}/{unit}",
+        **({"bar_grid": grid, "meter_changes": timeline} if grid else {}),
         "beats_per_bar": bpb,
         "beat_unit": unit,
         "bars": bars,
-        "exact_duration": projectlib.total_duration(project),
-        "sections": _sections_from_project(project, bars),
+        "exact_duration": total,
+        "sections": _sections_from_project(project, bars, grid),
     }
+
+
+def _meter_instructions(bp: dict) -> str:
+    grid = bp.get("bar_grid") or []
+    info = []
+    for i, row in enumerate(grid, 1):
+        if row["change"]:
+            info.append(f"从第{i}小节起 {row['beats_per_bar']}/{row['beat_unit']}")
+        length = (row["end_q"] - row["start_q"]) * row["beat_unit"] / 4
+        if length < row["beats_per_bar"] - 1e-6:
+            info.append(f"第{i}小节仅有{length:.3f}拍")
+    return ("，".join(info) if info else bp["time_signature"]) + "。拍位、时值按各小节的分母音符计，换拍处重新落强拍。"
 
 
 # ---------------- 算法作曲 ----------------
@@ -161,7 +185,8 @@ def _note_dynamics(notes: list[list], bp: dict, instrument: dict) -> list[list]:
     weights = instrument.get("participation") or []
     result = []
     for note in notes:
-        t = scorelib.bar_beat_to_seconds(note[0], note[1], bp["bpm"], bp["beats_per_bar"], bp["beat_unit"])
+        q, _ = meter.note_quarters(*note[:3], bp["beats_per_bar"], bp["beat_unit"], bp.get("bar_grid"))
+        t = q * 60 / bp["bpm"]
         idx = next((i for i, s in enumerate(sections) if t < s["end_time"] - 1e-8), None)
         if idx is None:
             continue
@@ -222,11 +247,14 @@ class AlgorithmicComposer(Composer):
         role = instrument.get("role") or "harmony"
         library_key = instrument.get("library_key") or ""
         lo, hi = scorelib.instrument_range(library_key)
-        bpb = int(blueprint["beats_per_bar"])
         notes: list[list] = []
         precise = "end_time" in blueprint["sections"][0]
 
         for bar in range(1, int(blueprint["bars"]) + 1):
+            row = blueprint["bar_grid"][bar - 1] if blueprint.get("bar_grid") else blueprint
+            groups = meter.groups(row["beats_per_bar"], row.get("beat_unit", 4))
+            bpb = len(groups)
+            first = len(notes)
             sec = _section_of(blueprint, bar)
             chord = scorelib.blueprint_chord(blueprint, bar)
             vel = _ROLE_VELOCITY.get(role, 70)
@@ -248,6 +276,15 @@ class AlgorithmicComposer(Composer):
                 notes += _melody(bar, bpb, chord, blueprint, lo, hi, vel, notes, rng)
             else:
                 notes += _pad(bar, bpb, chord, lo, hi, vel, notes)
+            if max(groups) > 1:
+                # 在大拍上作曲，再展开成分母音符。5/8 的两拍分别占 2 和 3 个八分音符。
+                def units(x):
+                    whole = min(len(groups) - 1, math.floor(x))
+                    return sum(groups[:whole]) + (x - whole) * groups[whole]
+
+                for note in notes[first:]:
+                    offset = note[1] - 1
+                    note[1], note[2] = 1 + units(offset), units(offset + note[2]) - units(offset)
 
         return {"notes": _note_dynamics(notes, blueprint, instrument) if precise else notes}
 
@@ -385,10 +422,10 @@ def _melody(bar: int, bpb: int, chord: dict, blueprint: dict, lo: int, hi: int,
 
     out: list[list] = []
     # 每四小节的最后一拍空出来换气
-    breathe = (bar % 4 == 0)
+    breathe = bpb > 1 and bar % 4 == 0
     beat = 1.0
     while beat <= bpb - (1 if breathe else 0) + 0.01:
-        strong = abs(beat - round(beat)) < 1e-6 and int(round(beat)) in (1, 3)
+        strong = beat == 1 or (bpb == 4 and beat == 3)
         pcs = chord["pcs"] if strong else scale
         # 目标音在上一个音附近游走，跨度控制在五度以内 —— 大跳听着像在乱蹦
         target = last + rng.choice([-4, -2, -1, 1, 2, 3, 5])
@@ -583,7 +620,7 @@ class LLMComposer(Composer):
         )
         user = (
             f"为一首管弦乐曲写和声走向。\n"
-            f"调性：{bp['key']}；拍号：{bp['time_signature']}；速度：{bp['bpm']} BPM；"
+            f"调性：{bp['key']}；拍号：{_meter_instructions(bp)}速度：{bp['bpm']} BPM；"
             f"共 {bp['bars']} 小节。\n"
             f"风格：{project.get('style_description') or '管弦乐'}\n"
             f"段落：\n{sections}\n\n"
@@ -639,8 +676,8 @@ class LLMComposer(Composer):
             f"（角色：{role}）\n"
             f"{pitch_rule}\n"
             f"同时发声上限：{scorelib.POLYPHONY.get('rhythm' if perc else role, 4)} 个音\n"
-            f"调性：{blueprint['key']}；拍号：{blueprint['time_signature']}；"
-            f"速度：{blueprint['bpm']} BPM；每小节 {bpb} 拍；共 {bars} 小节。\n"
+            f"调性：{blueprint['key']}；拍号：{_meter_instructions(blueprint)}"
+            f"速度：{blueprint['bpm']} BPM；共 {bars} 小节。\n"
             f"全长 {blueprint['exact_duration']:g} 秒，末小节可不完整。按段落起止秒数和强弱走向安排力度。\n"
             f"段落：{json.dumps(blueprint['sections'], ensure_ascii=False)}\n"
             f"风格：{project.get('style_description') or '管弦乐'}\n"

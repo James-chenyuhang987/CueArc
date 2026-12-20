@@ -1,3 +1,4 @@
+import { matchesTempo } from "./meter";
 import type { Instrument, Project, Take } from "./api";
 
 export const projectSteps = [
@@ -27,8 +28,7 @@ export function trackCount(project: Project | null) {
 /** 同长度的录音仍可试听。提示用户恢复原音乐设置，或重新生成以听到新版。 */
 export function trackChange(project: Project, take: Take | null) {
   if (!take) return null;
-  if ((["bpm", "time_signature", "key"] as const).some((field) =>
-    take.params[field] != null && take.params[field] !== project[field])) return "settings";
+  if (!matchesTempo(project, take) || (take.params.key != null && take.params.key !== project.key)) return "settings";
   if (project.formation?.updated_at && Date.parse(project.formation.updated_at) > Date.parse(take.created_at)) {
     return "formation";
   }

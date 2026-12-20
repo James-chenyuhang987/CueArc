@@ -26,10 +26,12 @@ import uuid
 from typing import Optional
 
 try:
+    from . import meter
     from .config import INSTRUMENT_LIBRARY, resolve_instrument_key, get_instrument_spec
     from . import llm as llmlib
     from . import project as projectlib
 except Exception:
+    import meter
     from config import INSTRUMENT_LIBRARY, resolve_instrument_key, get_instrument_spec
     import llm as llmlib
     import project as projectlib
@@ -187,6 +189,9 @@ def apply_template(template_id: str, project: dict) -> dict:
     if not t:
         raise ValueError(f"未知模版：{template_id}")
     total = projectlib.total_duration(project)
+    # 手动编辑的换拍表可能还只在构型草稿里。重选配器时不能退回上次已应用的节拍。
+    source = (project.get("formation") or {}).get("global") or project
+    custom = bool(source.get("meter_edited") or source.get("meter_changes"))
 
     sections = []
     for s in t["sections"]:
@@ -218,7 +223,9 @@ def apply_template(template_id: str, project: dict) -> dict:
         "global": {
             "total_duration": total, "key": t["key"],
             "bpm": project["bpm"] if project.get("tempo_locked") else t["bpm"],
-            "time_signature": t["time_signature"],
+            "time_signature": source["time_signature"] if custom else t["time_signature"],
+            "meter_changes": list(source.get("meter_changes") or []),
+            "meter_edited": custom,
             "style_description": project.get("style_description") or t["description"],
             "global_prompt": t["global_prompt"], "mood_tags": list(t["mood_tags"]),
             "ensemble_size": t["ensemble_size"], "dynamic_range": t["dynamic_range"],
@@ -356,6 +363,21 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
                          "message": f"未生成配器，已采用「{FORMATION_TEMPLATES[tid]['name']}」模板的乐器组合。"})
 
     g = raw.get("global") or raw
+    first_meter = meter.signature(g.get("time_signature") or project.get("time_signature"))
+    timeline = g.get("meter_changes")
+    # 兼容按段落返回拍号的模型，保留一次实际换拍的时间。情绪分界本身不改节拍。
+    if timeline is None:
+        timeline = []
+        at = 0.0
+        for s, repaired in zip(raw_sections, sections):
+            if s.get("time_signature"):
+                if at == 0:
+                    first_meter = meter.signature(s["time_signature"], first_meter)
+                else:
+                    timeline.append({"at": at, "time_signature": s["time_signature"]})
+            at += repaired["duration"]
+        if not timeline:
+            timeline = project.get("meter_changes")
     formation = {
         "schema_version": FORMATION_SCHEMA_VERSION, "revision": 0,
         "created_by": created_by, "source_template_id": template_id,
@@ -365,7 +387,9 @@ def validate_and_repair(raw: dict, project: dict, *, created_by: str = "llm",
             "key": str(g.get("key") or project.get("key") or "D major"),
             "bpm": (project["bpm"] if project.get("tempo_locked") else
                     int(_clamp(g.get("bpm") or project.get("bpm") or 80, 40, 220, 80))),
-            "time_signature": str(g.get("time_signature") or project.get("time_signature") or "4/4"),
+            "time_signature": first_meter,
+            "meter_changes": meter.changes(timeline, first_meter, total),
+            "meter_edited": bool(g.get("meter_edited")),
             "style_description": str(g.get("style_description") or project.get("style_description") or ""),
             "global_prompt": str(g.get("global_prompt") or g.get("style_description") or ""),
             "mood_tags": [str(m)[:12] for m in (g.get("mood_tags") or [])][:6],
@@ -390,7 +414,8 @@ _SYSTEM = """你是一位管弦乐编配助手。用户会描述他想要的乐�
   "global": {
     "key": "调性，如 D minor",
     "bpm": 整数 40-220,
-    "time_signature": "拍号，如 4/4",
+    "time_signature": "开头拍号，如 4/4",
+    "meter_changes": [{"at": 10, "time_signature": "3/4"}],
     "global_prompt": "英文，一句话概括整首曲子的风格与情绪，会作为所有乐器提示词的公共部分",
     "mood_tags": ["中文情绪词，2-4个"],
     "ensemble_size": "solo|chamber|orchestral|cinematic",
@@ -419,6 +444,9 @@ _SYSTEM = """你是一位管弦乐编配助手。用户会描述他想要的乐�
 }
 
 要点：
+- meter_changes 是换拍表，at 是从全曲开头算的秒数。固定拍号填 []，不要照抄示例。
+  用户要求变拍时精确遵从换拍时间。调整其他内容时保留已有拍号和换拍表。
+  拍号用 1/4、2/4、3/4、4/4、5/4、2/2、3/8、5/8、6/8、7/8、9/8 或 12/8。速度按四分音符计。
 - 段落用 ratio（比例）而不是秒数，曲子多长由系统决定。
 - participation 是这件乐器在每个段落的音量占比，0 表示该段不出声。「只在高潮出现的
   铜管」就是前几段填 0、高潮段填 1。
@@ -431,7 +459,7 @@ _SYSTEM = """你是一位管弦乐编配助手。用户会描述他想要的乐�
 def _skeleton_prompt(project: dict, skeleton: dict, baseline: dict) -> str:
     total = projectlib.total_duration(project)
     return (
-        f"曲子总时长 {total:.0f} 秒。\n"
+        f"曲子总时长 {total:g} 秒。\n"
         f"风格描述：{skeleton.get('style_description') or project.get('style_description') or '（未填）'}\n"
         f"情绪关键词：{'、'.join(skeleton.get('mood_tags') or []) or '（未填）'}\n"
         f"编制规模：{skeleton.get('ensemble_size') or '（未指定）'}\n"
@@ -465,7 +493,11 @@ async def generate_formation(project: dict, skeleton: dict) -> dict:
         })
         return baseline
 
-    return validate_and_repair(raw, project, created_by="llm", template_id=tid)
+    result = validate_and_repair(raw, project, created_by="llm", template_id=tid)
+    if baseline["global"]["meter_edited"]:
+        for field in ("time_signature", "meter_changes", "meter_edited"):
+            result["global"][field] = baseline["global"][field]
+    return result
 
 
 async def refine_formation(project: dict, formation: dict, instruction: str,
@@ -490,8 +522,14 @@ async def refine_formation(project: dict, formation: dict, instruction: str,
         user += f"\n只修改「{target['label']}」这一段的情绪与乐器参与度，保留段落顺序和时长。"
 
     raw = await llmlib.chat_json(_SYSTEM, user)
-    new = validate_and_repair(raw, project, created_by="llm",
+    # 改写时节拍以正在编辑的构型为准。模型省略换拍表时不能退回上一次应用的版本。
+    current = formation["global"]
+    context = {**project, "time_signature": current["time_signature"],
+               "meter_changes": current.get("meter_changes", project.get("meter_changes"))}
+    new = validate_and_repair(raw, context, created_by="llm",
                               template_id=formation.get("source_template_id"))
+    if current.get("meter_edited"):
+        new["global"]["meter_edited"] = True
 
     # 服务端强制合并：scope 之外一律用旧值
     if scope and scope.startswith("section:"):

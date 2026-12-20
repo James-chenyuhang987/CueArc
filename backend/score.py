@@ -19,8 +19,10 @@ import math
 from typing import Optional
 
 try:
+    from . import meter
     from .config import get_instrument_spec
 except Exception:
+    import meter
     from config import get_instrument_spec
 
 
@@ -90,23 +92,15 @@ def instrument_channel(library_key: str) -> int:
 
 def parse_time_signature(ts: str) -> tuple[int, int]:
     """'3/4' → (3, 4)。解析不了就按 4/4。"""
-    try:
-        num, den = str(ts).split("/")
-        n, d = int(num), int(den)
-        if 1 <= n <= 16 and d in (2, 4, 8, 16):
-            return n, d
-    except (ValueError, AttributeError):
-        pass
-    return 4, 4
+    num, den = meter.signature(ts).split("/")
+    return int(num), int(den)
 
 
 def beat_seconds(bpm: float, beat_unit: int = 4) -> float:
     """一拍多少秒。
 
     bpm 按惯例是**四分音符**的速度，所以 6/8 这种以八分音符为一拍的拍号，
-    一拍只有四分音符的一半长。指挥教学那边只支持 2/3/4 拍（见
-    `lib/teaching/patterns.ts` 的 Meter），这条分支目前用不到，但换算写对
-    了不花钱，写错了以后很难查。
+    一拍只有四分音符的一半长。指挥则按分组打大拍。
     """
     return (60.0 / max(1e-6, float(bpm))) * (4.0 / max(1, beat_unit))
 
@@ -360,10 +354,10 @@ def _drop_overlaps(notes: list, warnings: list) -> list:
             prev = notes[j]
             prev_end = prev[N_ABS] + prev[N_DUR]
             if prev_end > n[N_ABS]:
-                prev[N_DUR] = max(MIN_DUR_BEATS, n[N_ABS] - prev[N_ABS])
+                prev[N_DUR] = max(0, n[N_ABS] - prev[N_ABS])
                 _warn(warnings, "note_overlap", "同音高的音符重叠，前一个已被截短")
         last_end[p] = i
-    return notes
+    return [n for n in notes if n[N_DUR] > 1e-9]
 
 
 # 排序/去重叠阶段临时挂在音符末尾的绝对拍位置（第 6 项）。
@@ -411,6 +405,15 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
     perc = is_percussion(library_key)
     lo, hi = instrument_range(library_key)
     total_beats = duration_beats(blueprint)
+    grid = blueprint.get("bar_grid")
+    # 可跨普通小节延音，到换拍或全曲终点截断。统一坐标后才能比较不同分母的时值。
+    limits = {}
+    if grid:
+        limit = grid[-1]["end_q"]
+        for bar in range(len(grid), 0, -1):
+            limits[bar] = limit
+            if grid[bar - 1]["change"]:
+                limit = grid[bar - 1]["start_q"]
 
     prepared: list[list] = []
     for raw_note in (raw.get("notes") or []):
@@ -423,6 +426,8 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
         if bar < 1 or bar > bars:
             _warn(warnings, "bar_out_of_range", f"小节号超出 1–{bars} 的范围，已丢弃")
             continue
+        if grid:
+            bpb = grid[bar - 1]["beats_per_bar"]
 
         # beat 吸附到 1/4 拍网格 —— 模型很爱写 3.07 这种数
         beat = round(n[N_BEAT] / QUANTIZE_BEAT) * QUANTIZE_BEAT
@@ -434,12 +439,17 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
             continue
 
         abs_beat = (bar - 1) * bpb + (beat - 1)
+        scale = 1
+        if grid:
+            abs_beat, scale = meter.note_quarters(bar, beat, 1, bpb, 4, grid)
+            total_beats = limits[bar]
         dur = max(MIN_DUR_BEATS, round(n[N_DUR] / QUANTIZE_BEAT) * QUANTIZE_BEAT)
         # 允许跨小节，但不能超出全曲 —— 超出的部分渲染时会被裁掉，
         # 与其留个对不上的时值，不如在这里就截齐。
-        if total_beats - abs_beat < MIN_DUR_BEATS - 1e-9:
+        remaining = (total_beats - abs_beat) / scale
+        if remaining < MIN_DUR_BEATS - 1e-9:
             continue
-        dur = min(dur, math.floor((total_beats - abs_beat) * 1000 + 1e-6) / 1000)
+        dur = min(dur, math.floor(remaining * 1000 + 1e-6) / 1000)
 
         pitch = int(round(n[N_PITCH]))
         if perc:
@@ -459,7 +469,7 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
             pitch = fitted
 
         vel = int(max(MIN_VELOCITY, min(MAX_VELOCITY, round(n[N_VEL]))))
-        prepared.append([bar, beat, dur, pitch, vel, abs_beat])
+        prepared.append([bar, beat, dur * scale, pitch, vel, abs_beat, scale])
 
     prepared.sort(key=lambda k: (k[N_ABS], k[N_PITCH]))
     prepared = _drop_overlaps(prepared, warnings)
@@ -467,7 +477,7 @@ def validate_and_repair_part(raw: dict, *, instrument: dict, blueprint: dict) ->
         prepared, POLYPHONY.get("rhythm" if perc else role, POLYPHONY["harmony"]), warnings)
     prepared.sort(key=lambda k: (k[N_ABS], k[N_PITCH]))
 
-    notes = [[k[N_BAR], round(k[N_BEAT], 3), round(k[N_DUR], 3),
+    notes = [[k[N_BAR], round(k[N_BEAT], 3), round(k[N_DUR] / k[6], 3),
               k[N_PITCH], k[N_VEL]] for k in prepared]
     if not notes:
         _warn(warnings, "part_empty", "这件乐器最后一个音符都没剩下")
@@ -498,15 +508,15 @@ def part_end_beats(part: dict, beats_per_bar: int) -> float:
 
 
 def part_note_events(part: dict, bpm: float, beats_per_bar: int,
-                     beat_unit: int = 4) -> list[dict]:
+                     beat_unit: int = 4, bar_grid=None) -> list[dict]:
     """Part → 以秒计的音符事件，渲染器直接消费。"""
-    bs = beat_seconds(bpm, beat_unit)
+    bs = beat_seconds(bpm)
     out = []
     for n in part.get("notes") or []:
-        start_beat = (n[N_BAR] - 1) * beats_per_bar + (n[N_BEAT] - 1)
+        start_beat, dur = meter.note_quarters(n[N_BAR], n[N_BEAT], n[N_DUR], beats_per_bar, beat_unit, bar_grid)
         out.append({
             "start": start_beat * bs,
-            "dur": n[N_DUR] * bs,
+            "dur": dur * bs,
             "pitch": int(n[N_PITCH]),
             "velocity": int(n[N_VEL]),
         })

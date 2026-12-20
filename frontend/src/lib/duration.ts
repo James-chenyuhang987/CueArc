@@ -1,4 +1,5 @@
 import type { Project } from "./api";
+import { meterInfo } from "./meter";
 
 export const durationOptions = [
   { id: "short", label: "短乐曲", seconds: 16, hint: "16 秒" },
@@ -31,15 +32,19 @@ export function clockTime(seconds: number): string {
   return `${m}:${whole.padStart(2, "0")}${fraction ? "." + fraction : ""}`;
 }
 
+/** 完整时间表在构型和试听时间条中，长曲的标题只显示开头拍号与换拍次数。 */
+export function meterSummary({ time_signature, meter_changes = [] }: Pick<Project, "time_signature" | "meter_changes">) {
+  if (meter_changes.length > 3) return time_signature + " 起 · " + meter_changes.length + " 次换拍";
+  return time_signature + meter_changes.map(c => " · " + clockTime(c.at) + " 转 " + c.time_signature).join("");
+}
+
 export function loopPosition(elapsed: number, duration?: number): number {
   const current = Math.max(0, elapsed);
   return duration && duration > 0 ? current % duration : current;
 }
 
-/** 项目 BPM 按四分音符计。手势识别和两处指挥图都要按同一种大拍计时。 */
+/** 匀速识别参考，非均分拍的每次实际落点由 meterPosition 给出。 */
 export function conductingPulse(bpm: number, timeSignature: string) {
-  const [beats, unit] = timeSignature.split("/").map(Number);
-  if (beats === 6 && unit === 8) return { bpm: bpm * 2 / 3, beatsPerBar: 2 };
-  const valid = beats >= 1 && beats <= 16 && Number.isInteger(beats) && [2, 4, 8, 16].includes(unit);
-  return valid ? { bpm: bpm * unit / 4, beatsPerBar: beats } : { bpm, beatsPerBar: 4 };
+  const { pulseBpm, meter } = meterInfo(timeSignature, bpm);
+  return { bpm: pulseBpm, beatsPerBar: meter };
 }

@@ -14,16 +14,19 @@ import asyncio
 import json
 import logging
 import math
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 from typing import Optional
 
 try:
+    from . import meter
     from . import composer as composerlib
     from . import midi_out
     from . import project as projectlib
     from . import render as renderlib
     from . import score as scorelib
 except Exception:
+    import meter
     import composer as composerlib
     import midi_out
     import project as projectlib
@@ -82,7 +85,7 @@ def current_parts(project: dict, exclude_instrument_id: Optional[str] = None) ->
         if inst["id"] == exclude_instrument_id or not inst.get("current_take_id"):
             continue
         for t in inst.get("takes", []):
-            if t["take_id"] == inst["current_take_id"]:
+            if t["take_id"] == inst["current_take_id"] and meter.matches(project, t.get("params") or {}):
                 part = load_part(project["project_id"], t)
                 if part:
                     out.append(part)
@@ -98,8 +101,8 @@ def blueprint_is_stale(project: dict) -> bool:
     if not bp:
         return True
     fresh = composerlib.skeleton(project)
-    return any(bp.get(k) != fresh[k]
-               for k in ("bpm", "key", "time_signature", "bars", "beats_per_bar", "exact_duration",
+    return any(bp.get(k) != fresh.get(k)
+               for k in ("bpm", "key", "time_signature", "meter_changes", "bar_grid", "bars", "beats_per_bar", "exact_duration",
                          "sections", "style_description"))
 
 
@@ -115,6 +118,8 @@ async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dic
         fresh = projectlib.load_project(project["project_id"])
         if projectlib.total_duration(fresh) != projectlib.total_duration(project):
             raise composerlib.ComposerError("乐曲时长已修改，请按最新时长重新生成。")
+        if not meter.matches(fresh, project):
+            raise composerlib.ComposerError("节拍安排已修改，请重新生成。")
         if not blueprint_is_stale(fresh):
             project["score_blueprint"] = fresh["score_blueprint"]
             return fresh["score_blueprint"]
@@ -123,7 +128,12 @@ async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dic
         latest = projectlib.load_project(project["project_id"])
         if composerlib.skeleton(latest) != composerlib.skeleton(fresh):
             raise composerlib.ComposerError("写谱期间项目构型已改变，请按最新构型重新生成。")
-        old_rev = int((latest.get("score_blueprint") or {}).get("revision") or 0)
+        previous = latest.get("score_blueprint") or {}
+        if previous and not meter.matches(latest, previous):
+            projectlib.remember_blueprint(latest, previous)
+            project["previous_blueprints"] = latest["previous_blueprints"]
+        old_rev = max(int(plan.get("revision") or 0) for plan in
+                      [previous, *(latest.get("previous_blueprints") or {}).values()])
         bp["revision"] = old_rev + 1
 
         latest["score_blueprint"] = bp
@@ -134,6 +144,11 @@ async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dic
 
 
 # ---------------- 生成 ----------------
+
+def _beat_grid(bp: dict) -> dict:
+    return {"bpm": bp["bpm"], "beats_per_bar": bp["beats_per_bar"], "beat_unit": bp.get("beat_unit", 4),
+            "meter_changes": bp.get("meter_changes") or [], "offset": 0.0}
+
 
 async def generate_instrument_score(project: dict, instrument_id: str,
                                     composer: composerlib.Composer,
@@ -179,14 +194,11 @@ async def generate_instrument_score(project: dict, instrument_id: str,
         "repairs": part["warnings"],
         # 谱子本身就是拍网格的真值：downbeat 精确落在 0 秒，不需要起始点检测。
         # 教学侧的评分直接读这一项。
-        "beat_grid": {
-            "bpm": bp["bpm"],
-            "beats_per_bar": bp["beats_per_bar"],
-            "offset": 0.0,
-        },
+        "beat_grid": _beat_grid(bp),
         "bpm": bp["bpm"],
         "key": bp["key"],
         "time_signature": bp["time_signature"],
+        "meter_changes": bp.get("meter_changes", []),
         "duration": bp["exact_duration"],
     })
 
@@ -220,8 +232,7 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
     for t in instrument.get("takes", []):
         if t["take_id"] == instrument.get("current_take_id"):
             params = t.get("params") or {}
-            if any(params.get(k) is not None and params[k] != project.get(k)
-                   for k in ("bpm", "time_signature", "key")):
+            if not meter.matches(project, params) or params.get("key", project["key"]) != project["key"]:
                 raise ValueError("这条分谱的速度、拍号或调性与当前设置不同。请恢复原设置或重新生成整轨，再局部重绘。")
             current = load_part(project["project_id"], t)
             break
@@ -229,12 +240,17 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
         raise ValueError("这件乐器还没有可重绘的谱子，先生成一次。")
 
     bp = await ensure_blueprint(project, composer)
-    bar_len = scorelib.bar_seconds(bp["bpm"], bp["beats_per_bar"],
-                                   bp.get("beat_unit") or 4)
-    first = max(1, math.floor(start_time / bar_len + 1e-9) + 1)
+    grid = bp.get("bar_grid")
+    if grid:
+        starts = [row["start_q"] * 60 / bp["bpm"] for row in grid]
+        first = bisect_right(starts, start_time + 1e-9)
+        last = max(first, bisect_left(starts, end_time - 1e-9))
+    else:
+        bar_len = scorelib.bar_seconds(bp["bpm"], bp["beats_per_bar"], bp.get("beat_unit") or 4)
+        first = max(1, math.floor(start_time / bar_len + 1e-9) + 1)
+        last = min(int(bp["bars"]), max(first, math.ceil(end_time / bar_len - 1e-9)))
     if first > bp["bars"] or start_time >= bp["exact_duration"]:
         raise ValueError("重绘起点超出了乐曲时长。")
-    last = min(int(bp["bars"]), max(first, math.ceil(end_time / bar_len - 1e-9)))
 
     if seed is None:
         seed = (len(instrument.get("takes") or []) * 104729 + first * 31 + last) & 0x7FFFFFFF
@@ -254,7 +270,11 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
     if raw["notes"] and not new:
         raise composerlib.ComposerError("作曲器没有返回所选小节的有效音符。")
     for note in new:
-        remaining = (last - note[scorelib.N_BAR] + 1) * bp["beats_per_bar"] - (note[scorelib.N_BEAT] - 1)
+        if grid:
+            q, step = meter.note_quarters(note[0], note[1], 1, bp["beats_per_bar"], bp["beat_unit"], grid)
+            remaining = (grid[last - 1]["end_q"] - q) / step
+        else:
+            remaining = (last - note[scorelib.N_BAR] + 1) * bp["beats_per_bar"] - (note[scorelib.N_BEAT] - 1)
         note[scorelib.N_DUR] = min(note[scorelib.N_DUR], remaining)
     merged = dict(fresh)
     merged["notes"] = sorted(kept + new, key=lambda n: (n[scorelib.N_BAR], n[scorelib.N_BEAT], n[scorelib.N_PITCH]))
@@ -273,10 +293,11 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
         "prompt": prompt,
         "note_count": len(merged["notes"]),
         "repairs": fresh["warnings"],
-        "beat_grid": {"bpm": bp["bpm"], "beats_per_bar": bp["beats_per_bar"], "offset": 0.0},
+        "beat_grid": _beat_grid(bp),
         "bpm": bp["bpm"],
         "key": bp["key"],
         "time_signature": bp["time_signature"],
+        "meter_changes": bp.get("meter_changes", []),
         "duration": bp["exact_duration"],
     })
     merged["take_id"] = take["take_id"]
@@ -292,7 +313,7 @@ async def repaint_instrument_score(project: dict, instrument_id: str,
 def project_midi(project: dict) -> bytes:
     """全部声部合成一个 MIDI，导出给 MuseScore / DAW。"""
     bp = project.get("score_blueprint")
-    if not bp:
+    if not bp or not meter.matches(project, bp):
         raise ValueError("这个项目还没有乐谱。")
     parts = current_parts(project)
     if not parts:
@@ -300,11 +321,14 @@ def project_midi(project: dict) -> bytes:
     return midi_out.merged_midi(
         parts, bpm=bp["bpm"], beats_per_bar=bp["beats_per_bar"],
         beat_unit=bp.get("beat_unit") or 4, end_beats=scorelib.duration_beats(bp),
+        bar_grid=bp.get("bar_grid"),
     )
 
 
 def project_score(project: dict) -> dict:
     """蓝图 + 各声部音符，喂前端的钢琴卷帘。"""
     bp = project.get("score_blueprint")
+    if bp and not meter.matches(project, bp):
+        bp = None
     parts = current_parts(project) if bp else []
     return {"blueprint": bp, "parts": parts}

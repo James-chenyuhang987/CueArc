@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { InstrumentTabs } from "../../components/InstrumentTabs/InstrumentTabs";
 import { PromptPanel } from "../../components/PromptPanel/PromptPanel";
+import { MeterStrip } from "../../components/MeterEditor/MeterEditor";
 import { Waveform } from "../../components/Waveform/Waveform";
 import { PianoRoll } from "../../components/PianoRoll/PianoRoll";
 import { Button } from "../../components/Button/Button";
@@ -12,8 +13,9 @@ import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
 import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
-import { clockTime, roundedSeconds, totalDuration } from "../../lib/duration";
+import { clockTime, meterSummary, roundedSeconds, totalDuration } from "../../lib/duration";
 import { sectionStarts, sectionPosition } from "../../lib/formation";
+import { matchesTempo, meterPlan } from "../../lib/meter";
 import { pendingWrites, writeProject } from "../../lib/projectWrites";
 import { findInstrument, useAppStore } from "../../state/store";
 import styles from "./GeneratePage.module.css";
@@ -90,15 +92,17 @@ export function GeneratePage() {
     return () => {
       alive = false;
     };
-  }, [projectId, isScoreMode, takeStamp]);
+  }, [projectId, isScoreMode, takeStamp, project?.bpm, project?.time_signature, project?.meter_changes]);
 
   const instrument = findInstrument(project, selectedInstrumentId);
   const take = currentTake(instrument);
   const changed = project ? trackChange(project, take) : null;
-  const blockedRepaint = isScoreMode && changed === "settings";
+  const mismatch = !!(project && take && !matchesTempo(project, take));
+  const blockedRepaint = mismatch || isScoreMode && changed === "settings";
   const originalSettings = [
     typeof take?.params.key === "string" ? keyName(take.params.key) : null,
     typeof take?.params.time_signature === "string" ? take.params.time_signature : null,
+    ...(Array.isArray(take?.params.meter_changes) ? take.params.meter_changes.map(c => clockTime(c.at) + " 转 " + c.time_signature) : []),
     typeof take?.params.bpm === "number" ? `${take.params.bpm} BPM` : null,
   ].filter(Boolean).join(" · ");
   useEffect(() => {
@@ -121,7 +125,8 @@ export function GeneratePage() {
   const total = project ? totalDuration(project) : 0;
   const sections = project?.formation?.sections ?? [];
   const starts = sectionStarts(sections);
-  const sectionIndex = isPlaying ? sectionPosition(sections, sharedAudioEngine.playheadSeconds(trackId))?.index : null;
+  const playhead = isPlaying ? sharedAudioEngine.playheadSeconds(trackId) : undefined;
+  const sectionIndex = playhead != null ? sectionPosition(sections, playhead)?.index : null;
   const duration = take && ready ? sharedAudioEngine.duration(trackId) || total : total;
   const rangeValid = repaintStart >= 0 && repaintStart < repaintEnd && repaintEnd <= total;
   const otherLengths = Array.from(new Set(instrument?.takes
@@ -273,7 +278,7 @@ export function GeneratePage() {
 
       <div className={styles.body}>
         <div className={styles.panelCard}>
-          <PromptPanel project={project} onCommit={commitProject}
+          <PromptPanel project={project} onCommit={commitProject} generating={project.instruments.some(i => pendingInstruments.has(i.id))}
             onAdjust={async () => { if (await settingsReady()) setActivePage("formation"); }} />
           {saveError && <p className={styles.trackError} role="alert">
             设置未保存。{saveError}
@@ -301,6 +306,9 @@ export function GeneratePage() {
             <span className={`${styles.backendDot} ${status.ready ? styles.backendOk : status.loading ? styles.backendLoading : styles.backendOff}`} />
             <span className={styles.backendLabel}>生成方式</span>
             {health && <span className={styles.backendName}>{health.capabilities?.display_name ?? health.generation_backend}</span>}
+            {!!project.meter_changes?.length && !demo && <span className={styles.backendName}>
+              每件乐器分 {project.meter_changes.length + 1} 次生成，模型的实际节奏可能略有偏差。
+            </span>}
             <span className={status.ready || status.loading ? styles.backendName : styles.backendWarn}>
               {status.state === "idle" ? "正在启动模型…" : status.message}
             </span>
@@ -335,7 +343,7 @@ export function GeneratePage() {
             {changed && <p className={styles.scoreNotice} role="status">
               {changed === "formation"
                 ? "这条音轨录制后，段落或配器有过调整。重新生成可听到新版。"
-                : `原音轨使用 ${originalSettings}。请在「高级」恢复原设置，或按新设置重新生成。${blockedRepaint ? "之后可局部重绘。" : ""}`}
+                : `原音轨使用 ${originalSettings || "固定拍号"}。请恢复原设置，或按新设置重新生成。${mismatch ? "指挥时会跳过这条旧音轨。" : ""}`}
             </p>}
             {sections.length > 0 && (
               <ol className={styles.timeline} aria-label="全曲段落">
@@ -352,6 +360,8 @@ export function GeneratePage() {
                 })}
               </ol>
             )}
+            {!mismatch && <MeterStrip plan={meterPlan(project.time_signature, project.meter_changes, total)}
+              total={total} playhead={playhead} />}
             <Waveform
               peaks={peaks}
               state={isPending ? "pending" : take && !trackError ? "ready" : "empty"}
@@ -391,7 +401,7 @@ export function GeneratePage() {
               )}
               <div className={styles.actions}>
                 {/* 谱子在后端，导出走链接而不是按钮：浏览器自己下载，不用先读进内存 */}
-                {isScoreMode && score?.blueprint && (
+                {isScoreMode && score?.blueprint && !!score.parts.length && (
                   <a className={styles.midiLink} href={api.scoreMidiUrl(project.project_id)} download>
                     导出 MIDI
                   </a>
@@ -420,7 +430,7 @@ export function GeneratePage() {
                   </span>
                   {score?.blueprint && (
                     <span className={styles.scoreMeta}>
-                      {score.blueprint.bars} 小节 · {keyName(score.blueprint.key)} · {score.blueprint.time_signature} ·{" "}
+                      {score.blueprint.bars} 小节 · {keyName(score.blueprint.key)} · {meterSummary(score.blueprint)} ·{" "}
                       {score.blueprint.bpm} BPM
                     </span>
                   )}
@@ -429,8 +439,8 @@ export function GeneratePage() {
                 <PianoRoll
                   score={score}
                   instrumentId={instrument.id}
-                  isPlaying={isPlaying}
-                  getProgress={() => (duration ? sharedAudioEngine.playheadSeconds(trackId) / duration : 0)}
+                  isPlaying={isPlaying && !mismatch}
+                  getProgress={() => (!mismatch && duration ? sharedAudioEngine.playheadSeconds(trackId) / duration : 0)}
                 />
 
                 {/* 修了什么要说出来，不能悄悄改掉：模型写越界了、写重叠了，
