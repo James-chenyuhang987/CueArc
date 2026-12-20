@@ -293,7 +293,7 @@ export function CameraPreview({
           <canvas ref={canvasRef} className={styles.overlay} />
         </div>
       </div>
-      {!source && <div className={styles.placeholder}>{placeholder}</div>}
+      {!source && placeholder && <div className={styles.placeholder}>{placeholder}</div>}
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createMeterTimeline, matchesTempo, meterInfo, meterPlan, meterPosition, METER_OPTIONS } from "../src/lib/meter";
+import { createMeterTimeline, matchesTempo, measureProgress, meterInfo, meterPlan, meterPosition, METER_OPTIONS } from "../src/lib/meter";
 import type { Project, Take } from "../src/lib/api";
-import { ConductJudge, ExpressionJudge, windows } from "../src/lib/conductJudge";
+import { ConductJudge, ExpressionJudge, performanceFeedback, windows } from "../src/lib/conductJudge";
 import { ConductingModel } from "../src/lib/camera/conductingModel";
 import { liveIctus } from "../src/lib/camera/ictusDetector";
 import { PlaybackClock } from "../src/lib/playbackClock";
@@ -83,6 +83,44 @@ test("fixed-meter takes are not used as the guide for a new meter plan", () => {
   assert.equal(matchesTempo(project, take({ meter_changes: [change()] })), true);
   assert.equal(matchesTempo(project, take({ meter_changes: [change()], bpm: 100 })), false);
   assert.equal(matchesTempo({ ...project, meter_changes: [] }, take({})), true);
+});
+
+test("the measure indicator follows real stroke lengths, including a pickup and the next loop", () => {
+  const song = createMeterTimeline(120, "7/8", [change(3.5, "6/8")], 6.6);
+  const at = (s: number) => measureProgress(song, meterPosition(song, s));
+  assert.deepEqual(at(1.375), [
+    { length: .5, current: false, progress: 1 },
+    { length: .5, current: false, progress: 1 },
+    { length: .75, current: true, progress: .5 },
+  ]);
+  assert.deepEqual(at(1.75), at(0));
+  assert.deepEqual(at(3.5).map(s => s.length), [.75, .75]);
+  const tail = at(6.55);
+  assert.equal(tail.length, 2);
+  close(tail[1].length, .85);
+  close(tail[1].progress, .8 / .85);
+  assert.equal(tail[1].current, true);
+  assert.deepEqual(at(6.6), at(0));
+  const slow = createMeterTimeline(80, "4/4", [change()], 48);
+  assert.deepEqual(measureProgress(slow, meterPosition(slow, 9.875)), [
+    { length: 1, current: true, progress: .875 },
+  ]);
+  assert.deepEqual(measureProgress(slow, meterPosition(slow, 10)).map(s => s.length), [.75, .75, .75]);
+});
+
+test("all meters show only the current bar and never show a target that the judge would skip", () => {
+  for (const sig of METER_OPTIONS) {
+    const song = createMeterTimeline(97, sig, [change(4.9, "7/8"), change(12.01, "2/2")], 15.35);
+    for (let i = 0; i < 620; i++) {
+      const position = meterPosition(song, i * .051);
+      const segments = measureProgress(song, position);
+      assert.equal(segments.filter(s => s.current).length, 1);
+      assert.ok(segments.length <= position.span.meter);
+      assert.ok(segments.every(s => s.length > 0 && s.progress >= 0 && s.progress <= 1));
+      if (position.pulse.gradeable) assert.equal(segments.findIndex(s => s.current), position.pulse.inBar - 1);
+      else assert.ok(segments.at(-1)?.current);
+    }
+  }
 });
 
 test("grade the real wrist turn, not the late camera confirmation; no double hit within a beat", () => {
@@ -187,6 +225,50 @@ test("a missed beat and a simultaneous hit both reach the display, without slowi
   assert.equal(shown.size, 30);
   assert.deepEqual(observations.at(-1)?.counts, { perfect: 25, hit: 0, miss: 5 });
   assert.equal(observations.at(-1)?.best, 5);
+  const recap = performanceFeedback(observations.at(-1)!)!;
+  assert.equal(recap.score, 83);
+  assert.equal(recap.total, 30);
+  assert.match(recap.advice, /5 次漏拍/);
+  assert.equal(performanceFeedback(observations[0])?.score, 100);
+  assert.equal(observations[0].reasons["漏拍"], 0);
+});
+
+test("recap advice reflects measured errors and the grade mix, not just the last attempt", () => {
+  const judge = new ConductJudge(timeline, true);
+  const play = (s: number) => {
+    judge.pause();
+    return judge.sample(frame(s + .06), frame(s))[0];
+  };
+  const first = play(.37);
+  assert.equal(performanceFeedback(first)?.score, 70);
+  assert.match(performanceFeedback(first)!.advice, /偏早/);
+  assert.match(performanceFeedback(play(1.16))!.advice, /有早有晚/);
+  play(1.7);
+  const last = play(2);
+  assert.equal(last.grade, "perfect");
+  assert.deepEqual(last.counts, { perfect: 1, hit: 2, miss: 1 });
+  const recap = performanceFeedback(last)!;
+  assert.equal(recap.total, 4);
+  assert.equal(recap.score, 60);
+  assert.match(recap.advice, /2 次偏晚/);
+  assert.equal(performanceFeedback({ ...last, counts: { perfect: 0, hit: 0, miss: 0 } }), null);
+  assert.equal(performanceFeedback({ ...last, counts: { perfect: 999, hit: 1, miss: 0 } })?.score, 99);
+  assert.equal(performanceFeedback({ ...last, counts: { perfect: 0, hit: 0, miss: 10 } })?.score, 0);
+});
+
+test("judgments retain the unit of their own target when the meter changes", () => {
+  const song = createMeterTimeline(120, "6/8", [change(1.5, "3/4")], 16);
+  const judge = new ConductJudge(song, true);
+  const [first] = judge.sample(frame(.12), frame(0));
+  assert.equal(first.unit, "大拍");
+  for (const t of [.4, .7, 1]) judge.sample(frame(t));
+  // 第二大拍在 1.26 秒后已超时，下一拍确认时仍须带出这条反馈。
+  const [miss] = judge.sample(frame(1.28));
+  const [hit] = judge.sample(frame(1.57), frame(1.5));
+  assert.equal(miss.unit, "大拍");
+  assert.equal(hit.unit, "拍");
+  assert.equal(hit.previousMisses[0].unit, "大拍");
+  assert.equal(hit.previousMisses[0].signature, "6/8");
 });
 
 test("tempo follows sustained changes but ignores gaps, unequal pulses and loop boundaries", () => {
@@ -249,36 +331,69 @@ test("a tracking pause cannot leave a one-beat phase adjustment running for an e
   close(judge.tempoRatio, steady);
 });
 
-test("following the moving guide with camera jitter keeps a steady tempo through all twelve meters", () => {
-  const changes = METER_OPTIONS.slice(1).map((signature, i) => change(4 * (i + 1), signature));
-  const song = createMeterTimeline(120, "4/4", changes, 48);
+/** 让手跟随实际播放位置。任何误调都会影响下一挥，不能用固定间隔代替。 */
+function followGuide(song: typeof timeline, delay: number, laps: number, offset: number, jitter: number, swing = 0) {
   const clock = new PlaybackClock();
   const judge = new ConductJudge(song, true);
   clock.reset(0);
-  const sample = (at: number) => ({ ...clock.read(at, true), t: at * 1000 });
-  let now = 0, seed = 12, deviation = 0, strokes = 0;
+  const sample = (at: number) => ({ ...clock.read(at - delay, true), t: at * 1000 });
+  let now = 0, seed = 12, strokes = 0;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 31 - 1);
-  for (const beat of song.pulses) {
-    if (!beat.gradeable || beat.at === 0) continue;
-    // 指挥者跟随实际播放时钟。两帧左右的反应时间，另有 ±22 毫秒取样抖动。
+  for (let lap = 0; lap < laps; lap++) for (const [i, beat] of song.pulses.entries()) {
+    const at = lap * song.duration + beat.at;
+    if (!beat.gradeable || at === 0) continue;
     let lo = now, hi = now + 5;
     for (let i = 0; i < 16; i++) {
       const mid = (lo + hi) / 2;
-      if (sample(mid).seconds < beat.at) lo = mid;
+      if (sample(mid).seconds < at) lo = mid;
       else hi = mid;
     }
-    const turn = hi + .04 + .022 * random();
-    const confirm = turn + .08 + .015 * random();
+    const turn = hi + offset + jitter * random() + (i % 2 ? swing : -swing);
+    const confirm = turn + .095 + .018 * random();
     while (now + .06 < confirm) assert.deepEqual(judge.sample(sample(now += .06)), []);
     const [v] = judge.sample(sample(confirm), sample(turn));
+    assert.equal(v.serial, lap * song.pulses.length + i);
     assert.equal(v.grade, "perfect");
+    close(judge.tempoRatio, 1);
     clock.change(confirm + .018, judge.tempoRatio);
     now = confirm;
-    deviation += Math.abs(judge.tempoRatio - 1) * 120;
     strokes++;
   }
-  assert.equal(strokes, 71);
-  assert.ok(deviation / strokes < 1);
+  return strokes;
+}
+
+test("following the moving guide with camera jitter keeps a steady tempo through all twelve meters", () => {
+  const changes = METER_OPTIONS.slice(1).map((signature, i) => change(4 * (i + 1), signature));
+  const song = createMeterTimeline(120, "4/4", changes, 48);
+  assert.equal(followGuide(song, 0, 1, .04, .022), 71);
+});
+
+test("alternating camera timing errors on short and long pulses cannot push the guide off tempo", () => {
+  // 280 ms 校准加 16 ms 输出延迟，连续三轮。长短拍交替偏移，另外叠加逐帧抖动。
+  for (const signature of ["5/8", "7/8"]) {
+    const song = createMeterTimeline(120, signature, [], 48);
+    const expected = song.pulses.filter(p => p.gradeable).length * 3 - 1;
+    assert.equal(followGuide(song, .296, 3, .035, .023, .014), expected);
+  }
+});
+
+test("a single early or late stroke is graded without dragging the rest of the ensemble off tempo", () => {
+  for (const error of [-.16, .16]) {
+    const judge = new ConductJudge(timeline, true);
+    // 在换拍前的最后一拍明显偏离。下一拍仍应在第 10 秒准时切换。
+    let now = 0;
+    for (let i = 1; i <= 26; i++) {
+      const turn = .5 * i + (i === 19 ? error : 0);
+      const confirm = turn + .095;
+      while (now + .06 < confirm) assert.deepEqual(judge.sample(frame(now += .06)), []);
+      const [v] = judge.sample(frame(confirm), frame(turn));
+      assert.equal(v.serial, i);
+      assert.equal(v.grade, i === 19 ? "hit" : "perfect");
+      assert.equal(v.signature, i < 20 ? "4/4" : "3/4");
+      close(judge.tempoRatio, 1);
+      now = confirm;
+    }
+  }
 });
 
 test("a stable offset is graded as played without continually changing tempo", () => {
@@ -438,6 +553,18 @@ test("all twelve patterns can be played at 15 and 30 fps, including long 5/4 dow
   }
 });
 
+test("a quick drop and slower rebound use the measured wrist turn without waiting an extra frame", () => {
+  // 最低点在 0.37 附近。平滑后的最低帧在 0.375，此时腕部已回升。
+  // 转折从前后帧估计，提前约 100 ms 的挥拍不应被平滑成完美。
+  const path = [.70, .61, .56, .49, .433, .37, .375, .428].map((y, i) =>
+    ({ t: 885 + (i - 5) * 33, x: .62, y }));
+  const turn = liveIctus(path, 500, 500)!;
+  assert.ok(turn > 885 && turn < 900, String(turn));
+  const [v] = new ConductJudge(timeline, true).sample(frame(.951), frame(turn / 1000));
+  assert.deepEqual([v.serial, v.grade, v.hint], [2, "hit", "偏早"]);
+  assert.equal(liveIctus(path, 500, turn), null);
+});
+
 test("a brief tracking gap can confirm a measured low point, not a stationary hand or a re-entry", () => {
   const path = [.59, .55, .51, .44, .36].map((y, i) => ({ t: 1000 + 45 * i, x: .68, y }));
   const read = (gap: number, x = .65, y = .49) =>
@@ -501,6 +628,7 @@ test("camera accepts small movements, clearly reversed direction only costs one 
   assert.equal(second(.08).grade, "perfect");
   assert.equal(second(-1).grade, "hit");
   assert.equal(second(-1).hint, "向内收");
+  assert.match(performanceFeedback(second(-1))!.advice, /中线轻收/);
 });
 
 test("the last three-beat return stroke checks a clear reversal, including after a change", () => {

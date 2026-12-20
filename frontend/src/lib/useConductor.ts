@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Project } from "./api";
 import { sharedAudioEngine } from "./audioEngine";
 import { mixIntent, type GestureParams, type InstrumentRole } from "./gesture";
@@ -10,7 +10,8 @@ import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
 
-export type ConductorStatus = "idle" | "requesting" | "waiting" | "active" | "nodata" | "error";
+type Stopped = "idle" | "finished" | "disconnected";
+export type ConductorStatus = Stopped | "requesting" | "waiting" | "active" | "nodata" | "error";
 
 const ROLE_PAN: Record<InstrumentRole, number> = { melody: -0.7, harmony: 0.7, bass: -0.3, rhythm: 0.3 };
 
@@ -28,6 +29,7 @@ const NO_DATA_TIMEOUT_MS = 5000;
  */
 export function useConductor() {
   const [status, setStatus] = useState<ConductorStatus>("idle");
+  const [failedTracks, setFailedTracks] = useState<string[]>([]);
   const [roleActivation, setRoleActivation] = useState<Record<InstrumentRole, number>>({
     melody: 0, harmony: 0, bass: 0, rhythm: 0,
   });
@@ -43,6 +45,13 @@ export function useConductor() {
    */
   const [beatCount, setBeatCount] = useState(0);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
+  // 统计保留整场，屏幕上的判定只在当前手还在跟踪时短暂出现。
+  const [showVerdict, setShowVerdict] = useState(false);
+  useEffect(() => {
+    if (!verdict || !showVerdict) return;
+    const timer = window.setTimeout(() => setShowVerdict(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [verdict, showVerdict]);
   const [expressionResult, setExpressionResult] = useState<ExpressionResult | null>(null);
   const [calibration, setCalibration] = useState(0);
   const sourceRef = useRef<IntentSource | null>(null);
@@ -93,8 +102,10 @@ export function useConductor() {
     const cancelled = () => runIdRef.current !== runId;
 
     setVerdict(null);
+    setShowVerdict(false);
     setExpressionResult(null);
     setStatus("requesting");
+    setFailedTracks([]);
     try {
       await sharedAudioEngine.init();
       await sharedAudioEngine.resume();
@@ -121,13 +132,14 @@ export function useConductor() {
         await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0, controller.signal);
       } catch (e) {
         if (cancelled()) return;
-        failed.push(inst.display_name || inst.id);
+        failed.push(inst.display_name || inst.library_key);
         console.error("指挥前加载音轨失败", inst.id, e);
       }
       // 十四条轨串行下载解码，是整个启动流程里最长的一段等待
       if (cancelled()) return;
     }
     tracksRef.current = null;
+    setFailedTracks(failed);
     if (sharedAudioEngine.trackIds().length === 0) {
       if (!failed.length) {
         setStatus("error");
@@ -164,6 +176,10 @@ export function useConductor() {
       return;
     }
 
+    if (source.disconnected) {
+      stop("disconnected");
+      return;
+    }
     setStatus("waiting");
     sharedAudioEngine.playAll();
 
@@ -178,14 +194,26 @@ export function useConductor() {
     let side: "left" | "right" | null = null;
     const pause = () => {
       judge.pause();
+      setShowVerdict(false);
       // 离开识别区时没有后续 onIntent。马上撤掉临时追拍的变速，保留已经建立的速度。
       sharedAudioEngine.setPlaybackRate(judge.tempoRatio);
       setTempo(judge.tempoRatio);
       expression.reset();
       setExpressionResult(null);
     };
+    source.onTrackingReset?.(() => {
+      if (cancelled()) return;
+      side = null;
+      trackingLost = true;
+      pause();
+      setStatus("waiting");
+    });
     const monitor = () => {
       if (cancelled()) return;
+      if (source.disconnected) {
+        stop("disconnected");
+        return;
+      }
       const now = performance.now();
       const nextSpan = meterPosition(timeline, point(now).seconds).span;
       if (nextSpan !== span) {
@@ -211,7 +239,10 @@ export function useConductor() {
       const stroke = ictusAt == null ? undefined : point(ictusAt);
       const results = judge.sample(frame, stroke);
       const last = results[results.length - 1];
-      if (last) setVerdict(last);
+      if (last) {
+        setVerdict(last);
+        setShowVerdict(true);
+      }
       if (last?.offsetMs != null) setBeatCount(n => n + 1);
     };
 
@@ -248,7 +279,7 @@ export function useConductor() {
     });
   };
 
-  const stop = () => {
+  const stop = (end: Stopped = "idle") => {
     // 先作废在飞的那次 start()，再收摊。顺序反了的话，它还能走完剩下的 await 起播。
     runIdRef.current++;
     tracksRef.current?.abort();
@@ -261,10 +292,19 @@ export function useConductor() {
     setRoleActivation({ melody: 0, harmony: 0, bass: 0, rhythm: 0 });
     setDynamics(0);
     setBeatCount(0);
+    setShowVerdict(false);
     setExpressionResult(null);
     setTempo(1);
-    setStatus("idle");
+    setStatus(end);
   };
 
-  return { status, roleActivation, dynamics, tempo, beatCount, calibration, verdict, expressionResult, start, stop };
+  const running = status === "requesting" || status === "waiting" || status === "active" || status === "nodata";
+  const showRecap = status === "finished" || (status === "disconnected" && !!verdict);
+  const dismissRecap = () => {
+    if (!showRecap) return;
+    setVerdict(null);
+    if (status === "finished") setStatus("idle");
+  };
+  return { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, calibration,
+    verdict, showVerdict, expressionResult, start, stop, dismissRecap };
 }

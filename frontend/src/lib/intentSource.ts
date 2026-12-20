@@ -21,12 +21,16 @@ export type IntentSourceKind = "local" | "remote" | "camera";
 
 export interface IntentSource {
   readonly kind: IntentSourceKind;
+  /** 设备已结束采集，和暂时没有手势分开处理。 */
+  readonly disconnected?: boolean;
   /** 可能需要向用户申请权限（iOS 的运动传感器、摄像头），失败时抛错。 */
   start(): Promise<void>;
   stop(): void;
   onIntent(cb: (intent: ConductIntent) => void): void;
   /** 摄像头有独立的拍点确认和原始拐点时刻。手机使用传感器脉冲上升沿。 */
   onSample?(cb: (sample: ConductSample) => void): void;
+  /** 换手或移出识别范围时，停止判定上一条轨迹。 */
+  onTrackingReset?(cb: () => void): void;
   /** 这个源需要项目的基准速度才能算 tempoRatio。 */
   setBaseBpm(bpm: number): void;
 }

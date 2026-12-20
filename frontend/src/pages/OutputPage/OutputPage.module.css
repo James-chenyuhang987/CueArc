@@ -9,15 +9,13 @@
   display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%;
 }
 .stageTools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 20px; }
-.meterLink, .recap {
+.meterLink {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px 14px; max-width: 100%;
   font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-72);
 }
 .meterLink { border: 0; background: transparent; padding: 5px; }
-.meterLink b, .recap b { color: var(--accent); font-weight: 500; }
+.meterLink b { color: var(--accent); font-weight: 500; }
 .meterLink:hover b { text-decoration: underline; }
-.recap { padding: 10px 16px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; }
-.recap strong { font-weight: 600; color: var(--ink); }
 .performance:fullscreen {
   padding: clamp(8px, 1.2vw, 18px); gap: 8px; background: var(--bg); color: var(--ink); overflow: auto;
 }
@@ -341,9 +339,11 @@
 }
 
 .statusError {
-  color: var(--wine);
+  color: var(--danger-ink);
   border-color: var(--wine);
 }
+.modeLine [role="alert"], .skipped { color: var(--warn); letter-spacing: 0; }
+.skipped { max-width: 14em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .startBtn {
   width: 104px;
@@ -406,11 +406,14 @@
 .swapRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  min-height: 34px;
+  gap: 6px;
   font-size: 12.5px;
-  color: var(--ink-60);
+  color: var(--ink-72);
   cursor: pointer;
 }
+.swapRow input { accent-color: var(--accent); margin: 0; }
+.swapRow:has(:checked) { color: var(--accent); }
 
 @media (max-height: 780px), (max-width: 860px) {
   .startBtn { height: auto; width: auto; padding: 10px 18px; border-radius: 10px; font-size: 16px; }
@@ -423,4 +426,52 @@
   .modeLine { flex-wrap: wrap; justify-content: center; }
   .pairCard { padding: 12px; }
   .pairRight { min-width: 0; flex-basis: 210px; }
+}
+
+/* 操作区按实际可用宽度收紧，兼顾侧栏展开和舞台全屏两种布局。 */
+.performance { container-type: inline-size; }
+@container (max-width: 790px) {
+  .stageTools { gap: 4px 10px; }
+  .meterLink span { display: none; }
+}
+@container (max-width: 570px) {
+  .stageTools > [role=group] > span { display: none; }
+  .stageTools button { padding-inline: 6px; font-size: 12px; }
+  .swapRow { font-size: 12px; }
+  .modeLine { font-size: 11px; }
+}
+@container (max-width: 490px) {
+  .stageTools { gap: 2px 10px; }
+  .stageTools > [role=group] { order: -1; width: 100%; justify-content: center; }
+  .controls { gap: 6px 10px; }
+  .statusBadge { padding: 5px 8px; font-size: 11px; }
+  .modeLine { flex-basis: 100%; }
+}
+@container (max-width: 300px) {
+  /* 右下角保留悬浮助手的按键区域。 */
+  .performance:not(:fullscreen) .controls { padding-inline-end: 56px; }
+  .performance:not(:fullscreen) .startBtn { padding-inline: 11px; font-size: 15px; }
+}
+@media (max-height: 660px), (max-width: 480px) {
+  .body { padding-block: 10px 24px; }
+  .performance { gap: 8px; }
+  .page > header[data-project-step] { padding-block: 10px; gap: 6px; }
+  .page > header[data-project-step] h1 { font-size: 24px; }
+  .page > header[data-project-step] p { margin-block: 0; }
+  .page[data-performing=true] > header[data-project-step] { display: none; }
+}
+@media (max-width: 480px) and (max-height: 700px) {
+  .page > header[data-project-step] > div:last-child { display: none; }
+  .body { --stage-padding: 8px; }
+}
+@media (max-height: 480px) {
+  .page > header[data-project-step] { display: none; }
+  .performance, .performance:fullscreen { gap: 4px; }
+  .body { padding-block: 5px; }
+  .performance .startBtn { min-height: 36px; padding-block: 6px; }
+  .stageTools > [role=group] { width: auto; }
+  .stageTools > [role=group] i { display: none; }
+  .stageTools, .controls { column-gap: 8px; }
+  .modeLine { flex-basis: auto; }
+  .modeLine button { display: none; }
 }

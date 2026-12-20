@@ -361,3 +361,25 @@ test("widening the region at the bottom of a stroke preserves its rebound", asyn
   assert.equal(actions.length, 1);
   src.stop();
 });
+
+test("only a real handoff or loss of the active region clears pending feedback", async () => {
+  const { src, feed, hold } = await simulated(undefined, undefined, true);
+  let resets = 0;
+  src.onTrackingReset(() => { resets++; });
+  hold(left, right);
+  src.setRegion("right");
+  src.setRegion("full");
+  assert.equal(resets, 0);
+  src.setOptions({ swapHands: true });
+  assert.equal(resets, 1);
+  hold(left, right);
+  src.setOptions({ swapHands: true });
+  src.setRegion("left");
+  assert.equal(resets, 1);
+  src.setRegion("right");
+  assert.equal(resets, 2);
+  src.setRegion("full");
+  feed(left, right);
+  src.stop();
+  assert.equal(resets, 2);
+});

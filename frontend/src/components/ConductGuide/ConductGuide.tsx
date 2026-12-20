@@ -3,7 +3,7 @@ import { sharedAudioEngine } from "../../lib/audioEngine";
 import { expressionPhase, gradeText, type ExpressionResult } from "../../lib/conductJudge";
 import { clockTime } from "../../lib/duration";
 import { sectionPosition } from "../../lib/formation";
-import { meterPosition, type MeterTimeline } from "../../lib/meter";
+import { measureProgress, meterPosition, type MeterTimeline } from "../../lib/meter";
 import { handTechnique } from "../../lib/teaching/handTechnique";
 import { guidePointAt } from "../../lib/teaching/wristPatterns";
 import type { FormationSection } from "../../lib/api";
@@ -27,10 +27,13 @@ const cues = {
   4: ["向下落", "向内收", "向外带", "提腕回中"],
 };
 
+// 音频排程和延迟补偿可能让第一拍晚于点击时间。等听到第一拍再触发闪光。
+const waiting = { seconds: -Infinity, rate: 1 };
+
 export function ConductGuide({ timeline, running, sections, swapHands, calibration, expressionResult }: Props) {
-  const [clock, setClock] = useState({ seconds: 0, rate: 1 });
+  const [clock, setClock] = useState(waiting);
   useEffect(() => {
-    if (!running) { setClock({ seconds: 0, rate: 1 }); return; }
+    if (!running) { setClock(waiting); return; }
     let raf = 0;
     const update = () => {
       setClock(sharedAudioEngine.heardAt(performance.now(), calibration));
@@ -40,7 +43,11 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
     return () => cancelAnimationFrame(raf);
   }, [running, timeline, calibration]);
 
-  const { seconds, loop, span, beat, pulse, motionSerial, landingMeter, next: change } = meterPosition(timeline, running ? clock.seconds : 0);
+  const audible = running && clock.seconds >= 0;
+  const location = meterPosition(timeline, audible ? clock.seconds : 0);
+  const { seconds, loop, span, beat, pulse, motionSerial, landingMeter, next: change } = location;
+  const strokes = measureProgress(timeline, location);
+  const barLength = strokes.reduce((sum, stroke) => sum + stroke.length, 0);
   const { meter, timeSignature, pulseBpm, groups, grouping } = span;
   const position = sectionPosition(sections ?? [], seconds);
   const section = position?.section;
@@ -59,9 +66,9 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
     : "手腕放松，保持在胸前。";
   const lead = Math.max(2, Math.min(4, span.barSeconds / clock.rate));
   const left = timeline.duration - seconds;
-  const next = running && left / clock.rate <= lead && (!change || change.remaining > left)
+  const next = audible && left / clock.rate <= lead && (!change || change.remaining > left)
     ? { signature: timeline.spans[0].timeSignature, remaining: left, restart: true, nextLoop: false, at: 0 } : change;
-  const preparing = running && next && next.remaining / clock.rate <= lead;
+  const preparing = audible && next && next.remaining / clock.rate <= lead;
   const pickup = !pulse.gradeable;
   const note = pickup ? "保持回弹，等第一拍再落手。"
     : meter === 1 && timeSignature !== "3/8" ? "每小节轻点一次，顺势回弹。" : beating.notes[beating.focus];
@@ -75,7 +82,7 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
         <span className={styles.time}>{clockTime(Math.floor(seconds))} / {clockTime(timeline.duration)}</span>
       </div>
       <div className={styles.patternRow}>
-        <BeatPatternDemo meter={meter} bpm={pulseBpm} playing={running} beat={beat}
+        <BeatPatternDemo meter={meter} bpm={pulseBpm} playing={audible} beat={beat}
           mirrored={swapHands} synchronized compact height={82} landingMeter={landingMeter} pulseId={motionSerial} />
         <div className={styles.beatReadout}>
           <strong>{timeSignature}</strong>
@@ -84,6 +91,13 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
             <span key={index}>{index > 0 && "+"}<b aria-current={pulse.inBar === index + 1 ? "step" : undefined}>{count}</b></span>
           ))}</small>}
         </div>
+      </div>
+      <div className={styles.measure} aria-hidden="true" data-pickup={pickup}>
+        {strokes.map(({ current, length, progress }, i) => (
+          <i key={i} style={{ flexGrow: length / barLength }} data-current={current}>
+            <span style={{ transform: `scaleX(${progress})` }} />
+          </i>
+        ))}
       </div>
       {next && (
         <div className={styles.change} data-soon={!!preparing}>

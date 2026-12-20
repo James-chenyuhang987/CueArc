@@ -44,7 +44,7 @@ export interface HandPoint {
 export interface HandFrame {
   /** 接收侧时钟（performance.now），不是视频帧时间戳。 */
   t: number;
-  /** 有时浏览器会提供摄像头采样时刻，与 performance.now() 同一时钟。 */
+  /** 摄像头采样时刻。浏览器未提供时，使用提交该帧显示的时刻，均与 performance.now() 同源。 */
   capturedAt?: number;
   /** MediaPipe 判定的左右手。null 表示这一帧没看到手。 */
   left: HandPoint | null;
@@ -102,6 +102,11 @@ export class HandTracker {
   /** 供 UI 显示画面用。启动完成后才公开预览。 */
   get videoElement(): HTMLVideoElement | null {
     return this.running ? this.video : null;
+  }
+
+  get disconnected(): boolean {
+    // 暂时静音、切到后台或手不在画面里都不会结束视频轨。
+    return this.running && !!this.stream && !this.stream.active;
   }
 
   get deviceId(): string | undefined {
@@ -205,7 +210,8 @@ export class HandTracker {
     if (typeof video.requestVideoFrameCallback === "function") {
       this.videoFrame = video.requestVideoFrameCallback((_now, metadata) => {
         this.videoFrame = 0;
-        this.readFrame(metadata.captureTime);
+        // 回调可能晚到一帧。浏览器没有采集时间时，至少排除等待回调的时间。
+        this.readFrame(metadata.captureTime ?? metadata.presentationTime);
         this.scheduleFrame();
       });
       return;

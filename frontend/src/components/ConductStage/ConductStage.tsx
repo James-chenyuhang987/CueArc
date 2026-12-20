@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { gradeText, type ExpressionResult, type Verdict } from "../../lib/conductJudge";
 import { CameraPreview } from "../CameraPreview/CameraPreview";
 import type { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
@@ -9,6 +9,7 @@ import { roleNames } from "../../lib/musicLabels";
 import type { InstrumentRole } from "../../lib/gesture";
 import styles from "./ConductStage.module.css";
 import { ConductGuide } from "../ConductGuide/ConductGuide";
+import { ConductRecap } from "./ConductRecap";
 import type { FormationSection } from "../../lib/api";
 import type { MeterTimeline } from "../../lib/meter";
 
@@ -57,6 +58,8 @@ interface Props {
   timeline: MeterTimeline;
   calibration: number;
   verdict: Verdict | null;
+  showVerdict: boolean;
+  onCloseRecap?: () => void;
   expressionResult: ExpressionResult | null;
   tracking: boolean;
   /** 用户打完的拍数，每确认一拍 +1。只用它的「变没变」。 */
@@ -81,17 +84,17 @@ function Meter({ role, level }: { role: InstrumentRole; level: number }) {
 
 export function ConductStage({
   mode, region, running, camera, swapHands, roleActivation, dynamics,
-  tempo, baseBpm, timeline, beatCount, hint, sections, calibration, verdict, tracking, expressionResult,
+  tempo, baseBpm, timeline, beatCount, hint, sections, calibration, verdict, showVerdict, tracking, expressionResult, onCloseRecap,
 }: Props) {
   const level = (role: InstrumentRole) => roleActivation[role] * dynamics;
   const bpm = Math.round(baseBpm * tempo);
-  const [expired, setExpired] = useState<Verdict | null>(null);
-  useEffect(() => {
-    if (!tracking || !verdict) { setExpired(verdict); return; }
-    const timeout = window.setTimeout(() => setExpired(verdict), 1600);
-    return () => window.clearTimeout(timeout);
-  }, [tracking, verdict]);
-  const showResult = tracking && verdict && verdict !== expired;
+  const showResult = tracking && showVerdict && verdict;
+  const left = camera?.conductingLeft ?? swapHands;
+  const required = camera?.requiresBeatHand ? left ? "左手" : "右手" : "手掌";
+  const target = region === "left" ? "左半屏" : region === "right" ? "右半屏" : "画面";
+  const ready = !tracking
+    ? mode === "camera" ? `请将${required}移入${target}` : "等待手机动作"
+    : verdict ? "跟随光点继续" : "落手回弹起拍";
 
   return (
     <div
@@ -122,7 +125,8 @@ export function ConductStage({
               sceneRegion={region}
               cue={running ? beatCount : undefined}
               height="100%"
-              placeholder={hint}
+              quiet
+              placeholder={onCloseRecap ? "" : hint}
             />
           ) : (
             <div className={styles.pulse}>
@@ -137,12 +141,13 @@ export function ConductStage({
                 style={{ transform: `scale(${0.55 + dynamics * 0.85})`, opacity: 0.2 + dynamics * 0.65 }}
               />
               <div className={styles.pulseCore} />
-              <span className={styles.pulseHint}>{hint}</span>
+              {!onCloseRecap && !running && <span className={styles.pulseHint}>{hint}</span>}
             </div>
           )}
 
-          <ConductGuide timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
-            swapHands={camera?.conductingLeft ?? swapHands} calibration={calibration} />
+          {onCloseRecap ? <ConductRecap stats={verdict} camera={mode === "camera"} onClose={onCloseRecap} /> :
+            <ConductGuide timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
+              swapHands={left} calibration={calibration} />}
 
           {running && (
             <div className={styles.judge} aria-label="挥拍判定" data-grade={showResult ? verdict.grade : "ready"}>
@@ -157,12 +162,16 @@ export function ConductStage({
                     <i /><i /><i /><i />
                   </div>
                   <strong>{gradeText[verdict.grade]}</strong>
-                  <span>{verdict.signature} 第 {verdict.inBar} 拍 · {verdict.hint}</span>
+                  <span>刚才 · {verdict.signature} 第 {verdict.inBar} {verdict.unit}</span>
+                  {verdict.hint !== "正拍" && <span className={styles.reason}>{verdict.hint}
+                    {verdict.offsetMs != null && (verdict.hint === "偏早" || verdict.hint === "偏晚") &&
+                      <span className={styles.offset}> {Math.abs(verdict.offsetMs)} ms</span>}
+                  </span>}
                   {verdict.previousMisses.map(beat => (
-                    <small key={beat.serial} data-omission={beat.serial}>漏拍 · {beat.signature} 第 {beat.inBar} 拍</small>
+                    <small key={beat.serial} data-omission={beat.serial}>漏拍 · {beat.signature} 第 {beat.inBar} {beat.unit}</small>
                   ))}
                 </div>
-              ) : <span className={styles.ready}>{verdict ? tracking ? "跟随拍点挥拍" : "等待继续" : "落手回弹起拍"}</span>}
+              ) : <span className={styles.ready} role="status">{ready}</span>}
               {verdict && (
                 <div className={styles.history} aria-label={"最近挥拍 " + verdict.recent.map(g => gradeText[g]).join("、")}>
                   {verdict.recent.map((g, i) => <i key={i} data-mark={g} />)}

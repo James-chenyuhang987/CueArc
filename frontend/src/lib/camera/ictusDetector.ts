@@ -109,6 +109,24 @@ export function liveConfirmationMs(interval: number) {
   return Math.min(430, Math.max(150, interval * .4));
 }
 
+/** 已确认回弹后，用最低点附近的三帧估计落腕时刻。快落慢回时，平滑后的低点
+ * 可能偏到下一帧。只校正时间，不增减动作，也不用等新的摄像头帧。 */
+function turnTime(path: PathPoint[], low: number, earliest: number): number {
+  const point = path[low];
+  let index = low;
+  if (path[low - 1].y < point.y) index--;
+  else if (path[low + 1].y < point.y) index++;
+  const a = path[index - 1], b = path[index], c = path[index + 1];
+  if (!a || !c || b.y > a.y || b.y > c.y) return point.t;
+  // 帧率低、掉帧或弧底太平时，保留原来的实测时刻，不跨缺口推算。
+  const left = b.t - a.t, right = c.t - b.t;
+  if (left <= 0 || right <= 0 || left > 55 || right > 55 || a.y + c.y - 2 * b.y < .02) return point.t;
+  // 三点抛物线的顶点，左右两个采样间隔可以不相等。
+  const down = (a.y - b.y) / left, up = (c.y - b.y) / right;
+  const at = b.t + (down * right - up * left) / (2 * (down + up));
+  return at < earliest ? point.t : at;
+}
+
 /**
  * 现场指挥需要在回弹刚开始时给出结果。只找最近一个有明显来路和回弹的低点，
  * 不必等到下一条长边成形。横向折返可以很浅，但手抖、直线横移和停顿都不计拍。
@@ -175,7 +193,7 @@ export function liveIctus(path: PathPoint[], interval: number, last: number): nu
           y: (a.y + weight * b.y + c.y) / (2 + weight) });
       }
       // 纯横移时画面抖动也会制造浅拐角。要求原始帧有可辨的纵向起伏。
-      return top - bottom >= .028 && boundingSpan(recent) >= .075 ? point.t : null;
+      return top - bottom >= .028 && boundingSpan(recent) >= .075 ? turnTime(path, low, earliest) : null;
     }
   }
   return null;

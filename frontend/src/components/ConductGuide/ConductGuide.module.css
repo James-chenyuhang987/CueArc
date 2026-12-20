@@ -25,6 +25,18 @@
 .beatReadout small { color: var(--ink-72); font: 11px var(--font-mono); }
 .beatReadout small b { padding: 0 2px; font-weight: 500; }
 .beatReadout small [aria-current] { color: #362509; background: #ffdb90; border-radius: 3px; font-weight: 700; }
+.measure { display: flex; gap: 4px; margin: 0 0 8px; }
+.measure i {
+  flex-basis: 0; overflow: hidden; height: 4px; border-radius: 2px;
+  background: var(--ink-16); color: var(--accent);
+}
+.measure i[data-current=true] { background: color-mix(in srgb, var(--accent) 38%, transparent); }
+.measure[data-pickup=true] i[data-current=true] { color: #ffdb90; }
+.measure span { display: block; height: 100%; background: currentColor; transform-origin: left; }
+@media (prefers-reduced-motion: reduce) {
+  .measure i[data-current=true] { background: currentColor; }
+  .measure span { display: none; }
+}
 .change {
   gap: 6px; justify-content: space-between; padding: 4px 8px;
   background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 5px;
@@ -50,6 +62,8 @@
 
 @container (max-width: 705px) or (max-height: 390px) {
   .guide { top: 8px; left: 8px; width: 222px; padding: 8px; }
+  .measure { margin-bottom: 5px; gap: 3px; }
+  .measure i { height: 3px; }
   .handCard span { display: none; }
   .patternRow canvas { height: 65px !important; }
   .handVisual { width: 33px; height: 26px; }
@@ -80,8 +94,9 @@
   .handCard em { display: none; }
   .handCard b { font-size: 11px; }
 }
-@container (max-height: 270px) {
+@container (max-height: 310px) {
   .guide { padding: 5px 8px; }
+  .measure { margin-bottom: 3px; }
   .hands { margin-top: 2px; display: flex; gap: 8px; }
   .handVisual, .handCard em { display: none; }
   .change { padding-block: 1px; }

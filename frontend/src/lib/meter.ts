@@ -131,3 +131,24 @@ export function meterPosition(timeline: MeterTimeline, elapsed: number) {
   };
 }
 export type MeterPosition = ReturnType<typeof meterPosition>;
+
+/** 小节内每一挥的实际长度。长短拍按比例分配，换拍前的预备时间归入最后一挥。 */
+export function measureProgress(timeline: MeterTimeline, position: MeterPosition) {
+  const { pulses } = timeline;
+  const index = position.motionSerial % pulses.length;
+  const current = pulses[index];
+  const start = index - current.inBar + 1;
+  const strokes = [];
+  for (let i = start; i < start + position.span.meter; i++) {
+    const pulse = pulses[i];
+    if (!pulse || pulse.span !== current.span || !pulse.gradeable) break;
+    const following = pulses[i + 1];
+    const end = following?.span === current.span && following.gradeable ? following.at : position.span.end;
+    const length = end - pulse.at;
+    strokes.push({
+      length, current: i === index,
+      progress: Math.max(0, Math.min(1, (position.seconds - pulse.at) / length)),
+    });
+  }
+  return strokes;
+}

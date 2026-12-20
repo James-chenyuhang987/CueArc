@@ -52,6 +52,7 @@ export class CameraIntentSource implements IntentSource {
   readonly model: ConductingModel;
   private listeners: ((i: ConductIntent) => void)[] = [];
   private sampleListeners: ((s: ConductSample) => void)[] = [];
+  private trackingReset?: () => void;
   private lastSeenIctusAt = 0;
   private region: RecognitionRegion = "full";
   private swapHands = false;
@@ -86,6 +87,10 @@ export class CameraIntentSource implements IntentSource {
 
   private get strictHands(): boolean {
     return this.teachingHands === "left" || this.teachingHands === "both";
+  }
+
+  get disconnected(): boolean {
+    return this.tracker.disconnected;
   }
 
   /** 双手已经分工后，即使打拍手暂时被遮住，也不能拿表情手补拍。 */
@@ -157,12 +162,14 @@ export class CameraIntentSource implements IntentSource {
   }
 
   private resetMotion(): void {
+    const wasTracking = this.beatSide !== null;
     this.model.reset();
     this.lastSeenIctusAt = 0;
     this.lastFrame = null;
     this.beatSide = null;
     this.lastBeatHandAt = -Infinity;
     this.lastSampleAt = -Infinity;
+    if (wasTracking) this.trackingReset?.();
   }
 
   setBaseBpm(bpm: number): void {
@@ -244,6 +251,7 @@ export class CameraIntentSource implements IntentSource {
   };
 
   stop(): void {
+    this.trackingReset = undefined;
     this.tracker.stop();
     this.hands?.reset();
     this.liveHands?.reset("ready");
@@ -261,5 +269,9 @@ export class CameraIntentSource implements IntentSource {
   /** 录制与评分用。混音只关心 ConductIntent，那条路走 onIntent。 */
   onSample(cb: (s: ConductSample) => void): void {
     this.sampleListeners.push(cb);
+  }
+
+  onTrackingReset(cb: () => void): void {
+    this.trackingReset = cb;
   }
 }

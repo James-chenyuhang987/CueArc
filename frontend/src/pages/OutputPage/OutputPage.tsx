@@ -21,6 +21,8 @@ import styles from "./OutputPage.module.css";
 
 const STATUS_LABEL: Record<string, string> = {
   idle: "未开始",
+  finished: "本次结束",
+  disconnected: "摄像头已断开",
   requesting: "准备中…",
   waiting: "等待手势…",
   active: "指挥中",
@@ -35,7 +37,8 @@ export function OutputPage() {
   const stage = useRef<HTMLDivElement>(null);
   const project = useAppStore((s) => s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
-  const { status, roleActivation, dynamics, tempo, beatCount, verdict, expressionResult, calibration, start, stop } = useConductor();
+  const { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
+    showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
   const timeline = useMemo(() => createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
     project?.meter_changes, project ? totalDuration(project) : 16), [project]);
 
@@ -59,13 +62,16 @@ export function OutputPage() {
   const [shareBusy, setShareBusy] = useState(false);
 
   const linkRef = useRef<ConductLink | null>(null);
-  const running = status !== "idle" && status !== "error";
+  const playing = running && status !== "requesting";
 
   const readyCount = project?.instruments.filter(instrument => {
     const take = currentTake(instrument);
     return take && matchesTempo(project, take);
   }).length ?? 0;
   const outdated = trackCount(project) - readyCount;
+  const loadedCount = Math.max(0, readyCount - failedTracks.length);
+  const partial = loadedCount > 0 && failedTracks.length > 0;
+  const interrupted = status === "disconnected";
   const previous = project?.instruments.find((instrument) => trackChange(project, currentTake(instrument)));
 
   const stageMode = mode === "stage" && !!project;
@@ -194,7 +200,7 @@ export function OutputPage() {
 
   const handleToggle = async () => {
     if (running) {
-      stop();
+      stop(playing ? "finished" : "idle");
       return;
     }
     if (!project) return;
@@ -233,12 +239,12 @@ export function OutputPage() {
         : "请挥动手机打拍";
 
   return (
-    <div>
+    <div className={styles.page} data-performing={running || showRecap}>
       <PageHeader
         eyebrow={project?.name || "CueArc"}
         title="输出"
         step="output"
-        meta={<span className="mono-chip">{project && durationLabel(totalDuration(project))} · {readyCount} 件乐器就绪</span>}
+        meta={<span className="mono-chip">{project && durationLabel(totalDuration(project))} · {loadedCount} 件乐器就绪</span>}
       />
 
       {!project ? (
@@ -255,13 +261,26 @@ export function OutputPage() {
                 cameraRef.current?.setRegion(next);
                 setRegion(next);
               }} />}
+              {mode === "camera" && (
+                <label className={styles.swapRow}>
+                  <input
+                    type="checkbox"
+                    checked={swapHands}
+                    onChange={(e) => {
+                      setSwapHands(e.target.checked);
+                      cameraRef.current?.setOptions({ swapHands: e.target.checked });
+                    }}
+                  />
+                  用左手打拍
+                </label>
+              )}
               <StageFullscreenButton stage={stage} />
             </div>
             <ConductStage
               mode={mode}
               region={region}
-              running={running}
-              camera={running && status !== "requesting" ? cameraRef.current : null}
+              running={playing}
+              camera={playing ? cameraRef.current : null}
               swapHands={swapHands}
               roleActivation={roleActivation}
               dynamics={dynamics}
@@ -269,6 +288,8 @@ export function OutputPage() {
               baseBpm={project.bpm}
               timeline={timeline}
               verdict={verdict}
+              showVerdict={showVerdict}
+              onCloseRecap={showRecap ? dismissRecap : undefined}
               expressionResult={expressionResult}
               tracking={status === "active"}
               calibration={calibration}
@@ -278,7 +299,7 @@ export function OutputPage() {
             />
 
             <div className={styles.controls}>
-              <span className={`${styles.statusBadge} ${status === "active" ? styles.statusActive : ""} ${status === "error" ? styles.statusError : ""}`}>
+              <span className={`${styles.statusBadge} ${status === "active" ? styles.statusActive : ""} ${status === "error" || interrupted ? styles.statusError : ""}`}>
                 {STATUS_LABEL[status]}
               </span>
 
@@ -292,8 +313,10 @@ export function OutputPage() {
               </button>
 
               <span className={styles.modeLine}>
-                {modeLabel}
-                {mode === "stage" && ` · ${remoteCount} 台手机`}
+                {interrupted ? <span role="alert">连接摄像头后可重新开始</span> :
+                  partial ? <span role="status" className={styles.skipped} title={failedTracks.join("、") + " 未载入"}>
+                    {failedTracks.length === 1 ? failedTracks[0] : failedTracks.length + " 条音轨"}未载入
+                  </span> : modeLabel + (mode === "stage" ? ` · ${remoteCount} 台手机` : "")}
                 <button type="button" className={styles.modeLink} onClick={() => setActivePage("settings")}>
                   更换指挥方式
                 </button>
@@ -301,13 +324,6 @@ export function OutputPage() {
             </div>
 
             {error && <span className={styles.warn} role="status">{error}</span>}
-            {!running && verdict && (
-              <div className={styles.recap} aria-label="本次指挥结果">
-                <strong>本次挥拍</strong><span>完美 {verdict.counts.perfect}</span>
-                <span>中等命中 {verdict.counts.hit}</span><span>未命中 {verdict.counts.miss}</span>
-                <b>最高连击 {verdict.best}</b>
-              </div>
-            )}
             {!running && outdated > 0 && <span className={styles.warn} role="status">
               {outdated} 条音轨的拍号或速度已改变，仍可试听，本次指挥会跳过。
               <button type="button" className={styles.modeLink} onClick={() => setActivePage("generate")}>重新生成</button>
@@ -325,20 +341,9 @@ export function OutputPage() {
                   请通过本机 localhost 或 HTTPS 地址使用摄像头。
                 </p>
               )}
-              <label className={styles.swapRow}>
-                <input
-                  type="checkbox"
-                  checked={swapHands}
-                  onChange={(e) => {
-                    setSwapHands(e.target.checked);
-                    cameraRef.current?.setOptions({ swapHands: e.target.checked });
-                  }}
-                />
-                用左手打拍
-              </label>
-              <p className={styles.modeHint}>
-                在选中的区域打拍。另一只手抬高渐强、放低渐弱，左右移动可突出不同声部。
-              </p>
+              {!running && !showRecap && <p className={styles.modeHint}>
+                一手落下回弹打拍，另一手抬高渐强、放低渐弱。
+              </p>}
             </div>
           )}
 
@@ -455,9 +460,6 @@ export function OutputPage() {
 
           {status === "nodata" && mode === "stage" && (
             <span className="label">请确认手机已允许动作传感器访问。需要重新配对时，先停止指挥再扫码。</span>
-          )}
-          {status === "nodata" && mode === "camera" && (
-            <span className="label">请把手移到画面中，让摄像头看清手掌和挥拍动作。</span>
           )}
         </div>
       )}
