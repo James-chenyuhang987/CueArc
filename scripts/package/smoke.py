@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
 import sys
@@ -33,17 +32,17 @@ def check_lesson_video(base_url: str) -> None:
             raise ValueError("Lesson video does not support byte-range playback")
 
 
-def test_server(package: Path) -> None:
+def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        port = str(sock.getsockname()[1])
+        return sock.getsockname()[1]
 
-    env = dict(os.environ, PORT=port,
-               OUTPUT_DIR=str(package / "output/sessions"),
-               PROJECTS_DIR=str(package / "output/projects"),
-               SOUNDFONT_DIR=str(package / "soundfonts"),
+
+def test_server(executable: Path, data: Path) -> None:
+    port = free_port()
+    debug_port = free_port()
+    env = dict(os.environ, PORT=str(port), CUEARC_DATA_DIR=str(data),
                ACESTEP_API_URL="http://127.0.0.1:1")
-    server = package / "CueArc" / ("CueArc.exe" if WINDOWS else "CueArc")
     http = build_opener(ProxyHandler({}))
 
     def fetch(path: str, mime: str | None = None) -> bytes:
@@ -52,16 +51,9 @@ def test_server(package: Path) -> None:
                 raise ValueError(f"Unexpected content type for {path}")
             return response.read()
 
-    if not WINDOWS:
-        # Use the actual double-click script, with browser opening suppressed for CI.
-        server = package / "Start-CueArc.command"
-        env["CUEARC_NO_BROWSER"] = "1"
-    process = subprocess.Popen([str(server)], cwd=package, env=env)
+    command = [str(executable), f"--remote-debugging-port={debug_port}"]
+    process = subprocess.Popen(command, cwd=data.parent, env=env)
     try:
-        if WINDOWS:
-            # Exercise the exact startup readiness check without opening a browser in CI.
-            subprocess.run(["cmd.exe", "/d", "/c", "Start-CueArc.bat", "--wait-only"],
-                           env=env, cwd=package, check=True, timeout=100)
         deadline = time.monotonic() + 90
         while True:
             if process.poll() is not None:
@@ -92,12 +84,25 @@ def test_server(package: Path) -> None:
             if path.suffix in {".mid", ".mp3", ".pdf"}:
                 if fetch(f"repertoire/{path.name}") != path.read_bytes():
                     raise ValueError(f"Damaged repertoire file: {path.name}")
-        if not WINDOWS:
-            again = subprocess.run([str(server)], cwd=package, env=env, check=True,
-                                   capture_output=True, timeout=10)
-            if f"http://127.0.0.1:{port}/".encode() not in again.stdout:
-                raise ValueError("Repeated launch did not reuse the running CueArc instance")
-        print("Verified launcher, homepage, project API, SoundFont, hand model, lesson video and repertoire.")
+        subprocess.run(["node", str(ROOT / "scripts/package/check-window.cjs"), str(debug_port),
+                        f"http://127.0.0.1:{port}/"], check=True, timeout=60)
+        subprocess.run([str(executable)], cwd=data.parent, env=env, check=True, timeout=15)
+        if process.poll() is not None:
+            raise ValueError("A second launch stopped the original desktop app")
+        subprocess.run(["node", str(ROOT / "scripts/package/check-window.cjs"), str(debug_port),
+                        f"http://127.0.0.1:{port}/", "--close"], check=True, timeout=60)
+        process.wait(timeout=30)
+        if process.returncode != 0:
+            raise ValueError(f"Desktop app returned {process.returncode}")
+        if not (data / "output/projects").is_dir() or not (data / "config.env").is_file():
+            raise ValueError("User data was not created outside the installation directory")
+        if not is_closed(port):
+            raise ValueError("Local service continued running after the application closed")
+        print("Verified the desktop window, local service, assets, project storage, second launch and shutdown.")
+    except Exception:
+        if (data / "backend.log").is_file():
+            print((data / "backend.log").read_text(encoding="utf-8", errors="replace")[-6000:])
+        raise
     finally:
         if process.poll() is None:
             process.terminate()
@@ -108,15 +113,55 @@ def test_server(package: Path) -> None:
                 process.wait()
 
 
-def main(artifact: str, launcher: str) -> None:
+def is_closed(port: int) -> bool:
+    with socket.socket() as sock:
+        sock.settimeout(2)
+        return sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+def mac_install(artifact: str, folder: Path) -> Path:
     archive = ROOT / "dist-pkg" / f"{artifact}.zip"
+    zip_dir = folder / "ZIP alternative"
+    subprocess.run(["ditto", "-x", "-k", str(archive), str(zip_dir)], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(zip_dir / "CueArc.app")], check=True)
+    mount = folder / "CueArc DMG"
+    subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount),
+                    str(ROOT / "dist-pkg" / f"{artifact}.dmg")], check=True)
+    app = folder / "CueArc.app"
+    try:
+        if os.readlink(mount / "Applications") != "/Applications":
+            raise ValueError("DMG is missing the Applications drag-to-install link")
+        subprocess.run(["ditto", str(mount / "CueArc.app"), str(app)], check=True)
+    finally:
+        subprocess.run(["hdiutil", "detach", str(mount)], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    return app / "Contents" / "MacOS" / "CueArc"
+
+
+def windows_install(artifact: str, folder: Path) -> Path:
+    installer = ROOT / "dist-pkg" / f"{artifact}-Setup.exe"
+    install = folder / "Installed CueArc"
+    subprocess.run(f'"{installer}" /S /D={install}', check=True, timeout=120)
+    executable = install / "CueArc.exe"
+    env = dict(os.environ, CUEARC_EXPECTED_SHORTCUT=str(executable))
+    # Resolve shortcut targets the same way Windows Explorer does.
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "$ErrorActionPreference = 'Stop'; $w = New-Object -ComObject WScript.Shell; "
+        "$desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CueArc.lnk'; "
+        "$menu = Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter 'CueArc.lnk' -Recurse; "
+        "if (!(Test-Path $desktop) -or !$menu) { throw 'Missing desktop or Start menu shortcut' }; "
+        "foreach ($file in (@($desktop) + @($menu.FullName))) { "
+        "if ($w.CreateShortcut($file).TargetPath -ne $env:CUEARC_EXPECTED_SHORTCUT) { throw 'Incorrect shortcut target' } }"],
+        env=env, check=True, timeout=30)
+    return executable
+
+
+def main(artifact: str) -> None:
     with tempfile.TemporaryDirectory(prefix="cuearc-") as tmp:
-        # macOS unzip preserves executable permissions and the framework layout.
-        if WINDOWS:
-            shutil.unpack_archive(archive, tmp)
-        else:
-            subprocess.run(["unzip", "-q", str(archive), "-d", tmp], check=True)
-        package = Path(tmp) / artifact
+        folder = Path(tmp)
+        executable = windows_install(artifact, folder) if WINDOWS else mac_install(artifact, folder)
+        package = (executable.parent / "resources/cuearc" if WINDOWS
+                   else executable.parent.parent / "Resources/cuearc")
         for path in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt",
                      "CHANGELOG.md", "docs/CHANGELOG.md", "docs/USER_GUIDE.md"):
             if (package / path).read_bytes() != (ROOT / path).read_bytes():
@@ -128,9 +173,8 @@ def main(artifact: str, launcher: str) -> None:
         settings = (package / "config.env").read_text(encoding="utf-8")
         if any(line.strip() and not line.lstrip().startswith("#") for line in settings.splitlines()):
             raise ValueError("The distributed config.env must be a comment-only template")
-        start = package / launcher
-        if not start.is_file() or (not WINDOWS and not os.access(start, os.X_OK)):
-            raise ValueError(f"Unusable launcher: {launcher}")
+        if not executable.is_file() or (not WINDOWS and not os.access(executable, os.X_OK)):
+            raise ValueError(f"Unusable desktop executable: {executable}")
         if WINDOWS and (package / "fluidsynth").is_dir():
             # Exercise the real executable, with no Chocolatey shims on PATH.
             exe = package / "fluidsynth/fluidsynth.exe"
@@ -147,7 +191,13 @@ def main(artifact: str, launcher: str) -> None:
             audio = wav.read_bytes()
             if audio[:4] != b"RIFF" or audio[8:12] != b"WAVE" or not any(audio[1024:]):
                 raise ValueError("FluidSynth did not render the sample note")
-        test_server(package)
+        try:
+            test_server(executable, folder / "User Data")
+        finally:
+            if WINDOWS:
+                uninstaller = executable.parent / "Uninstall CueArc.exe"
+                if uninstaller.is_file():
+                    subprocess.run([str(uninstaller), "/S"], check=True, timeout=120)
 
 
 if __name__ == "__main__":

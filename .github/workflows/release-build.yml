@@ -1,25 +1,9 @@
-name: Build & Publish Startup Package
-
-# 一键发布「双击即用」启动包：
-#   - 手动触发（Actions 页 → Run workflow）可直接生成 macOS / Windows 两个 zip 作为 artifact
-#   - 打 tag v* （如 v1.0.0）时自动构建并发布到 GitHub Releases
-#
-# 产物：CueArc-macOS.zip / CueArc-Windows.zip —— 解压后双击
-# Start-CueArc.command(.bat) 即可启动，无需安装 Python/Node、无需命令行。
-
+name: Build & Publish Desktop App
 on:
   workflow_dispatch:
-  # 推到 main 就构建一次。**不加 paths 过滤**：过滤器对 tag 推送同样生效，
-  # 万一某次发布 tag 落在一个只改了文档的提交上，发布就会被静默跳过。
-  # 并发组已配了 cancel-in-progress，连续推送不会堆积。
   push:
-    branches:
-      - main
-    tags:
-      # M* 是本项目的版本号格式（见 docs/CHANGELOG.md 开头），v* 是早期用过的。
-      # 两个都收，否则打了 M7s 这样的 tag 不会发布。
-      - "v*"
-      - "M*"
+    branches: [main]
+    tags: ['v*', 'M*']
 
 permissions:
   contents: read
@@ -38,16 +22,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            artifact: CueArc-macOS
-            launcher: Start-CueArc.command
+          - os: macos-15
+            artifact: CueArc-macOS-arm64
+            arch: arm64
+          - os: macos-15-intel
+            artifact: CueArc-macOS-x64
+            arch: x64
           - os: windows-latest
-            artifact: CueArc-Windows
-            launcher: Start-CueArc.bat
+            artifact: CueArc-Windows-x64
+            arch: x64
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           fetch-depth: ${{ runner.os == 'macOS' && '0' || '1' }}
           persist-credentials: false
@@ -56,40 +42,28 @@ jobs:
         if: runner.os == 'macOS'
         run: sh scripts/git-hooks/pre-push
 
-      - name: Check changelog
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.os == 'macOS'
-        shell: bash
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-             git diff --quiet "$BEFORE" "$GITHUB_SHA" -- CHANGELOG.md &&
-             ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- backend frontend scripts assets .github '*.command' LICENSE THIRD_PARTY_NOTICES.md licenses; then
-            echo "::warning file=CHANGELOG.md::本次更新包含产品或打包改动，请核对是否需要补充更新日志。"
-          fi
-
-      - name: Check macOS launcher port selection
+      - name: Check macOS source launcher
         if: runner.os == 'macOS'
         run: bash scripts/package/test-launcher-macos.sh
 
-      # ---------- 前端：vite build ----------
-      - name: Setup Node
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
 
       - name: Check release version and notes
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           test "v$(node -p "require('./frontend/package.json').version")" = "$GITHUB_REF_NAME"
+          test "v$(node -p "require('./desktop/package.json').version")" = "$GITHUB_REF_NAME"
           test -s "docs/releases/$GITHUB_REF_NAME.md"
 
-      - name: Install frontend deps
-        working-directory: frontend
-        run: npm ci
+      - run: npm --prefix frontend ci
+      - run: npm --prefix desktop ci
 
       - name: Check frontend and gesture tests
         shell: bash
@@ -101,30 +75,21 @@ jobs:
       - name: Build frontend
         env:
           VITE_CUEARC_REVISION: ${{ github.sha }}
-        working-directory: frontend
-        run: npm run build
+        run: npm --prefix frontend run build
 
-      # ---------- 后端：PyInstaller 打包 ----------
-      - name: Setup Python
-        uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
-      - name: Install backend deps & PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install pyinstaller
-          pip install -r backend/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install pyinstaller -r backend/requirements.txt
 
       - name: Check backend
         run: python -m unittest discover -s backend -p "test_*.py"
 
-      - name: PyInstaller build
+      - name: Freeze backend
         run: pyinstaller scripts/package/cuearc.spec --noconfirm
 
-      # ---------- fluidsynth：收进发布包，让用户不必自己装 ----------
-      # 这是「音源」的可选第二条路：默认走 backend/sf2.py 的内置采样播放器
-      # （纯 Python，到哪都能跑），装了 fluidsynth 的人可以在设置页切过去。
       - name: Bundle fluidsynth (macOS)
         if: runner.os == 'macOS'
         continue-on-error: true
@@ -140,24 +105,27 @@ jobs:
           choco install fluidsynth -y --no-progress || exit 0
           python scripts/package/bundle_fluidsynth.py dist-deps/fluidsynth
 
-      # ---------- 组装发布包并压缩 ----------
-      - name: Assemble package
+      - name: Stage application resources
         shell: bash
-        run: bash scripts/package/assemble.sh "${{ matrix.artifact }}" "${{ matrix.launcher }}"
+        run: bash scripts/package/assemble.sh
 
-      # 两个平台均从成品 ZIP 解压并启动，验证网页与随包资源。
-      - name: Smoke test (unzip package, launch, check HTTP)
-        run: python scripts/package/smoke.py "${{ matrix.artifact }}" "${{ matrix.launcher }}"
+      - name: Build app and installers
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm --prefix desktop run package -- --${{ matrix.arch }}
 
-      # ---------- 上传 artifact（手动触发时也可在 Actions 页面下载） ----------
-      - name: Upload artifact
-        uses: actions/upload-artifact@v6
+      - name: Install and verify the desktop application
+        run: python scripts/package/smoke.py "${{ matrix.artifact }}"
+
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
-          path: dist-pkg/${{ matrix.artifact }}.zip
+          path: |
+            dist-pkg/${{ matrix.artifact }}.dmg
+            dist-pkg/${{ matrix.artifact }}.zip
+            dist-pkg/${{ matrix.artifact }}-Setup.exe
           if-no-files-found: error
 
-  # 两个平台均成功解压和启动后一起发布，避免先完成的一侧留下不完整的版本。
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: build
@@ -173,15 +141,16 @@ jobs:
           pattern: CueArc-*
           merge-multiple: true
           path: packages
-      - name: Publish both tested archives and checksums
+      - name: Publish tested installers and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           cd packages
-          sha256sum CueArc-macOS.zip CueArc-Windows.zip > SHA256SUMS.txt
+          files=(CueArc-macOS-arm64.dmg CueArc-macOS-arm64.zip CueArc-macOS-x64.dmg CueArc-macOS-x64.zip CueArc-Windows-x64-Setup.exe)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           notes="../docs/releases/$TAG.md"
           args=(--generate-notes)
           if [[ -s "$notes" ]]; then args=(--notes-file "$notes"); fi
-          gh release create "$TAG" --verify-tag --title "拍弧 CueArc $TAG" "${args[@]}" \
-            CueArc-macOS.zip CueArc-Windows.zip SHA256SUMS.txt
+          gh release create "$TAG" --verify-tag --title "拍弧 CueArc $TAG" "${args[@]}" "${files[@]}" SHA256SUMS.txt

@@ -10,6 +10,7 @@ localhost），所以由后端探测后通过 /api/network-info 告诉前端。
 前端跑在哪个端口。
 """
 
+import os
 import re
 import shutil
 import socket
@@ -53,9 +54,13 @@ def lan_ips() -> List[str]:
     return ips
 
 
+def cert_directory(frontend_dir: Path) -> Path:
+    return Path(os.environ.get("CUEARC_CERT_DIR", str(frontend_dir / "certs")))
+
+
 def cert_info(frontend_dir: Path) -> dict:
     """返回局域网分享证书及其覆盖的地址。"""
-    cert_path = frontend_dir / "certs" / "dev-cert.pem"
+    cert_path = cert_directory(frontend_dir) / "dev-cert.pem"
     info = {"exists": cert_path.is_file(), "covers": [], "path": str(cert_path)}
     if not info["exists"]:
         return info

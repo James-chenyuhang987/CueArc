@@ -45,7 +45,19 @@ def main() -> None:
 
     port = int(os.environ.get("PORT", "3000"))
     # 直接传 app 对象而非字符串，避免打包环境下二次 import 出问题
-    uvicorn.run(backend_app.app, host="127.0.0.1", port=port, log_level="info", proxy_headers=False)
+    config = uvicorn.Config(backend_app.app, host="127.0.0.1", port=port,
+                            log_level="info", proxy_headers=False, timeout_graceful_shutdown=3)
+    server = uvicorn.Server(config)
+    if os.environ.get("CUEARC_DESKTOP_PARENT") == "1":
+        # The desktop process owns this pipe. EOF also stops the backend if its parent crashes.
+        from threading import Thread
+
+        def watch_parent():
+            sys.stdin.buffer.read()
+            server.should_exit = True
+
+        Thread(target=watch_parent, daemon=True).start()
+    server.run()
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ try:
     from . import repertoire as repertoirelib
     from .conduct import MAX_MESSAGE_SIZE, RECEIVE_TIMEOUT, hub as conduct_hub
     from .sharing import LAN_PORT, TUNNEL_PORT, ShareListener, browser_origin_matches, local_desktop, mobile_app
-    from .netinfo import network_info
+    from .netinfo import network_info, cert_directory
     from .tunnel import manager as tunnel_manager
     from . import llm as llmlib
     from . import configuration as configlib
@@ -61,7 +61,7 @@ except Exception:
     import repertoire as repertoirelib
     from conduct import MAX_MESSAGE_SIZE, RECEIVE_TIMEOUT, hub as conduct_hub
     from sharing import LAN_PORT, TUNNEL_PORT, ShareListener, browser_origin_matches, local_desktop, mobile_app
-    from netinfo import network_info
+    from netinfo import network_info, cert_directory
     from tunnel import manager as tunnel_manager
     import llm as llmlib
     import configuration as configlib
@@ -314,7 +314,7 @@ async def lan_status():
 @app.post("/api/share/lan/start")
 async def start_lan():
     try:
-        await lan_share.start(mobile_share_app(), FRONTEND_DIST_DIR.parent / "certs")
+        await lan_share.start(mobile_share_app(), cert_directory(FRONTEND_DIST_DIR.parent))
     except (OSError, RuntimeError) as exc:
         logger.warning("局域网手机分享启动失败：%s", exc)
         raise HTTPException(503, "无法启动局域网分享。请检查 HTTPS 证书和端口 3002。") from None

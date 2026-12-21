@@ -47,3 +47,8 @@ SOFTWARE.
 ## 前端依赖
 
 界面使用 React、Zustand 和 Fontsource 提供的字体。启动包在 `licenses/frontend/` 下附带前端运行依赖提供的许可文件。依赖版本及许可标识见 [npm 锁文件](https://github.com/James-chenyuhang987/CueArc/blob/main/frontend/package-lock.json)。
+
+
+## 桌面运行框架
+
+桌面客户端基于 [Electron](https://www.electronjs.org/)（MIT License）及其随附的 Chromium、Node.js。Electron 安装包包含 Electron 及 Chromium 的许可与第三方声明。

@@ -23,7 +23,7 @@ npm --prefix frontend run dev
 
 ### macOS 双击启动
 
-默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 留给手机分享。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，启动包在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和插件开关。
+默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 留给手机分享。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，桌面版从「文件 → 打开作品与配置目录」打开数据目录，在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和插件开关。
 
 ## 音乐与模型
 
@@ -141,7 +141,8 @@ npm --prefix frontend run build
 | [backend/app.py](../backend/app.py) · [backend/project.py](../backend/project.py) | HTTP 接口、项目与音轨版本管理 |
 | [generation_backend.py](../backend/generation_backend.py) · [score_gen.py](../backend/score_gen.py) | 分轨生成、写谱与渲染 |
 | [assets/repertoire](../assets/repertoire) | 内置曲目的录音、总谱和 MIDI |
-| [scripts/package](../scripts/package) | macOS 和 Windows 启动包 |
+| [scripts/package](../scripts/package) | 冻结后端、组装资源、安装后冒烟测试 |
+| [desktop](../desktop) | Electron 桌面窗口、DMG 和 Windows 安装器 |
 
 ## GitHub Pages 网页版
 
@@ -159,7 +160,21 @@ PYTHON="$PWD/.venv/bin/python" bash scripts/pages/build.sh
 
 修改功能、交互、配置、安装或打包流程时，请在同一次提交中更新 [CHANGELOG.md](../CHANGELOG.md)。按日期倒序写明用户能感受到的变化，同一天的内容合并记录。推送到 `main` 时，如果产品代码有改动而更新日志没有变化，构建任务会给出提醒。
 
-[打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。两个平台均先运行前后端测试，再从成品 ZIP 解压并启动服务，检查网页、项目接口、模型、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
+[打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 Apple Silicon / Intel macOS DMG、App ZIP 和 Windows x64 安装程序。标签 `v*` 或 `M*` 会在所有架构的安装测试通过后发布 GitHub Release 和 SHA-256。桌面和前端的 package.json 版本应一致。
+
+安装版数据目录为 Mac 的 `~/Library/Application Support/CueArc/` 或 Windows 的 `%APPDATA%\CueArc\`。从应用「文件」菜单可打开目录。目录中的 `output/`、`.secrets/` 与 `config.env` 都需要独立备份。局域网证书路径为此目录的 `frontend/certs/`，可以在数据目录下执行 `bash scripts/dev-certs.sh`。不要把自己的密钥写入仓库里的配置模板。
+
+本机可运行以下命令构建对应架构的安装包（需安装 Python 3.11+ 和 Node.js 24）。macOS 当前以临时代码签名构建，正式 Apple 公证需开发者凭据。
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix desktop ci
+python -m pip install pyinstaller -r backend/requirements.txt
+pyinstaller scripts/package/cuearc.spec --noconfirm
+bash scripts/package/assemble.sh
+npm --prefix desktop run package
+```
 
 发布前同步更新前端版本与 `docs/releases/<标签>.md`。两个平台都通过启动检查后，工作流一起发布两个 ZIP 和 `SHA256SUMS.txt`。独立的 [CueArc-Releases 下载仓库](https://github.com/James-chenyuhang987/CueArc-Releases) 从主仓库同名 Release 取回文件，校验后再发布。
 

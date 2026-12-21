@@ -2,7 +2,7 @@
 
 **用摄像头学指挥，亲手带领一支乐团。** 跟着光点练拍型，示意木管和铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
 
-**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [v1.2.0 发布说明](https://github.com/James-chenyuhang987/CueArc/releases/tag/v1.2.0)
+**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [v1.3.0 发布说明](https://github.com/James-chenyuhang987/CueArc/releases/tag/v1.3.0)
 
 [指挥教学](https://james-chenyuhang987.github.io/CueArc/?page=teach) · [创作乐曲](https://james-chenyuhang987.github.io/CueArc/?page=file) · [指挥关卡](https://james-chenyuhang987.github.io/CueArc/?page=gesture-music) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
 
@@ -15,7 +15,7 @@
 | 版本 | 适合做什么 | 需要准备 |
 | --- | --- | --- |
 | 网页版 | 课程、考试、三种关卡、浏览器写谱、多轨试听、单手和双手指挥、WAV 与 MIDI 导出 | 使用现代浏览器，允许摄像头访问。作品保存在当前浏览器，无需密钥。 |
-| 桌面版 | 支持本机项目管理与导出、AI 编曲、ACE-Step 分轨生成、手机配对与指挥 | 下载对应系统的启动包。内置写谱可直接使用，AI 音乐模型需另外配置。 |
+| 桌面版 | 支持本机项目管理与导出、AI 编曲、ACE-Step 分轨生成、手机配对与指挥 | 下载对应系统的桌面安装包。内置写谱可直接使用，AI 音乐模型需另外配置。 |
 
 ## 在浏览器创作一首 48 秒的乐曲
 
@@ -47,12 +47,13 @@
 
 ### 下载桌面版
 
-| 系统 | 下载启动包 | 完整解压后双击 |
+| 适用电脑 | 下载安装包 | 安装与启动 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [CueArc-macOS.zip](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-macOS.zip) | `Start-CueArc.command` |
-| Windows · x64 | [CueArc-Windows.zip](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-Windows.zip) | `Start-CueArc.bat` |
+| Mac · Apple 芯片（M 系列） | [macOS Apple Silicon (.dmg)](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-macOS-arm64.dmg) | 打开 DMG，将 CueArc 拖入「应用程序」，再双击打开。 |
+| Mac · Intel 芯片 | [macOS Intel (.dmg)](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-macOS-x64.dmg) | 打开 DMG，将 CueArc 拖入「应用程序」，再双击打开。 |
+| Windows 10 / 11 · 64 位 | [Windows 安装程序 (.exe)](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-Windows-x64-Setup.exe) | 双击安装，完成后从桌面 CueArc 图标或开始菜单启动。 |
 
-启动包包含本地服务和音源，无需另装 Python 或 Node.js。运行期间保留终端窗口。升级前备份旧目录下的作品和个人配置，将新版本解压到独立目录。
+安装包包含独立桌面窗口、本地服务和音源，无需另外安装浏览器、Python 或 Node.js。通过应用菜单「文件 → 打开作品与配置目录」可备份作品及个人配置。旧 ZIP 版升级方法和首次开启系统提示的处理方式见下载中心。
 
 [下载中心与校验方法](https://github.com/James-chenyuhang987/CueArc-Releases) · [主仓库发布记录](https://github.com/James-chenyuhang987/CueArc/releases)
 

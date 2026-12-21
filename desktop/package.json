@@ -1,0 +1,55 @@
+{
+  "name": "cuearc-desktop",
+  "version": "1.3.0",
+  "private": true,
+  "description": "拍弧 CueArc · Your conducting studio",
+  "author": "James Chen",
+  "license": "MIT",
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "scripts": {
+    "package": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "com.cuearc.desktop",
+    "productName": "CueArc",
+    "copyright": "Copyright © 2026 James Chen",
+    "directories": { "output": "../dist-pkg", "buildResources": "build" },
+    "files": ["main.cjs", "startup.html", "package.json"],
+    "extraResources": [{ "from": "../dist-pkg/payload", "to": "cuearc" }],
+    "icon": "build/icon.png",
+    "mac": {
+      "category": "public.app-category.music",
+      "target": ["dmg", "zip"],
+      "artifactName": "CueArc-macOS-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "extendInfo": { "NSCameraUsageDescription": "CueArc 使用摄像头识别挥拍手势，帮助你练习指挥。" }
+    },
+    "dmg": {
+      "title": "CueArc ${version}",
+      "background": "build/dmg-background.png",
+      "iconSize": 112,
+      "window": { "width": 600, "height": 340 },
+      "contents": [{ "x": 150, "y": 157, "type": "file" }, { "x": 450, "y": 157, "type": "link", "path": "/Applications" }]
+    },
+    "win": {
+      "target": "nsis",
+      "artifactName": "CueArc-Windows-x64-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "CueArc",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}
