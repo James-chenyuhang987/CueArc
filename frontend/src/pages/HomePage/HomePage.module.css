@@ -246,6 +246,39 @@
   flex-direction: column;
 }
 
+.page[data-web=true] { margin: 0 auto; }
+.page[data-web=true] .columns { grid-template-columns: minmax(0, 1fr); }
+.concert {
+  background: transparent;
+  border-radius: 9px;
+  border: 1px solid var(--accent-dim);
+  color: var(--accent);
+  padding: 11px 18px;
+  font-size: 14px;
+}
+.concert:hover { background: var(--surface-2); }
+.webLinks, .webLinks div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-72);
+  font-size: 13px;
+}
+.webLinks p { margin: 0; }
+.webLinks a { color: var(--accent); }
+@media (min-width: 1060px) {
+  .page[data-web=true] .hero { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 500px) {
+  .page[data-web=true] { padding: 24px 14px; }
+  .page[data-web=true] .title { font-size: clamp(21px, 6vw, 28px); }
+  .page[data-web=true] .door { padding: 18px 14px; }
+  .page[data-web=true] .doorHead { flex-wrap: wrap; }
+  .page[data-web=true] .heroActions > button { width: 100%; }
+}
+
 
 /* ---------------- 窄屏 ---------------- */
 

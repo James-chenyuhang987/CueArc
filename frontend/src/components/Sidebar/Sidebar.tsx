@@ -12,6 +12,7 @@ import {
 } from "../icons";
 import { ExperienceTutorial } from "../ExperienceTutorial/ExperienceTutorial";
 import { Logo } from "../Logo";
+import { staticSite, downloadsUrl } from "../../lib/site";
 import styles from "./Sidebar.module.css";
 
 type Icon = (props: { size?: number }) => JSX.Element;
@@ -20,7 +21,7 @@ type Item = { id: PageId; label: string; icon: Icon };
 /** 一级：两条并列的路径，不是父子关系 —— 想学的进教学，想玩的进体验。 */
 const SECTIONS: { id: Exclude<Section, "global">; label: string; hint: string; icon: Icon }[] = [
   { id: "teach", label: "指挥教学", hint: "课程与考试", icon: TeachIcon },
-  { id: "perform", label: "指挥体验", hint: "作曲与演奏", icon: PerformIcon },
+  { id: "perform", label: "指挥体验", hint: staticSite ? "关卡与演奏" : "作曲与演奏", icon: PerformIcon },
 ];
 
 /** 二级：按各自一级下的实际流程顺序排。 */
@@ -107,7 +108,7 @@ export function Sidebar() {
             aria-current={PAGE_SECTION[activePage] === s.id}
             title={s.label}
             className={`${styles.section} ${!onHome && navSection === s.id ? styles.sectionOpen : ""}`}
-            onClick={() => setActivePage(SECTION_HOME[s.id])}
+            onClick={() => setActivePage(staticSite && s.id === "perform" ? "gesture-music" : SECTION_HOME[s.id])}
           >
             <s.icon />
             <span className={styles.sectionText}>
@@ -170,14 +171,19 @@ export function Sidebar() {
                 )}
               </Fragment>
             ))}
-            {navSection === "perform" && <ExperienceTutorial sidebar />}
+            {navSection === "perform" && (staticSite
+              ? renderItem({ id: "output", label: "现场指挥", icon: PerformIcon })
+              : <ExperienceTutorial sidebar />)}
           </div>
         </>
       )}
 
       <div className={styles.spacer} />
       <div className={styles.divider} />
-      <div className={styles.group}>{GLOBAL.map(renderItem)}</div>
+      <div className={styles.group}>
+        {staticSite && <a className={styles.download} href={downloadsUrl} target="_blank" rel="noreferrer">桌面版 ↗</a>}
+        {GLOBAL.filter(item => !staticSite || item.id !== "train").map(renderItem)}
+      </div>
     </nav>
   );
 }

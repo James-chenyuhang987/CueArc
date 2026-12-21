@@ -10,6 +10,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, type PracticeSpec, type PracticeStatus, type RenderProgress } from "../api";
+import { assetUrl, staticSite } from "../site";
+import { pieceFile } from "./pieceSources";
 
 /**
  * 曲子从哪来。
@@ -91,14 +93,15 @@ export function usePracticePiece(source: PieceSource | null): {
     // 曲目那条路没有本地 spec 可退，一切都以后端返回的为准；写谱那条路保留
     // 原有的「后端没给就用 spec 里的」兜底
     const fallback = current.kind === "spec" ? current.spec : null;
+    const files = staticSite ? assetUrl("practice/" + pieceFile(current)) : null;
 
     const settle = (s: PracticeStatus) => {
       if (s.state !== "ready" || !s.grid) return false;
       setProgress(null);
       setPiece({
         pieceId: s.piece_id,
-        audioUrl: api.practiceAudioUrl(s.piece_id),
-        midiUrl: api.practiceMidiUrl(s.piece_id),
+        audioUrl: files ? files + ".wav" : api.practiceAudioUrl(s.piece_id),
+        midiUrl: files ? files + ".mid" : api.practiceMidiUrl(s.piece_id),
         bpm: s.grid.bpm,
         meter: s.grid.beats_per_bar,
         gridOffsetSec: s.grid.offset,
@@ -142,6 +145,12 @@ export function usePracticePiece(source: PieceSource | null): {
       // 换曲子就清空：上一首渲到 11/15 的进度条留在这儿，看起来像新曲子已经渲了大半
       setProgress(null);
       try {
+        if (files) {
+          const response = await fetch(files + ".json");
+          const data = response.ok ? await response.json() : null;
+          if (!cancelled && (!data || !settle(data))) fail("未能加载练习曲，请重试。");
+          return;
+        }
         const s = current.kind === "spec"
           ? await api.practiceGenerate(current.spec)
           : await api.repertoirePrepare(current.id);

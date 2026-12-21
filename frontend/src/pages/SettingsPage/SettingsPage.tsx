@@ -8,6 +8,7 @@ import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { composerNames, rendererNames } from "../../lib/musicLabels";
 import { BUILT_IN_PLUGINS, usePluginStore } from "../../lib/plugins";
+import { staticSite } from "../../lib/site";
 import { THEMES } from "../../lib/theme";
 import { useAppStore } from "../../state/store";
 import styles from "./SettingsPage.module.css";
@@ -71,10 +72,6 @@ function serviceOrigin(address: string) {
 }
 
 export function SettingsPage() {
-  const { health, refreshHealth, status } = useGenerationHealth();
-  const loraPath = useAppStore((s) => s.loraPath);
-  const setLoraPath = useAppStore((s) => s.setLoraPath);
-  const bumpLlmConfig = useAppStore((s) => s.bumpLlmConfig);
   const conductMode = useAppStore((s) => s.conductMode);
   const setConductMode = useAppStore((s) => s.setConductMode);
   const theme = useAppStore((s) => s.theme);
@@ -82,6 +79,81 @@ export function SettingsPage() {
 
   const { disabled, setEnabled } = usePluginStore();
 
+  return (
+    <div>
+      <PageHeader eyebrow="CueArc" title="设置" />
+      <div className={styles.body}>
+        <Section title="外观">
+          <Card title="主题">
+            <div className={styles.optionList}>
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={theme === t.id}
+                  className={`${styles.option} ${theme === t.id ? styles.optionActive : ""}`}
+                  onClick={() => setTheme(t.id)}
+                >
+                  <span className={styles.optionLabel}>{t.label}</span>
+                  <span className={styles.optionHint}>{t.hint}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
+          <Card title="挥拍尾焰" note="教学、游戏和演奏使用同一款尾焰。">
+            <TrailPicker />
+          </Card>
+        </Section>
+
+        <Section title="指挥">
+          {!staticSite && <Card
+            title="指挥方式"
+            note="选择在「输出」页用哪种设备指挥。音乐由电脑播放。"
+          >
+            <div className={styles.optionList}>
+              {CONDUCT_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={conductMode === m.id}
+                  className={`${styles.option} ${conductMode === m.id ? styles.optionActive : ""}`}
+                  onClick={() => setConductMode(m.id)}
+                >
+                  <span className={styles.optionLabel}>{m.label}</span>
+                  <span className={styles.optionHint}>{m.hint}</span>
+                </button>
+              ))}
+            </div>
+          </Card>}
+
+          <Card title="音画延迟校准">
+            <LatencyCalibration />
+          </Card>
+        </Section>
+
+        <Section title="插件">
+          {BUILT_IN_PLUGINS.map(({ id, label, description }) => (
+            <Card key={id} title={label} note={description}>
+              <label className={styles.pluginToggle}>
+                <input type="checkbox" role="switch" aria-label={label}
+                  checked={!disabled.includes(id)} onChange={(event) => setEnabled(id, event.target.checked)} />
+                {disabled.includes(id) ? "已关闭" : "已开启"}
+              </label>
+            </Card>
+          ))}
+        </Section>
+
+        {!staticSite && <DesktopSettings />}
+      </div>
+    </div>
+  );
+}
+
+function DesktopSettings() {
+  const { health, refreshHealth, status } = useGenerationHealth();
+  const loraPath = useAppStore((s) => s.loraPath);
+  const setLoraPath = useAppStore((s) => s.setLoraPath);
+  const bumpLlmConfig = useAppStore((s) => s.bumpLlmConfig);
   const [lokrOptions, setLokrOptions] = useState<LokrOption[]>([]);
   const caps = health?.capabilities;
 
@@ -230,69 +302,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div>
-      <PageHeader eyebrow="CueArc" title="设置" />
-      <div className={styles.body}>
-        <Section title="外观">
-          <Card title="主题">
-            <div className={styles.optionList}>
-              {THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={theme === t.id}
-                  className={`${styles.option} ${theme === t.id ? styles.optionActive : ""}`}
-                  onClick={() => setTheme(t.id)}
-                >
-                  <span className={styles.optionLabel}>{t.label}</span>
-                  <span className={styles.optionHint}>{t.hint}</span>
-                </button>
-              ))}
-            </div>
-          </Card>
-          <Card title="挥拍尾焰" note="教学、游戏和演奏使用同一款尾焰。">
-            <TrailPicker />
-          </Card>
-        </Section>
-
-        <Section title="指挥">
-          <Card
-            title="指挥方式"
-            note="选择在「输出」页用哪种设备指挥。音乐由电脑播放。"
-          >
-            <div className={styles.optionList}>
-              {CONDUCT_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={conductMode === m.id}
-                  className={`${styles.option} ${conductMode === m.id ? styles.optionActive : ""}`}
-                  onClick={() => setConductMode(m.id)}
-                >
-                  <span className={styles.optionLabel}>{m.label}</span>
-                  <span className={styles.optionHint}>{m.hint}</span>
-                </button>
-              ))}
-            </div>
-          </Card>
-
-          <Card title="音画延迟校准">
-            <LatencyCalibration />
-          </Card>
-        </Section>
-
-        <Section title="插件">
-          {BUILT_IN_PLUGINS.map(({ id, label, description }) => (
-            <Card key={id} title={label} note={description}>
-              <label className={styles.pluginToggle}>
-                <input type="checkbox" role="switch" aria-label={label}
-                  checked={!disabled.includes(id)} onChange={(event) => setEnabled(id, event.target.checked)} />
-                {disabled.includes(id) ? "已关闭" : "已开启"}
-              </label>
-            </Card>
-          ))}
-        </Section>
-
+    <>
         <Section title="生成">
           <Card
             title="语言模型"
@@ -572,7 +582,6 @@ export function SettingsPage() {
             </div>
           </Card>
         </Section>
-      </div>
-    </div>
+    </>
   );
 }

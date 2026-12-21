@@ -143,11 +143,25 @@ npm --prefix frontend run build
 | [assets/repertoire](../assets/repertoire) | 内置曲目的录音、总谱和 MIDI |
 | [scripts/package](../scripts/package) | macOS 和 Windows 启动包 |
 
+## GitHub Pages 网页版
+
+[Pages 工作流](../.github/workflows/pages.yml) 在主分支相关文件更新时构建。选择 GitHub Actions 作为 Pages 发布来源。部署目录只有 `build/pages/CueArc/`，与桌面版的 `frontend/dist/` 分离。按上文准备开发环境后可本地检查同一个站点。
+
+```bash
+npm --prefix frontend ci
+PYTHON="$PWD/.venv/bin/python" bash scripts/pages/build.sh
+.venv/bin/python -m http.server 5174 --bind 127.0.0.1 --directory build/pages
+```
+
+访问 [本机网页版](http://127.0.0.1:5174/CueArc/)。构建脚本从课程及考试定义生成练习音频、MIDI 与拍点数据，另为现场指挥生成五个声部。浏览器按需下载这些静态文件。更改仓库名称时同步调整构建路径和网页链接。
+
 ## GitHub 构建
 
 修改功能、交互、配置、安装或打包流程时，请在同一次提交中更新 [CHANGELOG.md](../CHANGELOG.md)。按日期倒序写明用户能感受到的变化，同一天的内容合并记录。推送到 `main` 时，如果产品代码有改动而更新日志没有变化，构建任务会给出提醒。
 
 [打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 macOS、Windows 两份启动包。标签 `v*` 或 `M*` 会触发 GitHub Release。两个平台均先运行前后端测试，再从成品 ZIP 解压并启动服务，检查网页、项目接口、模型、图标和曲目文件。不要把自己的密钥写入仓库里的配置模板。
+
+发布前同步更新前端版本与 `docs/releases/<标签>.md`。两个平台都通过启动检查后，工作流一起发布两个 ZIP 和 `SHA256SUMS.txt`。独立的 [CueArc-Releases 下载仓库](https://github.com/James-chenyuhang987/CueArc-Releases) 从主仓库同名 Release 取回文件，校验后再发布。
 
 源码版的项目、练习缓存、模型权重、本地证书和密钥目录均由 [Git 忽略规则](../.gitignore) 排除。备份作品请使用应用内的「文件 → 导出」。
 

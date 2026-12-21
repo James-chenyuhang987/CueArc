@@ -1,4 +1,5 @@
 import type { RecognitionRegion } from "../camera/recognitionRegion";
+import { assetUrl } from "../site";
 
 export type GameMeter = 2 | 3 | 4;
 export type LevelMode = "patterns" | "rehearsal" | "concert";
@@ -71,7 +72,7 @@ export function createLevel(mode: LevelMode, meter: GameMeter): ConductingLevel 
   if (mode === "concert") {
     return { id: mode, meter: 2, signature: "6/8 · 每小节两大拍", title: "华盛顿邮报进行曲",
       // The phrase begins at 6.61 s. Its large beats are ~.50 s apart for this excerpt.
-      recording: { url: "/repertoire/sousa-washington-post.mp3", offset: 6.61, bpm: 119 },
+      recording: { url: assetUrl("repertoire/sousa-washington-post.mp3"), offset: 6.61, bpm: 119 },
       totalBeats: 16.55, actions: bars(2, 8) };
   }
   return { id: mode, meter: 4, signature: "4/4", title: "乐团排练",

@@ -1,10 +1,21 @@
 # 拍弧 CueArc
 
-**用右手打拍，用左手带领乐团。** CueArc 是一款在浏览器里运行的指挥练习与音乐创作工具。跟着光点学习拍型，挥手让木管、铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
+**用摄像头学指挥，亲手带领一支乐团。** 跟着光点练拍型，示意木管和铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
+
+**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [v1.1.0 发布说明](https://github.com/James-chenyuhang987/CueArc/releases/tag/v1.1.0)
 
 [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
 
 ![CueArc 乐团排练界面。左半屏亮起，光点示范如何用左手提示木管进入，右侧显示速度与动作列表。](docs/images/orchestra-rehearsal.png)
+
+## 先指挥一首圆舞曲
+
+打开[网页版](https://james-chenyuhang987.github.io/CueArc/)，点「现场指挥 · 3/4 拍」→「开始指挥」，允许摄像头访问。手放在胸前，跟着光点打出「下沉、向外带、提腕回中」。16 秒的八小节圆舞曲结束后会自动结算，再点「开始指挥」就能重新挑战。
+
+| 版本 | 适合做什么 | 需要准备 |
+| --- | --- | --- |
+| 网页版 | 基础与进阶课程、考试、三种手势关卡、内置圆舞曲单手和双手指挥 | 支持摄像头和 Web Audio 的浏览器。伴奏已预先生成，无需安装或填写密钥。 |
+| 桌面版 | 完整教学与游戏，还能自己编曲、生成多轨、保存和导出项目、用手机指挥 | 下载对应系统的启动包。内置写谱可直接使用，AI 音乐模型需另外配置。 |
 
 ## 第一次可以怎么玩
 
@@ -15,7 +26,7 @@
 | 练习拍型 | 指挥体验 → 手势作曲 | 从 76 BPM 二拍开始，跟着编号完成四小节。也可选择三拍或四拍。 |
 | 指挥一场排练 | 手势作曲 → 乐团排练 | 先打四拍，再带声部进入，控制渐强和渐弱，最后收拍。 |
 | 挑战一首乐曲 | 手势作曲 → 曲目挑战 | 跟《华盛顿邮报进行曲》的真实录音打 6/8 拍，每小节挥两大拍，挑战八连击。 |
-| 指挥自己的作品 | 首页或指挥体验 → 创作与指挥 | 点金色按钮，跟着五步动画新建项目、安排配器、生成音轨、试听，再用摄像头或手机指挥。 |
+| 指挥自己的作品 | 桌面版 → 创作与指挥 | 点金色按钮，跟着五步动画新建项目、安排配器、生成音轨、试听，再用摄像头或手机指挥。 |
 
 **关卡需要摄像头才能计分。** 开始前可以先看动作预览、调整速度。在「设置 → 外观 → 挥拍尾焰」可试挥四种效果，默认使用冰蓝彗星。
 
@@ -23,11 +34,18 @@
 
 ## 快速开始
 
-### 已有启动包
+### 下载桌面版
 
-在 [GitHub Actions](https://github.com/James-chenyuhang987/CueArc/actions/workflows/release-build.yml) 中打开成功的构建，下载对应系统的产物并解压到能看到启动文件的目录。macOS 双击 `Start-CueArc.command`，Windows 双击 `Start-CueArc.bat`。启动后浏览器会打开本机页面。
+| 系统 | 下载启动包 | 完整解压后双击 |
+| --- | --- | --- |
+| macOS · Apple 芯片 | [CueArc-macOS.zip](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-macOS.zip) | `Start-CueArc.command` |
+| Windows · x64 | [CueArc-Windows.zip](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-Windows.zip) | `Start-CueArc.bat` |
 
-### 从源码运行
+启动包包含本地服务和音源，无需另装 Python 或 Node.js。运行期间保留终端窗口。升级前备份旧目录下的作品和个人配置，将新版本解压到独立目录。
+
+[下载中心与校验方法](https://github.com/James-chenyuhang987/CueArc-Releases) · [主仓库发布记录](https://github.com/James-chenyuhang987/CueArc/releases)
+
+### 从源码运行桌面版
 
 建议使用 Python 3.11+、Node.js 22 或 24 和 npm。先克隆项目，也可以在 GitHub 选择 **Code → Download ZIP**，解压后进入项目根目录。
 

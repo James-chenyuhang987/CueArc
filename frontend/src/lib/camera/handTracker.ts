@@ -14,9 +14,10 @@
  */
 import { FilesetResolver, HandLandmarker, type HandLandmarkerOptions, type HandLandmarkerResult } from "@mediapipe/tasks-vision";
 import { handPosture, type HandPosture } from "./handPosture";
+import { assetUrl } from "../site";
 
-const WASM_PATH = "/mediapipe/wasm";
-const MODEL_PATH = "/mediapipe/models/hand_landmarker.task";
+const WASM_PATH = assetUrl("mediapipe/wasm");
+const MODEL_PATH = assetUrl("mediapipe/models/hand_landmarker.task");
 
 /** An interrupted camera can stop calling onFrame without sending an empty result. */
 export const STALE_FRAME_MS = 350;

@@ -11,7 +11,7 @@ import { findLesson } from "../../lib/teaching/curriculum";
 import {
   EXAM_PIECES, GOOD_SCORE, PASS_SCORE, examBars, examDimensions, examDurationSec, type ExamPiece,
 } from "../../lib/teaching/exam";
-import { buildSpec } from "../../lib/teaching/piece";
+import { examSource } from "../../lib/teaching/pieceSources";
 import type { SessionScore } from "../../lib/teaching/scoring";
 import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
 import { useAppStore } from "../../state/store";
@@ -50,16 +50,7 @@ export function ExamPage() {
 
   // 选中哪一首就渲染哪一首。切曲目时上一首已经在缓存里，切回去是秒开。
   // 写谱的与真实曲目走的是两条不同的发起路径，但产出同形 —— 底下一律不分辨。
-  const piece = usePracticePiece(
-    selected.source.kind === "spec"
-      ? {
-          kind: "spec",
-          spec: buildSpec(selected.source.music, {
-            meter: selected.meter, bpm: selected.bpm, id: selected.id,
-          }),
-        }
-      : { kind: "repertoire", id: selected.source.id },
-  );
+  const piece = usePracticePiece(examSource(selected));
 
   // 环境检查是同步的，不用开摄像头就知道结果 —— 先把「这台机器根本不行」挡在前面
   const envProblem = !HandTracker.isSupported()

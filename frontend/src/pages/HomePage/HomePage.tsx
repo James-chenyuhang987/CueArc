@@ -4,6 +4,7 @@ import { ExperienceTutorial } from "../../components/ExperienceTutorial/Experien
 import { LESSONS, UNITS } from "../../lib/teaching/curriculum";
 import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import { LEVELS } from "../../lib/gestureMusic/levelChart";
+import { downloadsUrl, repositoryUrl, staticSite } from "../../lib/site";
 import { useAppStore } from "../../state/store";
 import styles from "./HomePage.module.css";
 
@@ -30,17 +31,17 @@ export function HomePage() {
   const openLesson = useAppStore((s) => s.openLesson);
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-web={staticSite}>
       <header className={styles.hero}>
         <div className={styles.heroText}>
-          <p className="eyebrow">拍弧 CueArc</p>
+          <p className="eyebrow">拍弧 CueArc{staticSite && " · 网页版"}</p>
           <h1 className={styles.title}>
             跟着光点学指挥，
             <br />
             挥手让乐队演奏。
           </h1>
           <p className={styles.lede}>
-            从第一拍开始练习，或做一首乐曲，亲手指挥它。
+            {staticSite ? "先看示范，或打开摄像头，指挥一段 16 秒的圆舞曲。" : "从第一拍开始练习，或做一首乐曲，亲手指挥它。"}
           </p>
           <div className={styles.heroActions}>
             <button
@@ -50,7 +51,8 @@ export function HomePage() {
             >
               从第一课开始
             </button>
-            <ExperienceTutorial />
+            {staticSite ? <button type="button" className={styles.concert}
+              onClick={() => setActivePage("output")}>现场指挥 · 3/4 拍</button> : <ExperienceTutorial />}
           </div>
         </div>
 
@@ -131,10 +133,13 @@ export function HomePage() {
           首页的助手入口。和右侧侧栏、课程页内嵌的是**同一段对话**（状态在 store 里）——
           在首页问完「这软件能做什么」，进到课程页接着追问，上下文是连着的。
         */}
-        <aside className={styles.askCard}>
+        {staticSite ? <aside className={styles.webLinks}>
+          <p>想创作自己的乐曲或用手机指挥？<a href={downloadsUrl}>下载桌面版 ↗</a></p>
+          <div><a href={repositoryUrl}>GitHub</a><a href={repositoryUrl + "/blob/main/THIRD_PARTY_NOTICES.md"}>素材与许可</a></div>
+        </aside> : <aside className={styles.askCard}>
           <p className="eyebrow">问助手</p>
           <AgentChat suggestions={SUGGESTIONS} maxHeight={300} />
-        </aside>
+        </aside>}
       </div>
     </div>
   );

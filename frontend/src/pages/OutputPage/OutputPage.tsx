@@ -17,6 +17,8 @@ import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
 import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
 import { createMeterTimeline, matchesTempo } from "../../lib/meter";
 import { useAppStore } from "../../state/store";
+import { staticSite } from "../../lib/site";
+import { webPerformance } from "../../lib/webPerformance";
 import styles from "./OutputPage.module.css";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -35,7 +37,7 @@ type PairMethod = "lan" | "tunnel";
 
 export function OutputPage() {
   const stage = useRef<HTMLDivElement>(null);
-  const project = useAppStore((s) => s.project);
+  const project = useAppStore((s) => staticSite ? webPerformance : s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
     hands, showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
@@ -43,7 +45,7 @@ export function OutputPage() {
     project?.meter_changes, project ? totalDuration(project) : 16, "once"), [project]);
 
   // 指挥方式现在是「设置」页的一项（见 lib/conductMode.ts），这一页只读它。
-  const mode = useAppStore((s) => s.conductMode);
+  const mode = useAppStore((s) => staticSite ? "camera" : s.conductMode);
   // 摄像头模式：交换双手职能（左撇子指挥）。教材明确说持棒手左右都可以。
   const [swapHands, setSwapHands] = useState(false);
   const [dualBeat, setDualBeat] = useState(false);
@@ -243,8 +245,8 @@ export function OutputPage() {
     <div className={styles.page} data-performing={running || showRecap}>
       <PageHeader
         eyebrow={project?.name || "CueArc"}
-        title="输出"
-        step="output"
+        title={staticSite ? "现场指挥" : "输出"}
+        step={staticSite ? undefined : "output"}
         meta={<span className="mono-chip">{project && durationLabel(totalDuration(project))} · {loadedCount} 件乐器就绪</span>}
       />
 
@@ -254,7 +256,8 @@ export function OutputPage() {
         <div className={styles.body}>
           <div className={styles.performance} ref={stage}>
             <div className={styles.stageTools}>
-              {!running && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
+              {!running && staticSite && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
+              {!running && !staticSite && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
                 <span>{meterSummary(project)}</span>
                 <b>安排换拍</b>
               </button>}
@@ -336,7 +339,7 @@ export function OutputPage() {
                     {failedTracks.length === 1 ? failedTracks[0] : failedTracks.length + " 条音轨"}未载入
                   </span> : modeLabel + (mode === "stage" ? ` · ${remoteCount} 台手机` : "")}
                 <button type="button" className={styles.modeLink} onClick={() => setActivePage("settings")}>
-                  更换指挥方式
+                  {staticSite ? "延迟校准" : "更换指挥方式"}
                 </button>
               </span>
             </div>

@@ -1,4 +1,5 @@
 import { demoTempo, type LessonStep } from "./lessonGuide";
+import { assetUrl } from "../site";
 import type { Meter } from "./patterns";
 
 export interface LessonFilm {
@@ -42,7 +43,7 @@ const pickups = {
 // Each marker is one large downstroke. The short rebound between markers is
 // kept in the clip so the learner can see the complete up/down gesture.
 const oneBeat: LessonFilm = {
-  src: "/assets/lesson-media/one-beat-generated.mp4",
+  src: assetUrl("assets/lesson-media/one-beat-generated.mp4"),
   focus: "一拍 · 一次落手",
   marks: [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]],
   // Each bar was rendered as exactly 60 frames at 60 fps. Keep a fixed

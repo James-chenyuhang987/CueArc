@@ -1,4 +1,6 @@
 拍弧 CueArc
+网页版 https://james-chenyuhang987.github.io/CueArc/
+新版下载 https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest
 Copyright (c) 2026 James Chen
 
 项目许可见 LICENSE。第三方声明见 THIRD_PARTY_NOTICES.md。
@@ -20,7 +22,7 @@ Copyright (c) 2026 James Chen
 「创作与指挥」按钮。点「连播五步」看演示，或从「新建项目」开始。
 
 内置曲目、教学、关卡和规则写谱无需模型密钥。分轨生成可使用 ACE-Step
-或在 config.env 中配置腾讯音乐天琴。已安装 ACE-Step 1.5 Base 的 Apple
+或在 config.env 中配置腾讯音乐天琴。已安装 ACE-Step 1.5 的 Apple
 芯片 Mac 可在进入生成页时自动加载模型。其他系统请先启动音乐服务。
 看到「已就绪」后再生成。「生成演示音频」使用合成音色。请勿分享含密钥的配置文件。
 

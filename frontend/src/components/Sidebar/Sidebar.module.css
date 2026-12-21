@@ -256,3 +256,16 @@
 .unitLabel[aria-expanded="true"]::after { content: "−"; }
 .unitLabel:hover, .unitLabel[aria-expanded="true"] { color: var(--accent); }
 .lesson { color: var(--ink-72); }
+.download {
+  font-size: 12px;
+  color: var(--accent);
+  padding: 10px 2px;
+  text-align: center;
+  border: 1px solid var(--accent-dim);
+  border-radius: 8px;
+  text-decoration: none;
+}
+.download:hover { background: var(--surface-2); }
+@media (max-width: 680px) {
+  .download { font-size: 11px; white-space: nowrap; }
+}

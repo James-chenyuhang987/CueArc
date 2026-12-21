@@ -22,7 +22,7 @@ on:
       - "M*"
 
 permissions:
-  contents: write # 发布 Release 需要
+  contents: read
 
 concurrency:
   group: release-build-${{ github.ref }}
@@ -148,10 +148,31 @@ jobs:
           path: dist-pkg/${{ matrix.artifact }}.zip
           if-no-files-found: error
 
-      # ---------- 打 tag 时发布到 Releases ----------
-      - name: Publish to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  # 两个平台均成功解压和启动后一起发布，避免先完成的一侧留下不完整的版本。
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
         with:
-          files: dist-pkg/*.zip
-          generate_release_notes: true
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: CueArc-*
+          merge-multiple: true
+          path: packages
+      - name: Publish both tested archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd packages
+          sha256sum CueArc-macOS.zip CueArc-Windows.zip > SHA256SUMS.txt
+          notes="../docs/releases/$TAG.md"
+          args=(--generate-notes)
+          if [[ -s "$notes" ]]; then args=(--notes-file "$notes"); fi
+          gh release create "$TAG" --verify-tag --title "拍弧 CueArc $TAG" "${args[@]}" \
+            CueArc-macOS.zip CueArc-Windows.zip SHA256SUMS.txt

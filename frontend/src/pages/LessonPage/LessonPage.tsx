@@ -18,7 +18,8 @@ import { recordScore } from "../../lib/teaching/progress";
 import { UNITS, rubricInfo, findLesson, LESSONS, type Lesson } from "../../lib/teaching/curriculum";
 import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import type { Meter } from "../../lib/teaching/patterns";
-import { buildSpec } from "../../lib/teaching/piece";
+import { lessonSource } from "../../lib/teaching/pieceSources";
+import { staticSite } from "../../lib/site";
 import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
 import { useAppStore } from "../../state/store";
 import styles from "./LessonPage.module.css";
@@ -77,11 +78,9 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   const practiceHeadingRef = useRef<HTMLHeadingElement>(null);
 
   // 常规拍型保留管弦乐。变速、分声部和曲子尚未就绪时用实时伴奏。
-  const orchestral = ["patterns", "two-beat", "three-beat", "upbeat-start"].includes(lesson.id);
-  const practice = usePracticePiece(orchestral
-    ? { kind: "spec", spec: buildSpec(lesson.music, { meter, bpm: lesson.bpm, id: lesson.id }) }
-    : null);
-  const useOrchestra = orchestral && bpm === lesson.bpm;
+  const source = lessonSource(lesson, meter);
+  const practice = usePracticePiece(source);
+  const useOrchestra = !!source && bpm === lesson.bpm;
   const lessons = lesson.study ? ADVANCED_LESSONS : LESSONS;
   const chapter = lesson.study ? "进阶教学" : UNITS[lesson.unit - 1].title;
   const catalog = lesson.study ? "teach-advanced" : "teach";
@@ -301,13 +300,13 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
               ))}
             </div>
           </details>
-          <details>
+          {!staticSite && <details>
             <summary>问课程助手</summary>
             <div className={styles.reading}>
               {hasAgentMessages && <button type="button" className={styles.clear} onClick={clearAgent}>清空对话</button>}
               <AgentChat suggestions={lessonQuestions(lesson)} maxHeight={280} />
             </div>
-          </details>
+          </details>}
         </div>
       </details>
 

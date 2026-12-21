@@ -18,6 +18,7 @@ import { SettingsPage } from "./pages/SettingsPage/SettingsPage";
 import { RemotePage } from "./pages/RemotePage/RemotePage";
 import { DebugConductPage } from "./pages/DebugConductPage/DebugConductPage";
 import { useAppStore } from "./state/store";
+import { staticSite } from "./lib/site";
 
 const PAGES = {
   home: HomePage,
@@ -26,12 +27,12 @@ const PAGES = {
   "teach-advanced": TeachPage,
   "teach-lesson": LessonPage,
   "teach-exam": ExamPage,
-  file: FilePage,
-  formation: FormationPage,
-  generate: GeneratePage,
-  browse: BrowsePage,
+  file: staticSite ? HomePage : FilePage,
+  formation: staticSite ? HomePage : FormationPage,
+  generate: staticSite ? HomePage : GeneratePage,
+  browse: staticSite ? HomePage : BrowsePage,
   output: OutputPage,
-  train: TrainPage,
+  train: staticSite ? HomePage : TrainPage,
   settings: SettingsPage,
 };
 
@@ -57,7 +58,7 @@ export function App() {
   // 写成 if (isDebugConduct()) 的话 Rollup 证明不了它恒为假，调试页会被打进生产包。
   if (import.meta.env.DEV && isDebugConduct()) return <DebugConductPage />;
 
-  if (window.location.pathname === "/remote" || new URLSearchParams(window.location.search).has("conduct")) {
+  if (!staticSite && (window.location.pathname === "/remote" || new URLSearchParams(window.location.search).has("conduct"))) {
     return <RemotePage />;
   }
 
@@ -71,8 +72,8 @@ export function App() {
         </div>
       </main>
       {/* 常驻在这一层：切页时对话不能丢，而且它不属于左侧任何一个一级导航 */}
-      <AgentPanel />
-      {import.meta.env.PROD && <UpdateNotice />}
+      {!staticSite && <AgentPanel />}
+      {!staticSite && import.meta.env.PROD && <UpdateNotice />}
     </div>
   );
 }
