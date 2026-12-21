@@ -160,7 +160,9 @@ def windows_install(artifact: str, folder: Path) -> Path:
 
 
 def main(artifact: str) -> None:
-    with tempfile.TemporaryDirectory(prefix="cuearc-") as tmp:
+    # NSIS runs the uninstaller from a temporary child process on Windows. Its
+    # directory handle can survive the parent process for a short time.
+    with tempfile.TemporaryDirectory(prefix="cuearc-", ignore_cleanup_errors=WINDOWS) as tmp:
         folder = Path(tmp)
         executable = windows_install(artifact, folder) if WINDOWS else mac_install(artifact, folder)
         package = (executable.parent / "resources/cuearc" if WINDOWS
@@ -200,7 +202,12 @@ def main(artifact: str) -> None:
             if WINDOWS:
                 uninstaller = executable.parent / "Uninstall CueArc.exe"
                 if uninstaller.is_file():
-                    subprocess.run([str(uninstaller), "/S"], check=True, timeout=120)
+                    subprocess.run([str(uninstaller), "/S"], cwd=folder, check=True, timeout=120)
+                    deadline = time.monotonic() + 30
+                    while executable.exists() and time.monotonic() < deadline:
+                        time.sleep(0.25)
+                    if executable.exists():
+                        raise ValueError("Windows uninstaller did not remove the desktop application")
 
 
 if __name__ == "__main__":

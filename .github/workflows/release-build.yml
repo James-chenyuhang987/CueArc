@@ -93,8 +93,25 @@ jobs:
       - name: Bundle fluidsynth (macOS)
         if: runner.os == 'macOS'
         continue-on-error: true
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_BOTTLE_SOURCE_FALLBACK: "1"
         run: |
-          brew install fluid-synth
+          # The bundled SF2 engine is always available. The optional FluidSynth
+          # renderer must not block installer creation on new Intel runners.
+          python3 - <<'PYTHON'
+          import os, signal, subprocess
+          if subprocess.call(["brew", "list", "--versions", "fluid-synth"]) != 0:
+              with subprocess.Popen(["brew", "install", "--force-bottle", "fluid-synth"],
+                                    start_new_session=True) as brew:
+                  try:
+                      result = brew.wait(timeout=120)
+                  except subprocess.TimeoutExpired:
+                      os.killpg(brew.pid, signal.SIGKILL)
+                      raise SystemExit("Optional FluidSynth bottle installation timed out")
+                  if result:
+                      raise SystemExit(result)
+          PYTHON
           python3 scripts/package/bundle_fluidsynth.py dist-deps/fluidsynth
 
       - name: Bundle fluidsynth (Windows)

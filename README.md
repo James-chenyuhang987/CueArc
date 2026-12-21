@@ -53,7 +53,7 @@
 | Mac · Intel 芯片 | [macOS Intel (.dmg)](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-macOS-x64.dmg) | 打开 DMG，将 CueArc 拖入「应用程序」，再双击打开。 |
 | Windows 10 / 11 · 64 位 | [Windows 安装程序 (.exe)](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-Windows-x64-Setup.exe) | 双击安装，完成后从桌面 CueArc 图标或开始菜单启动。 |
 
-安装包包含独立桌面窗口、本地服务和音源，无需另外安装浏览器、Python 或 Node.js。通过应用菜单「文件 → 打开作品与配置目录」可备份作品及个人配置。旧 ZIP 版升级方法和首次开启系统提示的处理方式见下载中心。
+Mac 需使用 macOS 14 或更新版本。安装包包含独立桌面窗口、本地服务和音源，无需另外安装浏览器、Python 或 Node.js。通过应用菜单「文件 → 打开作品与配置目录」可备份作品及个人配置。旧 ZIP 版升级方法和首次开启系统提示的处理方式见下载中心。
 
 [下载中心与校验方法](https://github.com/James-chenyuhang987/CueArc-Releases) · [主仓库发布记录](https://github.com/James-chenyuhang987/CueArc/releases)
 
