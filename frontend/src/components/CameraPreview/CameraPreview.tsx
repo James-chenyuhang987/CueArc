@@ -42,6 +42,7 @@ export function CameraPreview({
   quiet = false,
   showPosture = !quiet || !!source?.teachingHands,
 }: Props) {
+  const dualBeat = !!source?.dualBeat;
   const style = useTrail(s => s.style);
   const wrapRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -69,44 +70,100 @@ export function CameraPreview({
        切过去之后这块 canvas 会保持上一套主题的颜色直到下次重挂。 */
     const strict = source.teachingHands === "both" || source.teachingHands === "left";
     const leftOnly = source.teachingHands === "left";
-    const beatColors = source.teachingHands ? TRAIL_STYLES.comet : undefined;
+    const beatColors = source.teachingHands || dualBeat ? TRAIL_STYLES.comet : undefined;
     const readColors = () => ({
-      wave: (beatColors ?? TRAIL_STYLES[style]).core,
       expr: cssVar("--expr", "#6fd6c4"),
     });
     // 减少动态效果时保留当前位置和固定半径的拍点。
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     // 缓存镜像后的归一化坐标，让窗口缩放时仍能按新画幅绘制历史光迹和波纹。
-    const trail: TrailPoint[] = [];
+    const beatTrail = (palette: { core: string; glow: string }) => {
+      const trail: TrailPoint[] = [];
+      /**
+       * 波纹的**位置**取自拍点真正发生的那一刻，**动画时钟**却从我们看见它的那一刻
+       * 起算。两者必须分开：拐角要晚约 120ms 才确认，拿 `ictusAt` 当动画起点的话，
+       * 620ms 的波纹一出场就已经放完了五分之一，闪光更是只剩 80ms —— 看着像卡了一下。
+       */
+      const ripples: { x: number; y: number; shownAt: number }[] = [];
+      let lastFrameT = -Infinity;
+      let previousSide: string | null = null;
+      let seenIctusAt = 0;
+      let flashAt = 0;
+
+      /** 回查某个时刻手在哪 —— 用于把波纹画在拍点真正发生的位置上。 */
+      const positionAt = (t: number): TrailPoint | null => {
+        if (!trail.length) return null;
+        let best = trail[trail.length - 1];
+        let bestD = Math.abs(best.t - t);
+        for (const p of trail) {
+          const d = Math.abs(p.t - t);
+          if (d < bestD) {
+            best = p;
+            bestD = d;
+          }
+        }
+        return best;
+      };
+
+      return (ctx: CanvasRenderingContext2D, now: number, w: number, h: number, reduced: boolean,
+          side: "left" | "right" | null, t: number, point: TrailPoint | null, ictusAt: number) => {
+        if (!side || side !== previousSide) {
+          trail.length = 0;
+          ripples.length = 0;
+          flashAt = 0;
+          previousSide = side;
+        }
+        if (point && t !== lastFrameT) {
+          lastFrameT = t;
+          pushTrail(trail, point);
+        }
+
+        // ---- 新拍点 ----
+        if (ictusAt > 0 && ictusAt !== seenIctusAt) {
+          seenIctusAt = ictusAt;
+          flashAt = now;
+          const at = positionAt(ictusAt);
+          if (at) {
+            ripples.push({ x: at.x, y: at.y, shownAt: now });
+            if (ripples.length > MAX_RIPPLES) ripples.shift();
+          }
+        }
+        while (ripples.length && now - ripples[0].shownAt > RIPPLE_MS) ripples.shift();
+
+        // ---- 水波纹 ----
+        for (const r of ripples) {
+          const age = (now - r.shownAt) / RIPPLE_MS;
+          if (age < 0 || age > 1) continue;
+          // 先快后慢地铺开（1 - (1-t)³），像水面扩散而不是匀速放大的圆
+          const ease = 1 - Math.pow(1 - age, 3);
+          const radius = reduced ? RIPPLE_MAX_R * 0.55 : 6 + ease * RIPPLE_MAX_R;
+          // 同样要压得住视频画面，比在纯黑背景上该给的亮一截
+          const alpha = (1 - age) * 0.8;
+          ctx.strokeStyle = withAlpha(palette.core, alpha);
+          ctx.lineWidth = reduced ? 2 : 3 * (1 - age) + 0.8;
+          ctx.beginPath();
+          ctx.arc(r.x * w, r.y * h, radius, 0, Math.PI * 2);
+          ctx.stroke();
+          // 第二圈跟在后面一点，两圈才像涟漪，一圈像个光环
+          if (!reduced && ease > 0.22) {
+            ctx.strokeStyle = withAlpha(palette.core, alpha * 0.45);
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(r.x * w, r.y * h, 6 + (ease - 0.22) * RIPPLE_MAX_R, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        const flash = flashAt > 0 ? Math.max(0, 1 - (now - flashAt) / FLASH_MS) : 0;
+        if (side) drawMeteor(ctx, trail, now, w, h, style, reduced, flash, palette);
+      };
+    };
+    const drawBeat = beatTrail(beatColors ?? TRAIL_STYLES[style]);
+    const drawLeft = beatTrail(TRAIL_STYLES.stardust);
     const exprTrail: TrailPoint[] = [];
-    /**
-     * 波纹的**位置**取自拍点真正发生的那一刻，**动画时钟**却从我们看见它的那一刻
-     * 起算。两者必须分开：拐角要晚约 120ms 才确认，拿 `ictusAt` 当动画起点的话，
-     * 620ms 的波纹一出场就已经放完了五分之一，闪光更是只剩 80ms —— 看着像卡了一下。
-     */
-    const ripples: { x: number; y: number; shownAt: number }[] = [];
-    let lastFrameT = -Infinity;
-    let previousSide: string | null = null;
-    let seenIctusAt = 0;
-    let flashAt = 0;
     const leftCaption = postureCaption();
     const rightCaption = postureCaption();
-
-    /** 回查某个时刻手在哪 —— 用于把波纹画在拍点真正发生的位置上。 */
-    const positionAt = (t: number): TrailPoint | null => {
-      if (!trail.length) return null;
-      let best = trail[trail.length - 1];
-      let bestD = Math.abs(best.t - t);
-      for (const p of trail) {
-        const d = Math.abs(p.t - t);
-        if (d < bestD) {
-          best = p;
-          bestD = d;
-        }
-      }
-      return best;
-    };
 
     const draw = () => {
       const colors = readColors();
@@ -138,7 +195,8 @@ export function CameraPreview({
         ctx.fillRect(x - 4, h - 25, bar + 8, 13);
         ctx.fillStyle = source.calibration === "right" ? TRAIL_STYLES.comet.core : TRAIL_STYLES.stardust.core;
         ctx.fillRect(x, h - 21, bar * source.calibrationProgress, 5);
-        trail.length = exprTrail.length = ripples.length = 0;
+        exprTrail.length = 0;
+        drawBeat(ctx, now, w, h, reduced, null, now, null, 0);
         return;
       }
       const raw = source.lastFrame;
@@ -147,59 +205,15 @@ export function CameraPreview({
       const exprHand = frame ? (swapHands ? frame.right : frame.left) : null;
       const beatHand = source.requiresBeatHand ? primaryHand : primaryHand ?? exprHand;
       const side = !beatHand ? null : beatHand === frame?.right ? "right" : "left";
-      if (!side || side !== previousSide) {
-        trail.length = 0;
-        ripples.length = 0;
-        flashAt = 0;
-        previousSide = side;
-      }
-      if (beatHand && frame && side && beatHand === raw?.[side] && frame.t !== lastFrameT) {
-        lastFrameT = frame.t;
-        pushTrail(trail, { x: 1 - beatHand.x, y: beatHand.y, t: frame.t });
-      }
-
-      // ---- 新拍点 ----
-      const ictusAt = source.model.lastIctusAt;
-      if (ictusAt > 0 && ictusAt !== seenIctusAt) {
-        seenIctusAt = ictusAt;
-        flashAt = now;
-        const at = positionAt(ictusAt);
-        if (at) {
-          ripples.push({ x: at.x, y: at.y, shownAt: now });
-          if (ripples.length > MAX_RIPPLES) ripples.shift();
-        }
-      }
-      while (ripples.length && now - ripples[0].shownAt > RIPPLE_MS) ripples.shift();
-
-      // ---- 水波纹 ----
-      for (const r of ripples) {
-        const age = (now - r.shownAt) / RIPPLE_MS;
-        if (age < 0 || age > 1) continue;
-        // 先快后慢地铺开（1 - (1-t)³），像水面扩散而不是匀速放大的圆
-        const ease = 1 - Math.pow(1 - age, 3);
-        const radius = reduced ? RIPPLE_MAX_R * 0.55 : 6 + ease * RIPPLE_MAX_R;
-        // 同样要压得住视频画面，比在纯黑背景上该给的亮一截
-        const alpha = (1 - age) * 0.8;
-        ctx.strokeStyle = withAlpha(colors.wave, alpha);
-        ctx.lineWidth = reduced ? 2 : 3 * (1 - age) + 0.8;
-        ctx.beginPath();
-        ctx.arc(r.x * w, r.y * h, radius, 0, Math.PI * 2);
-        ctx.stroke();
-        // 第二圈跟在后面一点，两圈才像涟漪，一圈像个光环
-        if (!reduced && ease > 0.22) {
-          ctx.strokeStyle = withAlpha(colors.wave, alpha * 0.45);
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(r.x * w, r.y * h, 6 + (ease - 0.22) * RIPPLE_MAX_R, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-
-      const flash = flashAt > 0 ? Math.max(0, 1 - (now - flashAt) / FLASH_MS) : 0;
-      if (beatHand) drawMeteor(ctx, trail, now, w, h, style, reduced, flash, beatColors);
+      const t = frame?.t ?? now;
+      drawBeat(ctx, now, w, h, reduced, side, t, beatHand && side && beatHand === raw?.[side]
+        ? { x: 1 - beatHand.x, y: beatHand.y, t } : null, source.beatTime("right"));
 
       // 左手专项和双手练习使用同款尾焰的暖金配色。自由指挥保留原来的小点。
-      if (strict) {
+      if (dualBeat) {
+        drawLeft(ctx, now, w, h, reduced, exprHand ? "left" : null, t,
+          exprHand ? { x: 1 - exprHand.x, y: exprHand.y, t } : null, source.beatTime("left"));
+      } else if (strict) {
         if (exprHand && frame) {
           if (exprHand === raw?.left || exprHand === raw?.right) {
             pushTrail(exprTrail, { x: 1 - exprHand.x, y: exprHand.y, t: frame.t });
@@ -283,7 +297,7 @@ export function CameraPreview({
       const ctx = canvas?.getContext("2d");
       if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [source, swapHands, sceneRegion, style, quiet, showPosture]);
+  }, [source, swapHands, dualBeat, sceneRegion, style, quiet, showPosture]);
 
   return (
     <div className={styles.wrap} ref={wrapRef} style={{ height }} data-auto-height={height === undefined} data-scene={!!sceneRegion || undefined}>

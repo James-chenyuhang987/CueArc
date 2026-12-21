@@ -84,7 +84,7 @@
   .handCard { gap: 2px; }
   .handCard b { font-size: 10px; }
 }
-@container (max-width: 455px) and (min-height: 318px) {
+@container (max-width: 485px) and (min-height: 318px) {
   .guide { width: calc(100% - 12px); padding: 6px 8px; }
   .section { display: block; }
   .patternRow canvas { height: 68px !important; }
@@ -101,4 +101,37 @@
   .handVisual, .handCard em { display: none; }
   .change { padding-block: 1px; }
   .patternRow canvas { height: 52px !important; }
+}
+
+.guide[data-dual=true] .patternRow { gap: 0; }
+.guide[data-dual=true] .beatReadout { text-align: center; min-width: 64px; }
+.pair {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px;
+  margin-top: 6px; text-align: center;
+}
+.pair .handCard { justify-content: center; gap: 2px; }
+.pair .handVisual { width: 30px; height: 30px; }
+.pair .handCard:first-child > * { color: var(--beat-left); }
+.pair .handCard:nth-child(2) > * { color: var(--beat-right); }
+.pair > span { grid-column: 1 / -1; font-size: 11px; color: var(--ink-72); }
+@container (max-width: 705px) or (max-height: 390px) {
+  .pair > span { display: none; }
+  .pair .handVisual { width: 22px; height: 22px; }
+  .pair .handCard b { font-size: 10px; }
+  .guide[data-dual=true] .beatReadout { min-width: 52px; font-size: 10px; }
+}
+@container (max-width: 470px) and (max-height: 317px) {
+  .guide[data-dual=true] { width: 54%; }
+  .pair .handVisual { display: none; }
+  .pair .handCard { white-space: nowrap; }
+}
+@container (max-height: 310px) {
+  .pair { margin-top: 2px; }
+}
+@container (max-width: 310px) and (max-height: 317px) {
+  .guide[data-dual=true] { width: 54%; padding: 4px; }
+  .guide[data-dual=true] .time { display: none; }
+  .guide[data-dual=true] .patternRow { flex-wrap: wrap; }
+  .guide[data-dual=true] .beatReadout { order: -1; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .pair { gap: 2px; }
 }

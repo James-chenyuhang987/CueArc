@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Instrument, Project, Take } from "../src/lib/api";
-import { currentTake, projectSteps, resumeStep, stepDestination, trackChange, trackCount } from "../src/lib/projectFlow";
+import { currentTake, modelTracks, projectSteps, resumeStep, stepDestination, trackChange, trackCount } from "../src/lib/projectFlow";
 
 const take: Take = {
   take_id: "v1", created_at: "", audio_file: "voice.wav", url: "/voice.wav",
@@ -77,4 +77,17 @@ test("keep existing recordings playable while explaining changes to timing or ar
   assert.equal(trackChange(p, recorded), "formation");
   assert.equal(trackChange(p, null), null);
   assert.equal(trackCount(p), 1);
+});
+
+test("only current model tracks join the version switch and the new phrasing supersedes older settings", () => {
+  const model: Take = { ...take, task_type_used: "text2music", created_at: "2026-12-19", params: { bpm: 76 } };
+  const aligned = { ...model, ensemble_file: "v1.ensemble.wav" };
+  const song = project({ ...violin, takes: [aligned] }, cello,
+    { ...violin, takes: [{ ...model, task_type_used: "demo" }] },
+    { ...violin, takes: [{ ...model, params: { bpm: 97 } }] }, violin);
+  assert.deepEqual(modelTracks(song), [aligned]);
+  song.formation = { updated_at: "2026-12-20" } as Project["formation"];
+  assert.equal(trackChange(song, model), "formation");
+  assert.equal(trackChange(song, aligned), null);
+  assert.equal(trackChange({ ...song, bpm: 88 }, aligned), "settings");
 });

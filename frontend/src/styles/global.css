@@ -27,6 +27,8 @@
   --surface-2: #2c2519;
   --surface-3: #382f1f;
   --accent: #7cb2e8;
+  --beat-left: #f1bf66;
+  --beat-right: #72d3ff;
   --accent-dim: #4d6f96;
   --wine: #b8453a;
   --ink: #f3eddd;
@@ -134,6 +136,8 @@
   --surface-2: #e9e3d5;
   --surface-3: #ddd5c2;
   --accent: #1b6aa8;
+  --beat-left: #915312;
+  --beat-right: #085d94;
   --accent-dim: #5c7f9e;
   --wine: #a0362b;
   --ink: #1b1811;

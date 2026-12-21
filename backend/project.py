@@ -10,6 +10,7 @@ generate/regenerate/repaint 都追加一个新 take，不覆盖旧的），curre
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -119,6 +120,30 @@ def normalize_durations(sections: list[dict], total: float) -> list[dict]:
     return sections
 
 
+def model_tracks(project: dict):
+    """只有选中且符合当前时间轴的模型声部参与合拍。"""
+    for inst in project.get("instruments", []):
+        for take in inst.get("takes", []):
+            if (take["take_id"] == inst.get("current_take_id")
+                    and take.get("task_type_used") in ("text2music", "lego", "repaint")
+                    and meter.matches(project, take.get("params") or {})):
+                yield inst, take
+
+
+def ensemble_name(project: dict, inst: dict, take: dict) -> str:
+    """构型或声部参与度变动时使用新 URL，浏览器不能沿用旧的力度曲线。"""
+    sections = (project.get("formation") or {}).get("sections") or []
+    # 空参与度与全 1 等价。保存编辑器补齐的默认值时，保留现有合拍版和降噪选择。
+    weights = [float(v) for v in inst.get("participation") or []]
+    weights += [1.] * (len(sections) - len(weights))
+    plan = [2, project["bpm"], project["key"], total_duration(project), project["time_signature"],
+            project.get("meter_changes") or [], inst["library_key"], inst.get("role"),
+            weights, [[float(s["duration"]), s.get("shape") or "flat", float(s.get("intensity", .6)),
+                       bool(s.get("is_climax"))] for s in sections]]
+    version = hashlib.blake2s(json.dumps(plan, sort_keys=True).encode(), digest_size=8).hexdigest()
+    return f"{take['take_id']}.{version}.ensemble.wav"
+
+
 def _align_takes(project: dict, previous: float, seconds: float) -> bool:
     """只让同长度的版本参与参考、合奏和指挥。切回原时长时恢复对应版本。"""
     changed = False
@@ -130,12 +155,6 @@ def _align_takes(project: dict, previous: float, seconds: float) -> bool:
         in_time = []
         for take in takes:
             params = take.setdefault("params", {})
-            if take.get("noise_reduced"):
-                # 只复制了原件的旧项目仍可播放，再次打开降噪时会重建副本。
-                folder = takes_dir(project["project_id"], inst["id"])
-                if not (folder / playback_file(take)).is_file():
-                    take["noise_reduced"] = False
-                    changed = True
             # 早期局部重绘未记时长。首次改长度前补记，避免随后把短音轨当成长音轨。
             if not isinstance(params.get("duration"), (int, float)):
                 # 有些旧项目已经改过时长，重绘版没有元数据时优先取 WAV 文件头。
@@ -160,6 +179,29 @@ def _align_takes(project: dict, previous: float, seconds: float) -> bool:
         if current not in matching and (current or matching):
             inst["current_take_id"] = matching[-1] if matching else None
             changed = True
+    # 缺失副本、换了构型或还没有备齐一组时，整组使用原版，禁止两种版本混播。
+    active = list(model_tracks(project))
+    if any(t.get("ensemble_file") for _, t in active) and (
+        project.get("ensemble_enabled") is False or any(
+            take.get("ensemble_file") != ensemble_name(project, inst, take)
+            or not (takes_dir(project["project_id"], inst["id"]) / take["ensemble_file"]).is_file()
+            for inst, take in active
+        )
+    ):
+        for _, take in active:
+            take.pop("ensemble_file", None)
+        changed = True
+    for inst in project.get("instruments", []):
+        for take in inst.get("takes", []):
+            if not (take.get("noise_reduced") or take.get("ensemble_file")):
+                continue
+            folder = takes_dir(project["project_id"], inst["id"])
+            if take.get("ensemble_file") and not (folder / take["ensemble_file"]).is_file():
+                take.pop("ensemble_file")
+                changed = True
+            if take.get("noise_reduced") and not (folder / playback_file(take)).is_file():
+                take["noise_reduced"] = False
+                changed = True
     return changed
 
 
@@ -168,6 +210,31 @@ def remember_blueprint(project: dict, blueprint: dict) -> None:
     key = json.dumps([blueprint.get("exact_duration"), blueprint.get("bpm"),
                       blueprint.get("time_signature"), blueprint.get("meter_changes") or []], sort_keys=True)
     project.setdefault("previous_blueprints", {})[key] = blueprint
+
+
+def _complete_section_plan(project: dict, formation: dict) -> None:
+    """只保存过段落的项目沿用已有配器和拍表，不套用会改变原曲的编配模板。"""
+    g = formation.setdefault("global", {})
+    for key in ("bpm", "key", "time_signature", "meter_changes", "meter_edited"):
+        if key in project:
+            g.setdefault(key, project[key])
+    g.setdefault("global_prompt", project.get("style_description", ""))
+    formation.setdefault("warnings", [])
+    sections = formation.get("sections") or []
+    for i, section in enumerate(sections):
+        section.setdefault("id", f"section-{i + 1}")
+        section.setdefault("label", f"第 {i + 1} 段")
+        section.setdefault("kind", "main")
+        section.setdefault("shape", "flat")
+        section.setdefault("intensity", .6)
+        section.setdefault("is_climax", False)
+    parts = []
+    for inst in project.get("instruments", []):
+        part = {k: inst[k] for k in ("id", "library_key", "display_name", "role", "family", "tier") if k in inst}
+        weights = (inst.get("participation") or [])[:len(sections)]
+        part["participation"] = weights + [1.] * (len(sections) - len(weights))
+        parts.append(part)
+    formation["instruments"] = parts
 
 
 def set_duration(project: dict, seconds: float) -> bool:
@@ -188,8 +255,12 @@ def set_duration(project: dict, seconds: float) -> bool:
             source.update(time_signature=ts, meter_changes=timeline)
             changed = True
 
-    align_meter(project)
     formation = project.get("formation")
+    # 先继承原始换拍时间，两张拍表各自只按新时长缩放一次。
+    if formation and formation.get("sections") and formation.get("instruments") is None:
+        _complete_section_plan(project, formation)
+        changed = True
+    align_meter(project)
     if formation:
         g = formation.setdefault("global", {})
         align_meter(g)
@@ -461,7 +532,16 @@ def add_instrument(project: dict, library_key: str, display_name: Optional[str] 
 def add_take(project: dict, instrument_id: str, audio_bytes: bytes,
              task_type_used: str, params: dict) -> dict:
     """写入一次新生成的音频作为该乐器的最新 take，并设为 current。"""
-    instrument = get_instrument(project, instrument_id)
+    take = write_take(project, instrument_id, audio_bytes, task_type_used, params)
+    merge_take(project["project_id"], instrument_id, take)
+    attach_take(project, instrument_id, take)
+    return take
+
+
+def write_take(project: dict, instrument_id: str, audio_bytes: bytes,
+               task_type_used: str, params: dict) -> dict:
+    """只落盘模型原件。需要合拍的版本等整组准备完再更新项目索引。"""
+    get_instrument(project, instrument_id)
     take_id = _short_id()
     d = takes_dir(project["project_id"], instrument_id)
     d.mkdir(parents=True, exist_ok=True)
@@ -471,25 +551,26 @@ def add_take(project: dict, instrument_id: str, audio_bytes: bytes,
     params = {"duration": total_duration(project), "bpm": project["bpm"],
               "time_signature": project["time_signature"], "meter_changes": project.get("meter_changes") or [],
               **params}
-    take = {
+    return {
         "take_id": take_id,
         "created_at": _now(),
         "audio_file": audio_file,
         "task_type_used": task_type_used,
         "params": params,
     }
-    try:
-        _merge_take(project["project_id"], instrument_id, take)
-    except Exception:
-        (d / audio_file).unlink(missing_ok=True)
-        raise
-    instrument["takes"].append(take)
+
+
+def attach_take(project: dict, instrument_id: str, take: dict) -> None:
+    """仅更新传入的项目快照。旧设置下完成的音轨只归档，不抢走当前选择。"""
+    inst = get_instrument(project, instrument_id)
+    inst["takes"] = [t for t in inst["takes"] if t.get("take_id") != take["take_id"]]
+    inst["takes"].append(take)
+    params = take["params"]
     if math.isclose(total_duration(project), params["duration"], abs_tol=1e-4) and meter.matches(project, params):
-        instrument["current_take_id"] = take_id
-    return take
+        inst["current_take_id"] = take["take_id"]
 
 
-def _merge_take(project_id: str, instrument_id: str, take: dict) -> None:
+def merge_take(project_id: str, instrument_id: str, take: dict) -> None:
     """把这一条 take 合并进**磁盘上最新的**项目。
 
     为什么不能直接 `save_project(project)`：生成一条要几秒到几十秒，这期间用户
@@ -500,20 +581,19 @@ def _merge_take(project_id: str, instrument_id: str, take: dict) -> None:
     另一个方向同样要防：生成期间这件乐器被删了，整体覆盖会把它连同 takes 一起
     复活。找不到乐器时抛出异常，让调用方清理 WAV 并终止分谱写入。
     """
-    fresh = load_project(project_id)
-    inst = get_instrument(fresh, instrument_id)
-    inst["takes"] = [t for t in inst["takes"] if t.get("take_id") != take["take_id"]]
-    inst["takes"].append(take)
-    if (math.isclose(total_duration(fresh), take["params"]["duration"], abs_tol=1e-4)
-            and meter.matches(fresh, take["params"])):
-        inst["current_take_id"] = take["take_id"]
-    save_project(fresh)
+    try:
+        fresh = load_project(project_id)
+        attach_take(fresh, instrument_id, take)
+        save_project(fresh)
+    except Exception:
+        (takes_dir(project_id, instrument_id) / take["audio_file"]).unlink(missing_ok=True)
+        raise
 
 
 def update_take_params(project_id: str, instrument_id: str, take_id: str, **params) -> None:
     """给已经落盘的某条 take 补几个 params 字段。
 
-    存在的理由和 `_merge_take` 一样：调用方手上的 `project` 可能已经过期，
+    存在的理由和 `merge_take` 一样：调用方手上的 `project` 可能已经过期，
     为了补一个字段而整体覆盖，代价是抹掉别人这期间写进去的东西。
     """
     if not params:
@@ -532,7 +612,7 @@ def update_take_params(project_id: str, instrument_id: str, take_id: str, **para
 
 def playback_file(take: dict) -> str:
     """音轨原件始终由 audio_file 指向，播放和生成参考共用同一份选择。"""
-    name = take["audio_file"]
+    name = take.get("ensemble_file") or take["audio_file"]
     return Path(name).stem + ".clean.wav" if take.get("noise_reduced") else name
 
 

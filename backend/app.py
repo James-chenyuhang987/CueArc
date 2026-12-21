@@ -224,7 +224,7 @@ async def _health(*, start: bool = False):
         "acestep_state": ace_state,
         "generation_backend": GENERATION_BACKEND.strip().lower(),
         "generation_backend_ready": active_ok,
-        "capabilities": backend_capabilities(),
+        "capabilities": backend_capabilities(model=ace_status.get("loaded_model")),
         # 符号乐谱模式（generation_mode="score"）用哪个作曲器、哪个渲染器。
         # 和上面那套是两个维度：上面按环境变量选服务，这个按项目选流水线。
         "score": {**renderlib.renderer_status(), **composerlib.composer_status()},
@@ -567,6 +567,11 @@ class AddInstrumentRequest(BaseModel):
 class GenerateInstrumentRequest(BaseModel):
     lora_path: Optional[str] = None
     demo: bool = False
+
+
+class EnsembleRequest(BaseModel):
+    enabled: bool
+    take_ids: list[str]
 
 
 class NoiseReductionRequest(BaseModel):
@@ -1114,6 +1119,8 @@ async def export_project_endpoint(project_id: str):
         for inst in project["instruments"]:
             for take in inst["takes"]:
                 files = [take["audio_file"]]
+                if take.get("ensemble_file"):
+                    files.append(take["ensemble_file"])
                 if take.get("noise_reduced"):
                     files.append(projectlib.playback_file(take))
                 for name in files:
@@ -1187,9 +1194,7 @@ async def remove_instrument_endpoint(project_id: str, instrument_id: str):
 @app.post("/api/projects/{project_id}/instruments/{instrument_id}/generate")
 async def generate_instrument_endpoint(project_id: str, instrument_id: str,
                                         req: GenerateInstrumentRequest):
-    """一次点击 = 一段单乐器音频。同一接口同时服务"首次生成"和"regenerate"：
-    项目里第一件有 take 的乐器走 text2music，其余的都用 lego 参照当前已生成
-    的其它乐器（regenerate 时会排除自己，所以永远参照"除自己外的最新状态"）。"""
+    """生成或重做一条声部，返回当前播放版本。"""
     try:
         project = projectlib.load_project(project_id)
     except FileNotFoundError:
@@ -1209,7 +1214,7 @@ async def generate_instrument_endpoint(project_id: str, instrument_id: str,
             logger.exception("score generation failed: %s", e)
             raise HTTPException(status_code=500, detail=str(e))
         take = dict(take)
-        take["url"] = _take_url(project_id, instrument_id, take["audio_file"])
+        take["url"] = _take_url(project_id, instrument_id, projectlib.playback_file(take))
         return take
 
     lora_path = _validate_adapter_choice(req.lora_path)
@@ -1229,8 +1234,22 @@ async def generate_instrument_endpoint(project_id: str, instrument_id: str,
         await backend.close()
 
     take = dict(take)
-    take["url"] = _take_url(project_id, instrument_id, take["audio_file"])
+    take["url"] = _take_url(project_id, instrument_id, projectlib.playback_file(take))
     return take
+
+
+@app.post("/api/projects/{project_id}/ensemble")
+async def ensemble_endpoint(project_id: str, req: EnsembleRequest):
+    try:
+        project = await project_gen.set_ensemble(project_id, req.enabled, req.take_ids)
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(404, "找不到项目或原音轨，请重新打开项目。")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except (OSError, RuntimeError):
+        logger.exception("ensemble preparation failed")
+        raise HTTPException(500, "合拍处理失败，已保留原音轨。请检查音频文件后重试。")
+    return _serialize_project(project)
 
 
 @app.post("/api/projects/{project_id}/instruments/{instrument_id}/noise-reduction")
@@ -1279,7 +1298,7 @@ async def repaint_instrument_endpoint(project_id: str, instrument_id: str,
             logger.exception("score repaint failed: %s", e)
             raise HTTPException(status_code=500, detail=str(e))
         take = dict(take)
-        take["url"] = _take_url(project_id, instrument_id, take["audio_file"])
+        take["url"] = _take_url(project_id, instrument_id, projectlib.playback_file(take))
         return take
 
     lora_path = _validate_adapter_choice(req.lora_path)
@@ -1305,7 +1324,7 @@ async def repaint_instrument_endpoint(project_id: str, instrument_id: str,
         await backend.close()
 
     take = dict(take)
-    take["url"] = _take_url(project_id, instrument_id, take["audio_file"])
+    take["url"] = _take_url(project_id, instrument_id, projectlib.playback_file(take))
     return take
 
 

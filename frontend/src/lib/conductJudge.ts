@@ -3,7 +3,7 @@ import { lessonPointAt } from "./teaching/wristPatterns";
 import { liveConfirmationMs } from "./camera/ictusDetector";
 
 export type Grade = "perfect" | "hit" | "miss";
-export const gradeText = { perfect: "完美", hit: "中等命中", miss: "未命中" } as const;
+export const gradeText = { perfect: "完美", hit: "命中", miss: "未命中" } as const;
 const corrections = {
   "偏早": "晚一点落手，和光点一起触底。",
   "偏晚": "提前抬腕，让手和光点一起落下。",

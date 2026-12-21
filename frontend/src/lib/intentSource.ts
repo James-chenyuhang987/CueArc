@@ -30,7 +30,8 @@ export interface IntentSource {
   /** 摄像头有独立的拍点确认和原始拐点时刻。手机使用传感器脉冲上升沿。 */
   onSample?(cb: (sample: ConductSample) => void): void;
   /** 换手或移出识别范围时，停止判定上一条轨迹。 */
-  onTrackingReset?(cb: () => void): void;
+  onTrackingReset?(cb: (side?: "left" | "right") => void): void;
+  readonly dualBeat?: boolean;
   /** 这个源需要项目的基准速度才能算 tempoRatio。 */
   setBaseBpm(bpm: number): void;
 }

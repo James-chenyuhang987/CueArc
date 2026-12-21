@@ -22,7 +22,7 @@
 .recap h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .recap header span { color: #c9d1df; font-size: 13px; }
 .recap button {
-  width: 32px; height: 32px; margin: 0 -6px 0 auto;
+  width: 32px; height: 32px; margin: 0 0 0 auto;
   display: grid; place-items: center; border: none; border-radius: 50%;
   background: none; color: #ced5df;
 }
@@ -80,4 +80,51 @@
   .bar { margin-block: 4px; }
   .streak, .totals { font-size: 12px; }
   .streak strong, .totals b { font-size: 15px; }
+}
+
+.recap[data-paired=true] { width: min(660px, 100%); }
+.recap .switchResult {
+  width: auto; margin: 0; color: #ffdc88; border: 1px solid #ffdc8860;
+  font-size: 12px; padding-inline: 9px; border-radius: 8px;
+}
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 10px; }
+.pair > div { --hand: #f1bf66; }
+.pair > div:last-child { --hand: #72d3ff; }
+.pair h3 { font-size: 14px; color: var(--hand); margin: 0; }
+.pair .dial { width: 82px; color: var(--hand); }
+.pair .dial strong { font-size: 30px; }
+.pair .body { gap: 10px; margin-block: 8px 12px; }
+.pair .totals { font-size: 11px; }
+.pair .totals b { font-size: 14px; }
+.pair .bar { margin-block: 7px; }
+.pair p { font-size: 13px; padding-top: 8px; }
+@container (max-width: 590px) {
+  .pair { gap: 10px; }
+  .pair .body { flex-direction: column; gap: 3px; margin-block: 4px; }
+  .pair .detail { width: 100%; }
+  .pair .streak, .pair h3 { text-align: center; font-size: 12px; }
+  .pair .streak strong { font-size: 16px; }
+  .pair .totals span { display: grid; justify-items: center; }
+  .pair .totals b { margin: 0; }
+  .pair .dial { width: 68px; }
+  .pair .dial strong { font-size: 24px; }
+  .pair p { font-size: 11px; }
+}
+@container (max-height: 300px) {
+  .pair { margin-top: 3px; }
+  .pair .dial { width: 60px; }
+  .pair .dial strong { font-size: 21px; }
+  .pair .body { margin-block: 3px; }
+  .pair p { padding-top: 4px; font-size: 11px; }
+  .pair .bar { display: none; }
+}
+@container (min-width: 350px) and (max-height: 255px) {
+  .pair .body { flex-direction: row; gap: 6px; }
+  .pair .dial { width: clamp(46px, 13cqw, 62px); }
+  .pair .dial strong { font-size: 18px; }
+  .pair .streak, .pair .totals { font-size: 10px; }
+  .pair .streak strong, .pair .totals b { font-size: 12px; }
+  .pair .totals span { white-space: nowrap; }
+  .pair h3 { font-size: 11px; }
+  .pair p { font-size: 10px; line-height: 1.35; }
 }

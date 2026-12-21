@@ -15,6 +15,7 @@ interface Props {
   timeline: MeterTimeline;
   running: boolean;
   swapHands: boolean;
+  dualBeat: boolean;
   calibration: number;
   sections?: FormationSection[];
   expressionResult: ExpressionResult | null;
@@ -30,7 +31,7 @@ const cues = {
 // 音频排程和延迟补偿可能让第一拍晚于点击时间。等听到第一拍再触发闪光。
 const waiting = { seconds: -Infinity, rate: 1 };
 
-export function ConductGuide({ timeline, running, sections, swapHands, calibration, expressionResult }: Props) {
+export function ConductGuide({ timeline, running, sections, swapHands, dualBeat, calibration, expressionResult }: Props) {
   const [clock, setClock] = useState(waiting);
   useEffect(() => {
     if (!running) { setClock(waiting); return; }
@@ -73,17 +74,22 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
   const note = pickup ? "保持回弹，等第一拍再落手。"
     : meter === 1 && timeSignature !== "3/8" ? "每小节轻点一次，顺势回弹。" : beating.notes[beating.focus];
   const tilt = landingMeter ? (guidePointAt(meter, beat, landingMeter).x - .5) * 22 : beating.tilt;
+  const pattern = (left: boolean) => (
+    <BeatPatternDemo meter={meter} bpm={pulseBpm} playing={audible} beat={beat}
+      paired={dualBeat} mirrored={left} synchronized compact height={82} landingMeter={landingMeter} pulseId={motionSerial} />
+  );
+  const cue = pickup ? "抬腕预备" : cues[meter][pulse.inBar - 1];
 
   return (
-    <aside className={styles.guide} aria-label="根据当前乐曲生成的指挥指导" data-meter={timeSignature} data-beat={pickup ? "prepare" : pulse.inBar}>
+    <aside className={styles.guide} aria-label="根据当前乐曲生成的指挥指导" data-dual={dualBeat}
+      data-meter={timeSignature} data-beat={pickup ? "prepare" : pulse.inBar}>
       <div className={styles.head}>
-        <span className={styles.kicker}>实时指导</span>
+        <span className={styles.kicker}>{dualBeat ? "双手同步" : "实时指导"}</span>
         <span className={styles.section}>{section?.label ?? "稳定打拍"}</span>
         <span className={styles.time}>{clockTime(Math.floor(seconds))} / {clockTime(timeline.duration)}</span>
       </div>
       <div className={styles.patternRow}>
-        <BeatPatternDemo meter={meter} bpm={pulseBpm} playing={audible} beat={beat}
-          mirrored={swapHands} synchronized compact height={82} landingMeter={landingMeter} pulseId={motionSerial} />
+        {pattern(dualBeat || swapHands)}
         <div className={styles.beatReadout}>
           <strong>{timeSignature}</strong>
           <span>{pickup ? "预备下一拍" : `第 ${pulse.inBar} / ${meter} ${grouping ? "大拍" : "拍"}`}</span>
@@ -91,6 +97,7 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
             <span key={index}>{index > 0 && "+"}<b aria-current={pulse.inBar === index + 1 ? "step" : undefined}>{count}</b></span>
           ))}</small>}
         </div>
+        {dualBeat && pattern(false)}
       </div>
       <div className={styles.measure} aria-hidden="true" data-pickup={pickup}>
         {strokes.map(({ current, length, progress }, i) => (
@@ -106,11 +113,18 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
           <b>{preparing ? Math.ceil(next.remaining / clock.rate) + " 秒后" : clockTime(next.at)} → {next.signature}</b>
         </div>
       )}
-      <div className={styles.hands}>
+      {dualBeat ? <div className={styles.pair}>
+        {[true, false].map(left => <div key={String(left)} className={styles.handCard}>
+          <div className={styles.handVisual}><HandShapeDiagram curl={beating.curl} left={left} tilt={tilt}
+            spread={beating.spread} highlight={beating.focus} /></div>
+          <b>{left ? "左手" : "右手"} · {cue}</b>
+        </div>)}
+        <span>{note}</span>
+      </div> : <div className={styles.hands}>
         <div className={styles.handCard}>
           <div className={styles.handVisual}><HandShapeDiagram curl={beating.curl} left={swapHands} tilt={tilt}
             spread={beating.spread} highlight={beating.focus} /></div>
-          <div><b>{swapHands ? "左手" : "右手"} · {pickup ? "抬腕预备" : cues[meter][pulse.inBar - 1]}<em> · {pickup || meter === 1 ? "指尖放松" : beating.cue}</em></b><span>{note}</span></div>
+          <div><b>{swapHands ? "左手" : "右手"} · {cue}<em> · {pickup || meter === 1 ? "指尖放松" : beating.cue}</em></b><span>{note}</span></div>
         </div>
         <div className={styles.handCard}>
           <div className={styles.handVisual} data-mirror={swapHands}><HandProfile pose={expression} highlight={expression.focus} /></div>
@@ -121,7 +135,7 @@ export function ConductGuide({ timeline, running, sections, swapHands, calibrati
             <span>{expressionNote}</span>
           </div>
         </div>
-      </div>
+      </div>}
     </aside>
   );
 }

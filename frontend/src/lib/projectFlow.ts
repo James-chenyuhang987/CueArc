@@ -11,7 +11,7 @@ export const projectSteps = [
   { id: "browse", label: "浏览", purpose: "试听与调整", title: "听听乐器合在一起的效果",
     instruction: "点「播放全部」听合奏。也可以单独试听，点「编辑」调整某一轨。", action: "去试听" },
   { id: "output", label: "输出", purpose: "现场指挥", title: "让乐队跟着你演奏",
-    instruction: "点「开始指挥」并允许使用摄像头。落手再回弹打出一拍，另一只手抬高渐强。", action: "去指挥台" },
+    instruction: "跟着光点落手回弹。单手打拍时，另一只手控制力度。开启「双手打拍」可分别看左右手的判定。", action: "去指挥台" },
 ] as const;
 
 export type ProjectStep = typeof projectSteps[number]["id"];
@@ -25,9 +25,18 @@ export function trackCount(project: Project | null) {
   return project?.instruments.filter(currentTake).length ?? 0;
 }
 
+export function modelTracks(project: Project) {
+  return project.instruments.flatMap(i => {
+    const take = currentTake(i);
+    return take && matchesTempo(project, take) && ["text2music", "lego", "repaint"].includes(take.task_type_used)
+      ? [take] : [];
+  });
+}
+
 /** 同长度的录音仍可试听。提示用户恢复原音乐设置，或重新生成以听到新版。 */
 export function trackChange(project: Project, take: Take | null) {
   if (!take) return null;
+  if (take.ensemble_file && matchesTempo(project, take)) return null;
   if (!matchesTempo(project, take) || (take.params.key != null && take.params.key !== project.key)) return "settings";
   if (project.formation?.updated_at && Date.parse(project.formation.updated_at) > Date.parse(take.created_at)) {
     return "formation";

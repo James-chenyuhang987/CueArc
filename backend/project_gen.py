@@ -1,15 +1,4 @@
-"""分乐器按需生成的编排逻辑 —— 这次重构的核心。
-
-设计（对应重构计划 M1 §1.4）：
-  - 项目里第一件"已经有 take"的乐器：用 text2music 独立生成，作为和声锚点。
-  - 之后每件乐器：用 ACE-Step 原生的 lego 任务，把"除它之外、当前已生成的
-    所有乐器"混音后的临时 wav 作为 src_audio_path 喂给模型——这是模型原生
-    支持、在音频内容层面真正做协同生成的机制（而不是像旧代码那样，靠
-    "共享文字描述"硬凑和声）。
-  - "Regenerate"复用同一个函数：无论目标乐器是不是第一次生成，都只参照
-    "除它之外"的其它乐器，所以换一版之后依然和其它声部合拍。
-  - 每次为一件乐器生成覆盖项目全长的音轨，只使用同长度的参考音轨。
-"""
+"""按拍号区间生成模型素材，支持分轨叠加的模型另用已有音轨做参考。合拍版在本地制作。"""
 from __future__ import annotations
 
 import asyncio
@@ -22,11 +11,13 @@ from weakref import WeakValueDictionary
 
 try:
     from .config import get_instrument_spec
-    from . import meter, project as projectlib, synth
+    from . import composer, ensemble, meter, project as projectlib, synth
     from .audio_utils import join_meter_spans, mix_wav_files, reduce_stem_noise, wav_slice
     from .generation_backend import GenerationBackend, LocalACEStepBackend
 except Exception:
     from config import get_instrument_spec
+    import composer
+    import ensemble
     import project as projectlib
     import meter
     import synth
@@ -109,10 +100,14 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict], *,
     )
     ts = time_signature or project.get("time_signature") or "4/4"
     n, unit = map(int, meter.signature(ts).split("/"))
-    grouping = "+".join(map(str, meter.groups(n, unit)))
+    groups = meter.groups(n, unit)
+    grouping = "+".join(map(str, groups))
+    accents = {1: "strong", 2: "strong weak", 3: "strong weak weak", 4: "strong weak secondary weak"}
     stop = stop if stop is not None else projectlib.total_duration(project)
-    base += (f" {ts} meter grouped {grouping}. Quarter note = {project.get('bpm') or 80} BPM."
-             " Start on a clear downbeat at 0 seconds and accent beat one of each bar.")
+    bpm = project.get("bpm") or 80
+    base = (f"{ts} meter grouped {grouping}, quarter note = {bpm} BPM. "
+            f"Start on beat one at 0s, repeat {accents[len(groups)]} every {240 * n / (unit * bpm):.3f}s. "
+            f"Keep a steady pulse, no rubato or pickup. {project.get('key', '')}. {base}")
     if start > 0 or stop < projectlib.total_duration(project):
         base += " Continue the same musical theme across the meter change, without a pause or fade."
     if project.get("tempo_locked"):
@@ -121,15 +116,25 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict], *,
     if sections:
         cursor = 0.0
         cues = []
-        for section in sections:
+        previous = 0.
+        for i, section in enumerate(sections):
             end = cursor + section["duration"]
-            level = section.get("intensity", 0.5)
-            dynamic = "strong" if level >= 0.68 else "soft" if level <= 0.32 else "moderate"
-            shape = section.get("shape", "flat")
             if cursor < stop and end > start:
                 local_start = max(start, cursor) - start
                 local_end = min(stop, end) - start
-                cues.append(f"{local_start:.2f}-{local_end:.2f}s {dynamic} {shape}")
+                part = ensemble.weight(instrument, i)
+                points = [local_start, local_end]
+                mid = (cursor + end) / 2 - start
+                if local_start < mid < local_end and section.get("shape") in ("arch", "dip"):
+                    points.insert(1, mid)
+                levels = [composer.section_level(section, (start + t - cursor) / (end - cursor), previous)
+                          for t in points]
+                cue = " to ".join(f"{v:.0%}" for v in levels)
+                if section.get("is_climax"):
+                    cue += " (climax)"
+                cue = f"{cue}, presence {part:.0%}" if part > .02 else "rest"
+                cues.append(f"{local_start:.2f}-{local_end:.2f}s {cue}")
+            previous = section.get("intensity", .6)
             cursor = end
         base += " Dynamics timeline: " + ", ".join(cues) + "."
     extra = (instrument.get("prompt_extra") or "").strip()
@@ -159,6 +164,99 @@ def _bounce_mix(project: dict, others: list[dict], for_instrument_id: str) -> Pa
     return mix_wav_files(paths, out_path)
 
 
+def _selection(project: dict):
+    return [(inst["id"], take["take_id"], projectlib.ensemble_name(project, inst, take),
+             bool(take.get("noise_reduced"))) for inst, take in projectlib.model_tracks(project)]
+
+
+def _prepare_copies(project: dict, enabled: bool, tmp: Path):
+    """只准备文件，后台线程不读写 project.json。已有合拍与降噪副本都可复用。"""
+    pending = []
+    for inst, take in projectlib.model_tracks(project):
+        folder = projectlib.takes_dir(project["project_id"], inst["id"])
+        original = folder / take["audio_file"]
+        if not original.is_file():
+            raise FileNotFoundError("找不到原音轨。")
+        name = projectlib.ensemble_name(project, inst, take) if enabled else take["audio_file"]
+        source = folder / name
+        work = tmp / inst["id"]
+        work.mkdir()
+        if enabled and not source.is_file():
+            result = work / name
+            ensemble.render(project, inst, original, result)
+            params = take.get("params") or {}
+            if take.get("task_type_used") == "repaint" and params.get("source_take_id"):
+                before = next((v for v in inst["takes"] if v["take_id"] == params["source_take_id"]), None)
+                if before:
+                    reference = folder / projectlib.ensemble_name(project, inst, before)
+                    if reference.is_file():
+                        ensemble.preserve_outside(reference, result, params["start_time"], params["end_time"])
+            pending.append((result, source))
+            source = result
+        if take.get("noise_reduced"):
+            clean = folder / projectlib.playback_file({**take, "ensemble_file": name})
+            if not clean.is_file():
+                result = work / clean.name
+                reduce_stem_noise(source, result, inst["library_key"])
+                pending.append((result, clean))
+    return pending
+
+
+async def _apply_ensemble(project: dict, enabled: bool, new_take: tuple[str, dict] | None = None) -> dict:
+    project_id = project["project_id"]
+    selection = _selection(project)
+    if not selection:
+        raise ValueError("先按当前拍号和速度生成一条模型音轨。")
+    with tempfile.TemporaryDirectory(dir=projectlib.project_dir(project_id)) as tmp:
+        copies = await asyncio.to_thread(_prepare_copies, project, enabled, Path(tmp))
+        current = projectlib.load_project(project_id)
+        if new_take:
+            instrument_id, take = new_take
+            projectlib.attach_take(current, instrument_id, dict(take))
+        if _selection(current) != selection:
+            raise ValueError("音轨或构型已更换，请刷新后再试。")
+        for result, target in copies:
+            result.replace(target)
+        for inst, take in projectlib.model_tracks(current):
+            if enabled:
+                take["ensemble_file"] = projectlib.ensemble_name(current, inst, take)
+            else:
+                take.pop("ensemble_file", None)
+        current["ensemble_enabled"] = enabled
+        projectlib.save_project(current)
+        return current
+
+
+async def set_ensemble(project_id: str, enabled: bool, take_ids: list[str]) -> dict:
+    async with _project_lock(project_id):
+        project = projectlib.load_project(project_id)
+        if sorted(take_ids) != sorted(t["take_id"] for _, t in projectlib.model_tracks(project)):
+            raise ValueError("当前音轨已更换，请刷新后再试。")
+        return await _apply_ensemble(project, enabled)
+
+
+async def _finish_take(project_id: str, instrument_id: str, audio: bytes, task_type: str, params: dict) -> dict:
+    """把新音轨和整组播放选择一起发布。处理中读项目仍能得到上一组完整的合拍版与降噪状态。"""
+    current = projectlib.load_project(project_id)
+    if task_type == "demo" or current.get("ensemble_enabled") is False:
+        return projectlib.add_take(current, instrument_id, audio, task_type, params)
+    take = projectlib.write_take(current, instrument_id, audio, task_type, params)
+    projectlib.attach_take(current, instrument_id, take)
+    if projectlib.get_instrument(current, instrument_id)["current_take_id"] != take["take_id"]:
+        projectlib.merge_take(project_id, instrument_id, take)
+        return take
+    try:
+        current = await _apply_ensemble(current, True, (instrument_id, take))
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        projectlib.merge_take(project_id, instrument_id, take)
+        logger.warning("合拍副本未启用，保留模型原版: %s", exc)
+        return take
+    except asyncio.CancelledError:
+        projectlib.merge_take(project_id, instrument_id, take)
+        raise
+    return next(t for inst, t in projectlib.model_tracks(current) if inst["id"] == instrument_id)
+
+
 async def generate_instrument(project: dict, instrument_id: str, backend: GenerationBackend,
                                lora_path: Optional[str] = None, *, demo: bool = False) -> dict:
     """为某个乐器新增一版 take。同一函数服务于"首次生成"和"regenerate"：
@@ -171,6 +269,8 @@ async def generate_instrument(project: dict, instrument_id: str, backend: Genera
         others = [] if demo else projectlib.other_instruments_with_takes(
             project, exclude_instrument_id=instrument_id,
         )
+        if others and isinstance(backend, LocalACEStepBackend) and await backend.supports_lego() is False:
+            others = []
         total = projectlib.total_duration(project)
         spans = meter.spans(project, total)
         task_type = "demo" if demo else "lego" if others else "text2music"
@@ -211,8 +311,7 @@ async def generate_instrument(project: dict, instrument_id: str, backend: Genera
                 parts.append((end, clip))
         audio = await asyncio.to_thread(join_meter_spans, parts)
 
-        current_project = projectlib.load_project(project_id)
-        return projectlib.add_take(current_project, instrument_id, audio, task_type, params={
+        return await _finish_take(project_id, instrument_id, audio, task_type, params={
             "prompt": "\n".join(prompts),
             "duration": total,
             "time_signature": project["time_signature"],
@@ -239,16 +338,18 @@ async def set_noise_reduction(project_id: str, instrument_id: str, take_id: str,
     async with _project_lock(f"{project_id}:noise:{instrument_id}"):
         project, inst, take = selected()
         folder = projectlib.takes_dir(project_id, instrument_id)
-        original = folder / take["audio_file"]
+        original = folder / projectlib.playback_file({**take, "noise_reduced": False})
         clean = folder / projectlib.playback_file({**take, "noise_reduced": True})
         if not original.is_file():
             raise FileNotFoundError("找不到原音轨。")
         if enabled and not clean.is_file():
             # 不把尚未写完的文件交给播放器。处理时允许用户编辑项目或更换音轨。
-            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
                 result = Path(tmp) / clean.name
                 await asyncio.to_thread(reduce_stem_noise, original, result, inst["library_key"])
                 project, inst, take = selected()
+                if projectlib.playback_file({**take, "noise_reduced": True}) != clean.name:
+                    raise ValueError("播放版本已更换，请重新切换降噪。")
                 result.replace(clean)
         if bool(take.get("noise_reduced")) != enabled:
             take["noise_reduced"] = enabled
@@ -270,6 +371,11 @@ async def repaint_instrument(project: dict, instrument_id: str, backend: Generat
 
         inst = projectlib.get_instrument(project, instrument_id)
         original = next(t for t in inst["takes"] if t["take_id"] == inst["current_take_id"])
+        # 重绘基于模型素材，不能把合拍音源反复送回模型。
+        if original.get("ensemble_file"):
+            raw = projectlib.takes_dir(project_id, instrument_id) / original["audio_file"]
+            cleaned = raw.with_suffix(".clean.wav")
+            src = cleaned if original.get("noise_reduced") and cleaned.is_file() else raw
         settings = original.get("params") or {}
         if not meter.matches(project, settings):
             raise ValueError("音轨的拍号或速度已改变，请恢复原设置或重新生成整轨。")
@@ -280,12 +386,11 @@ async def repaint_instrument(project: dict, instrument_id: str, backend: Generat
             src_audio_path=str(src), prompt=f"Isolated {label} instrumental stem. {prompt}. Preserve {project['bpm']} BPM and meters: {plan}.",
             start_time=start_time, end_time=end_time, lora_path=lora_path,
         )
-        current_project = projectlib.load_project(project_id)
-        return projectlib.add_take(current_project, instrument_id, audio, "repaint", params={
+        return await _finish_take(project_id, instrument_id, audio, "repaint", params={
             "duration": total,
             "bpm": project["bpm"], "time_signature": project["time_signature"],
             "meter_changes": project.get("meter_changes", []),
             "key": settings.get("key", project["key"]),
             "prompt": prompt, "start_time": start_time, "end_time": end_time,
-            "src_audio_path": str(src),
+            "src_audio_path": str(src), "source_take_id": original["take_id"],
         })

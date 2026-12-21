@@ -33,6 +33,7 @@ interface Props {
   /** 舞台按实时音乐时钟传入连续拍位，暂停时保持静止。 */
   synchronized?: boolean;
   mirrored?: boolean;
+  paired?: boolean;
   landingMeter?: Meter;
   /** 现场连续拍号。即使换拍前后都是第一拍，也各自闪一次。 */
   pulseId?: number;
@@ -59,7 +60,7 @@ function withAlpha(hex: string, alpha: number): string {
 }
 
 export function BeatPatternDemo({
-  meter, bpm, playing, onBeat, height = 300, beat: extBeat, compact = false, synchronized = false, mirrored = false,
+  meter, bpm, playing, onBeat, height = 300, beat: extBeat, compact = false, synchronized = false, mirrored = false, paired = false,
   landingMeter, pulseId,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -97,7 +98,7 @@ export function BeatPatternDemo({
        切过去之后这块 canvas 会保持上一套主题的颜色直到下次重挂。 */
     const readColors = () => ({
       ink: cssVar("--ink", "#f3eddd"),
-      accent: cssVar("--accent", "#7cb2e8"),
+      accent: cssVar(paired ? (mirroredRef.current ? "--beat-left" : "--beat-right") : "--accent", "#7cb2e8"),
       bg: cssVar("--bg", "#15130f"),
     });
 
@@ -175,7 +176,7 @@ export function BeatPatternDemo({
 
       // 上下留白不对称：顶部要放反弹顶点，底部要放拍点编号。
       // 小窗里没有走向文字要摆，留白只需要够编号不被裁掉
-      const padX = compact ? 24 : 48;
+      const padX = paired ? Math.min(16, w * .18) : compact ? 24 : 48;
       const padTop = compact ? 12 : 30;
       const padBottom = compact ? 18 : 40;
       const iw = w - padX * 2;
@@ -323,11 +324,12 @@ export function BeatPatternDemo({
       lastTsRef.current = 0;
       ro.disconnect();
     };
-  }, [meter, bpm, playing, compact, synchronized]);
+  }, [meter, bpm, playing, compact, synchronized, paired]);
 
   return (
     <canvas
       ref={canvasRef}
+      aria-label={paired ? (mirrored ? "左手打拍路线" : "右手打拍路线") : undefined}
       className={`${styles.canvas} ${compact ? styles.canvasCompact : ""}`}
       style={{ height }}
     />

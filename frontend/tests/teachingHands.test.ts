@@ -383,3 +383,62 @@ test("only a real handoff or loss of the active region clears pending feedback",
   src.stop();
   assert.equal(resets, 2);
 });
+
+test("two beat hands capture distinct corners, with one mix per frame and no expression hand", async () => {
+  const { src, feed } = await simulated(undefined, undefined, true);
+  src.setBaseBpm(120);
+  src.setOptions({ swapHands: true });
+  src.setDualBeat(true);
+  const leftTimes: number[] = [], rightTimes: number[] = [];
+  let mixes = 0;
+  src.onIntent(() => mixes++);
+  const ys = [.35, .38, .43, .5, .58, .63, .65, .6, .55, .48, .39, .37, .35, .32, .3];
+  for (let i = 0; i < ys.length; i++) {
+    const sample = feed(point(.75, ys[Math.max(0, i - 3)]), point(.25, ys[i]))!;
+    assert.equal(sample.expr, null);
+    assert.equal(sample.beat, null);
+    if (sample.dual?.left?.ictusAt) leftTimes.push(sample.dual.left.ictusAt);
+    if (sample.dual?.right?.ictusAt) rightTimes.push(sample.dual.right.ictusAt);
+  }
+  assert.equal(mixes, ys.length);
+  assert.equal(leftTimes.length, 1);
+  assert.equal(rightTimes.length, 1);
+  assert.equal(leftTimes[0] - rightTimes[0], 120);
+  assert.equal(src.beatTime("left"), leftTimes[0]);
+  src.setDualBeat(false);
+  assert.equal(src.conductingLeft, true);
+  assert.equal(feed(null, right), undefined);
+  assert.equal(feed(left, right)?.beatSide, "left");
+  src.stop();
+});
+
+test("two-hand mode never borrows a missing palm and resets only the side leaving the region", async () => {
+  const { src, feed, hold } = await simulated(undefined, undefined, true);
+  src.setDualBeat(true);
+  const lost: unknown[] = [];
+  src.onTrackingReset(side => lost.push(side));
+  assert.equal(feed(null, right)?.dual?.left, null);
+  assert.equal(feed(null, right, point(.25, .435)), undefined);
+  assert.equal(feed(point(.25, .435), right), undefined);
+  assert.equal(feed(left, null)?.dual?.right, null);
+  hold(left, right);
+  src.setRegion("right");
+  assert.deepEqual(lost, ["left"]);
+  assert.equal(feed(left, right)?.dual?.left, null);
+  assert.ok(feed(left, right)?.dual?.right);
+  src.setRegion("full");
+  hold(left, right);
+  hold(left, null);
+  assert.deepEqual(lost, ["left", "right"]);
+  assert.equal(feed(point(.51), point(.49)), undefined);
+  src.stop();
+});
+
+test("dual mode cannot replace a classroom calibration or a single gesture game", async () => {
+  for (const teaching of ["both", undefined] as const) {
+    const { src } = await simulated(teaching);
+    src.setDualBeat(true);
+    assert.equal(src.dualBeat, false);
+    src.stop();
+  }
+});

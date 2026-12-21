@@ -95,6 +95,23 @@ def bar_grid(source: dict, duration: float, bpm: float) -> list[dict]:
     return grid
 
 
+def pulses(source: dict, duration: float, bpm: float):
+    """与前端 createMeterTimeline 一致，按大拍分组。换拍前不足一挥的尾音不另起音。"""
+    for bar, row in enumerate(bar_grid(source, duration, bpm), 1):
+        n, unit = row["beats_per_bar"], row["beat_unit"]
+        counts = groups(n, unit)
+        step = 240 / (unit * bpm)
+        start = row["start_q"] * 60 / bpm
+        end = row["end_q"] * 60 / bpm
+        for index, count in enumerate(counts):
+            length = step * count
+            minimum = min(.24, length * .5) if row["change"] and not index else length * .7
+            if start + minimum > end + 1e-8:
+                break
+            yield bar, index, len(counts), start, min(end - start, length)
+            start += length
+
+
 def note_quarters(bar, beat, dur, beats_per_bar, beat_unit, grid=None):
     """音符绝对起点与时值。旧分谱无需逐小节数据。"""
     if grid:

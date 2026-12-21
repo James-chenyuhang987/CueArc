@@ -188,7 +188,7 @@
   .result strong { font-size: clamp(14px, 5.4cqw, 20px); }
   .burst { inset: -6px -3px; }
 }
-@container (max-width: 455px) and (min-height: 318px) {
+@container (max-width: 485px) and (min-height: 318px) {
   .judge { inset: auto 8px 8px auto; width: min(150px, 54%); }
   .result strong { font-size: 18px; }
   .pulseHint { place-self: center; margin: 0; }
@@ -278,4 +278,44 @@
   .stage { padding-block: 3px; }
   .viewport { min-height: 0; height: clamp(184px, 100dvh - 114px, 340px); }
   .meterTrack { min-height: 80px; }
+}
+
+.dualJudge {
+  position: absolute; z-index: 4; top: 12px; right: 12px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  width: min(286px, 43%); pointer-events: none;
+}
+.dualJudge .judge {
+  position: static; width: auto; align-content: start; gap: 5px;
+  padding: 9px 10px; overflow: hidden;
+}
+.dualJudge .burst { inset: -4px; }
+.dualJudge .judge:nth-child(2) .judgeTop span { color: #f1bf66; }
+.dualJudge .judge:last-child .judgeTop span { color: #72d3ff; }
+.pairTempo {
+  grid-column: 1 / -1; justify-self: end; padding: 3px 8px; border-radius: 6px;
+  color: #dddfe4; background: #17161bdd; font: 12px var(--font-mono);
+}
+@container (max-width: 615px) or (max-height: 280px) {
+  .dualJudge { top: 8px; right: 8px; gap: 3px; }
+  .dualJudge .judge { padding: 6px 4px; gap: 3px; }
+  .dualJudge .judgeTop, .dualJudge .judgeTop b, .dualJudge .ready,
+  .dualJudge .result > span, .dualJudge .result small { font-size: 10px; }
+  .dualJudge .result strong { font-size: 18px; }
+  .dualJudge .offset { display: none; }
+  .dualJudge .result { gap: 1px; }
+  .pairTempo { font-size: 10px; }
+}
+@container (max-width: 485px) and (min-height: 318px) {
+  .dualJudge { inset: auto 6px 6px; width: auto; }
+  .pairTempo { justify-self: center; }
+  .dualJudge .judgeTop { justify-content: space-evenly; }
+  .dualJudge .judgeTop span { font-size: 12px; }
+}
+@container (max-width: 455px) and (max-height: 317px) {
+  .dualJudge { top: 5px; right: 5px; width: 41%; grid-template-columns: 1fr; }
+  .dualJudge .result { grid-template-columns: auto auto; align-items: center; column-gap: 3px; }
+  .dualJudge .result strong { font-size: 14px; }
+  .dualJudge .result > span:not(.reason), .dualJudge .result small, .dualJudge .history { display: none; }
+  .pairTempo { justify-self: center; }
 }

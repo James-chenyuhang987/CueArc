@@ -179,6 +179,21 @@ def _progression_for(intensity: float) -> tuple[int, ...]:
     return _PROGRESSIONS[-1][1]
 
 
+def section_level(section: dict, progress: float, previous: float) -> float:
+    """与前端构型曲线相同，供写谱、模型提示词与合拍演奏共用。"""
+    level = section.get("intensity", .6)
+    shape = section.get("shape")
+    if shape == "rise":
+        return level - (level - min(previous, level * .75)) * (1 - progress)
+    if shape == "fall":
+        return level + (max(previous, level + (1 - level) * .25) - level) * (1 - progress)
+    if shape == "arch":
+        return level * (1 - .25 * abs(2 * progress - 1))
+    if shape == "dip":
+        return level * (1 - .25 * (1 - abs(2 * progress - 1)))
+    return level
+
+
 def _note_dynamics(notes: list[list], bp: dict, instrument: dict) -> list[list]:
     """和声按小节安排，力度按每个音的实际起点读取，与情绪图的段内曲线一致。"""
     sections = bp["sections"]
@@ -195,17 +210,8 @@ def _note_dynamics(notes: list[list], bp: dict, instrument: dict) -> list[list]:
             continue
         sec = sections[idx]
         progress = (t - sec["start_time"]) / (sec["end_time"] - sec["start_time"])
-        level = sec["intensity"]
         previous = sections[idx - 1]["intensity"] if idx else 0
-        shape = sec["shape"]
-        if shape == "rise":
-            level -= (level - min(previous, level * .75)) * (1 - progress)
-        elif shape == "fall":
-            level += (max(previous, level + (1 - level) * .25) - level) * (1 - progress)
-        elif shape == "arch":
-            level *= 1 - .25 * abs(2 * progress - 1)
-        elif shape == "dip":
-            level *= 1 - .25 * (1 - abs(2 * progress - 1))
+        level = section_level(sec, progress, previous)
         note[scorelib.N_VEL] = round(note[scorelib.N_VEL] * (.55 + .45 * level) * weight)
         result.append(note)
     return result
@@ -222,6 +228,10 @@ class AlgorithmicComposer(Composer):
     name = "algorithmic"
 
     async def blueprint(self, project: dict) -> dict:
+        return self.plan(project)
+
+    @staticmethod
+    def plan(project: dict) -> dict:
         bp = skeleton(project)
         key = scorelib.parse_key(bp["key"])
         triads = scorelib.diatonic_triads(key)

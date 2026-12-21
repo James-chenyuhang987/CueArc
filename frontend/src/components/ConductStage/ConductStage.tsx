@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 import { gradeText, type ExpressionResult, type Verdict } from "../../lib/conductJudge";
+import { sides } from "../../lib/camera/dualBeat";
+import type { DualFeedback } from "../../lib/dualJudge";
 import { CameraPreview } from "../CameraPreview/CameraPreview";
 import type { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
 import type { RecognitionRegion } from "../../lib/camera/recognitionRegion";
@@ -50,6 +52,8 @@ interface Props {
   /** 摄像头模式的意图源；没开摄像头时传 null，预览会显示占位文字。 */
   camera: CameraIntentSource | null;
   swapHands: boolean;
+  dualBeat: boolean;
+  hands: DualFeedback;
   roleActivation: Record<InstrumentRole, number>;
   dynamics: number;
   /** 相对基准速度的倍率。 */
@@ -82,13 +86,48 @@ function Meter({ role, level }: { role: InstrumentRole; level: number }) {
   );
 }
 
+function JudgeCard({ verdict, show, bpm, ready, hand }: {
+  verdict: Verdict | null; show: boolean; bpm: number; ready: string; hand?: string;
+}) {
+  const showResult = show && verdict;
+  return (
+    <div className={styles.judge} aria-label={(hand ?? "") + "挥拍判定"} data-grade={showResult ? verdict.grade : "ready"}>
+      <div className={styles.judgeTop}>
+        <span>{hand ?? bpm + " BPM"}</span>
+        {verdict && <b>{verdict.combo} 连击</b>}
+      </div>
+      {showResult ? (
+        <div role="status" aria-atomic="true" key={verdict.serial} className={styles.result}
+          data-judgment={verdict.grade} data-serial={verdict.serial}>
+          <div className={styles.burst} aria-hidden="true">
+            <i /><i /><i /><i />
+          </div>
+          <strong>{gradeText[verdict.grade]}</strong>
+          <span>{!hand && "刚才 · "}{verdict.signature} 第 {verdict.inBar} {verdict.unit}</span>
+          {verdict.hint !== "正拍" && <span className={styles.reason}>{verdict.hint}
+            {verdict.offsetMs != null && (verdict.hint === "偏早" || verdict.hint === "偏晚") &&
+              <span className={styles.offset}> {Math.abs(verdict.offsetMs)} ms</span>}
+          </span>}
+          {verdict.previousMisses.map(beat => (
+            <small key={beat.serial} data-omission={beat.serial}>漏拍 · {beat.signature} 第 {beat.inBar} {beat.unit}</small>
+          ))}
+        </div>
+      ) : <span className={styles.ready} role="status">{ready}</span>}
+      {verdict && (
+        <div className={styles.history} aria-label={"最近挥拍 " + verdict.recent.map(g => gradeText[g]).join("、")}>
+          {verdict.recent.map((g, i) => <i key={i} data-mark={g} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ConductStage({
-  mode, region, running, camera, swapHands, roleActivation, dynamics,
+  mode, region, running, camera, swapHands, dualBeat, hands, roleActivation, dynamics,
   tempo, baseBpm, timeline, beatCount, hint, sections, calibration, verdict, showVerdict, tracking, expressionResult, onCloseRecap,
 }: Props) {
   const level = (role: InstrumentRole) => roleActivation[role] * dynamics;
   const bpm = Math.round(baseBpm * tempo);
-  const showResult = tracking && showVerdict && verdict;
   const left = camera?.conductingLeft ?? swapHands;
   const required = camera?.requiresBeatHand ? left ? "左手" : "右手" : "手掌";
   const target = region === "left" ? "左半屏" : region === "right" ? "右半屏" : "画面";
@@ -145,40 +184,22 @@ export function ConductStage({
             </div>
           )}
 
-          {onCloseRecap ? <ConductRecap stats={verdict} camera={mode === "camera"} onClose={onCloseRecap} /> :
+          {onCloseRecap ? <ConductRecap stats={verdict} hands={hands} dualBeat={dualBeat} camera={mode === "camera"} onClose={onCloseRecap} /> :
             <ConductGuide timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
-              swapHands={left} calibration={calibration} />}
+              swapHands={left} dualBeat={dualBeat} calibration={calibration} />}
 
-          {running && (
-            <div className={styles.judge} aria-label="挥拍判定" data-grade={showResult ? verdict.grade : "ready"}>
-              <div className={styles.judgeTop}>
-                <span>{bpm} BPM</span>
-                {verdict && <b>{verdict.combo} 连击</b>}
-              </div>
-              {showResult ? (
-                <div role="status" aria-atomic="true" key={verdict.serial} className={styles.result}
-                  data-judgment={verdict.grade} data-serial={verdict.serial}>
-                  <div className={styles.burst} aria-hidden="true">
-                    <i /><i /><i /><i />
-                  </div>
-                  <strong>{gradeText[verdict.grade]}</strong>
-                  <span>刚才 · {verdict.signature} 第 {verdict.inBar} {verdict.unit}</span>
-                  {verdict.hint !== "正拍" && <span className={styles.reason}>{verdict.hint}
-                    {verdict.offsetMs != null && (verdict.hint === "偏早" || verdict.hint === "偏晚") &&
-                      <span className={styles.offset}> {Math.abs(verdict.offsetMs)} ms</span>}
-                  </span>}
-                  {verdict.previousMisses.map(beat => (
-                    <small key={beat.serial} data-omission={beat.serial}>漏拍 · {beat.signature} 第 {beat.inBar} {beat.unit}</small>
-                  ))}
-                </div>
-              ) : <span className={styles.ready} role="status">{ready}</span>}
-              {verdict && (
-                <div className={styles.history} aria-label={"最近挥拍 " + verdict.recent.map(g => gradeText[g]).join("、")}>
-                  {verdict.recent.map((g, i) => <i key={i} data-mark={g} />)}
-                </div>
-              )}
+          {running && (dualBeat ? (
+            <div className={styles.dualJudge} aria-label="双手挥拍判定">
+              <div className={styles.pairTempo}>{bpm} BPM</div>
+              {sides.map(side => {
+                const state = hands[side];
+                const prompt = !tracking || !state.tracked ? "请移入" + target
+                  : state.verdict ? "跟随光点" : "落手回弹";
+                return <JudgeCard key={side} hand={side === "left" ? "左手" : "右手"} bpm={bpm}
+                  show={tracking && state.visible} verdict={state.verdict} ready={prompt} />;
+              })}
             </div>
-          )}
+          ) : <JudgeCard bpm={bpm} show={tracking && showVerdict} verdict={verdict} ready={ready} />)}
         </div>
       </div>
 

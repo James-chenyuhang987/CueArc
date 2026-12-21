@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Waveform } from "../../components/Waveform/Waveform";
 import { Button } from "../../components/Button/Button";
 import { PlayIcon, StopIcon } from "../../components/icons";
 import { roleNames } from "../../lib/musicLabels";
-import type { Instrument } from "../../lib/api";
+import { api, type Instrument, type Project } from "../../lib/api";
 import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
-import { currentTake, trackChange } from "../../lib/projectFlow";
-import { matchesTempo } from "../../lib/meter";
+import { currentTake, modelTracks, trackChange } from "../../lib/projectFlow";
+import { writeProject } from "../../lib/projectWrites";
+import { createMeterTimeline, matchesTempo, meterPosition } from "../../lib/meter";
 import { durationLabel, totalDuration } from "../../lib/duration";
 import { useAppStore } from "../../state/store";
 import styles from "./BrowsePage.module.css";
@@ -17,7 +18,34 @@ type PlayingMode = "all" | string | null;
 
 type TrackState = "loading" | "ready" | "failed";
 
-function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed, outOfTime }: {
+function MeterPulse({ project, playing }: { project: Project; playing: boolean }) {
+  const timeline = useMemo(() => createMeterTimeline(project.bpm, project.time_signature, project.meter_changes,
+    totalDuration(project)), [project]);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (!playing) { setIndex(0); return; }
+    const update = () => {
+      const { seconds } = sharedAudioEngine.heardAt(performance.now(), 0);
+      const position = meterPosition(timeline, Math.max(0, seconds));
+      setIndex(position.serial % timeline.pulses.length);
+    };
+    update();
+    const id = window.setInterval(update, 32);
+    return () => window.clearInterval(id);
+  }, [timeline, playing]);
+  const pulse = timeline.pulses[index] ?? timeline.pulses[0];
+  const span = timeline.spans[pulse.span];
+  return <div className={styles.meter} aria-label="项目节拍" data-meter={span.timeSignature}>
+    <span>{project.bpm} BPM</span><b>{span.timeSignature}</b>
+    <div>{span.groups.map((_, i) => (
+      <i key={i} data-accent={i === 0 ? "strong" : i === 2 && span.groups.length === 4 ? "secondary" : "weak"}
+        aria-current={playing && pulse.gradeable && i + 1 === pulse.inBar ? "step" : undefined} />
+    ))}</div>
+  </div>;
+}
+
+function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed, outOfTime, busy }: {
+  busy: boolean;
   changed: boolean;
   outOfTime: boolean;
   onTrack: (url: string, state: TrackState) => void;
@@ -67,19 +95,19 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed
           const dur = sharedAudioEngine.duration(instrument.id);
           return dur ? sharedAudioEngine.playheadSeconds(instrument.id) / dur : 0;
         }}
-        onClick={ready ? () => onToggle(instrument.id) : undefined}
+        onClick={ready && !busy ? () => onToggle(instrument.id) : undefined}
       />
 
       <div className={styles.rowActions}>
         <button
           className={`${styles.playDot} ${isPlayingThis ? styles.playDotActive : ""}`}
-          disabled={!ready}
+          disabled={!ready || busy}
           onClick={() => onToggle(playing === "all" && isPlayingThis ? "all" : instrument.id)}
           title={buttonTitle}
         >
           {isPlayingThis ? <StopIcon size={14} /> : <PlayIcon size={14} />}
         </button>
-        <Button variant="ghost" onClick={() => onEdit(instrument.id)}>
+        <Button variant="ghost" disabled={busy} onClick={() => onEdit(instrument.id)}>
           {take ? "编辑" : "去生成音轨"}
         </Button>
       </div>
@@ -92,12 +120,21 @@ export function BrowsePage() {
   const setSelectedInstrumentId = useAppStore((s) => s.setSelectedInstrumentId);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const [playing, setPlaying] = useState<PlayingMode>(null);
+  const [busy, setBusy] = useState(false);
+  const [versionError, setVersionError] = useState("");
+  const pending = useAppStore(s => s.pendingInstruments);
 
   const [tracks, setTracks] = useState<Record<string, TrackState>>({});
   const onTrack = useCallback((url: string, state: TrackState) => {
     setTracks((prev) => prev[url] === state ? prev : { ...prev, [url]: state });
   }, []);
-  useEffect(() => () => sharedAudioEngine.stop(), []);
+  // 后台生成会替换已选音轨。不能让新波形挂在上一组正在播放的声音上。
+  const playbackKey = JSON.stringify([project?.project_id, project?.instruments.map(i => [i.id, currentTake(i)?.url])]);
+  useEffect(() => {
+    setPlaying(null);
+    setVersionError("");
+    return () => sharedAudioEngine.stop();
+  }, [playbackKey]);
 
   if (!project) {
     return (
@@ -109,6 +146,29 @@ export function BrowsePage() {
   }
 
   const ensemble = new Set<string>();
+  const model = modelTracks(project);
+  const aligned = model.length > 0 && model.every(t => !!t.ensemble_file);
+  const solo = currentTake(project.instruments.find(i => i.id === playing) ?? null);
+  const switchVersion = async (enabled: boolean) => {
+    if (busy || enabled === aligned) return;
+    sharedAudioEngine.stop();
+    setPlaying(null);
+    setBusy(true);
+    setVersionError("");
+    try {
+      await writeProject(project.project_id, async () => {
+        const fresh = await api.setEnsemble(project.project_id, model.map(t => t.take_id), enabled);
+        const state = useAppStore.getState();
+        if (state.project?.project_id !== project.project_id) return;
+        setTracks({});
+        state.setProject(fresh);
+      });
+    } catch (err) {
+      setVersionError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const states = project.instruments.flatMap((i) => {
     const take = currentTake(i);
     if (take && matchesTempo(project, take) && tracks[take.url] === "ready") ensemble.add(i.id);
@@ -145,22 +205,36 @@ export function BrowsePage() {
         actions={
           <>
             <Button variant="ghost" onClick={() => setActivePage("formation")}>调整时长与段落</Button>
-            <Button id="tutorial-browse" variant="primary" disabled={playing !== "all" && (loading || !ensemble.size)} onClick={() => togglePlayback("all")}>
+            <Button id="tutorial-browse" variant="primary" disabled={busy || (playing !== "all" && (loading || !ensemble.size))} onClick={() => togglePlayback("all")}>
               {playing === "all" ? <StopIcon /> : <PlayIcon />}
               {playing === "all" ? "停止" : loading ? "加载中…" : ensemble.size < playableCount ? "播放可用音轨" : "播放全部"}
             </Button>
-            {playableCount > 0 && <Button disabled={!ensemble.size} onClick={() => setActivePage("output")}>去指挥 →</Button>}
+            {playableCount > 0 && <Button disabled={busy || loading || !ensemble.size} onClick={() => setActivePage("output")}>去指挥 →</Button>}
           </>
         }
       />
       <div className={styles.body}>
+        {model.length > 0 && <section className={styles.versions} aria-label="合奏版本">
+          <div role="group" aria-label="播放版本">
+            {[false, true].map(enabled => <button type="button" key={String(enabled)}
+              aria-pressed={aligned === enabled} disabled={busy || project.instruments.some(i => pending.has(i.id))}
+              onClick={() => switchVersion(enabled)}>{enabled ? "合拍版" : "模型原版"}</button>)}
+          </div>
+          <span role="status">{busy ? "正在本机处理音轨…" : aligned
+            ? "提取模型旋律，用乐队音源按拍号和段落强弱演奏。"
+            : "保留模型原声。切换合拍版可对齐重拍和段落起伏。"}</span>
+          {solo && !matchesTempo(project, solo)
+            ? <div className={styles.meter}>旧节拍 · 仅试听</div>
+            : <MeterPulse project={project} playing={!!playing} />}
+        </section>}
+        {versionError && <span role="alert">{versionError}</span>}
         {project.instruments.length === 0 ? (
           <div className={styles.emptyState}>在「生成」页添加乐器并生成音轨后，即可试听。</div>
         ) : (
           project.instruments.map((inst) => (
             <InstrumentRow key={inst.id} instrument={inst} changed={!!trackChange(project, currentTake(inst))}
               outOfTime={!!currentTake(inst) && !matchesTempo(project, currentTake(inst)!)}
-              playing={playing} onTrack={onTrack} onToggle={togglePlayback} onEdit={editInstrument} />
+              busy={busy} playing={playing} onTrack={onTrack} onToggle={togglePlayback} onEdit={editInstrument} />
           ))
         )}
       </div>

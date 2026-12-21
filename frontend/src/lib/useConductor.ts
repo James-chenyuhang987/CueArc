@@ -9,6 +9,7 @@ import { ConductJudge, ExpressionJudge, expressionPhase, TRACK_GAP_MS, type Expr
 import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
+import { DualJudge, emptyFeedback } from "./dualJudge";
 
 type Stopped = "idle" | "finished" | "disconnected";
 export type ConductorStatus = Stopped | "requesting" | "waiting" | "active" | "nodata" | "error";
@@ -45,6 +46,7 @@ export function useConductor() {
    */
   const [beatCount, setBeatCount] = useState(0);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [hands, setHands] = useState(emptyFeedback);
   // 统计保留整场，屏幕上的判定只在当前手还在跟踪时短暂出现。
   const [showVerdict, setShowVerdict] = useState(false);
   useEffect(() => {
@@ -102,6 +104,7 @@ export function useConductor() {
     const cancelled = () => runIdRef.current !== runId;
 
     setVerdict(null);
+    setHands(emptyFeedback());
     setShowVerdict(false);
     setExpressionResult(null);
     setStatus("requesting");
@@ -187,6 +190,8 @@ export function useConductor() {
     setCalibration(compensation);
     const point = (t: number) => ({ t, ...sharedAudioEngine.heardAt(t, compensation) });
     const judge = new ConductJudge(timeline, !!source.onSample);
+    const dual = new DualJudge(timeline);
+    const tempoRatio = () => source.dualBeat ? dual.tempoRatio : judge.tempoRatio;
     const expression = new ExpressionJudge();
     let lastData = performance.now();
     let trackingLost = false;
@@ -194,15 +199,22 @@ export function useConductor() {
     let side: "left" | "right" | null = null;
     const pause = () => {
       judge.pause();
+      dual.pause();
+      setHands(dual.feedback);
       setShowVerdict(false);
       // 离开识别区时没有后续 onIntent。马上撤掉临时追拍的变速，保留已经建立的速度。
-      sharedAudioEngine.setPlaybackRate(judge.tempoRatio);
-      setTempo(judge.tempoRatio);
+      sharedAudioEngine.setPlaybackRate(tempoRatio());
+      setTempo(tempoRatio());
       expression.reset();
       setExpressionResult(null);
     };
-    source.onTrackingReset?.(() => {
+    source.onTrackingReset?.((lost) => {
       if (cancelled()) return;
+      if (lost) {
+        dual.pause(lost);
+        setHands(dual.feedback);
+        if (dual.feedback.left.tracked || dual.feedback.right.tracked) return;
+      }
       side = null;
       trackingLost = true;
       pause();
@@ -215,6 +227,11 @@ export function useConductor() {
         return;
       }
       const now = performance.now();
+      if (source.dualBeat) {
+        const before = dual.feedback;
+        dual.expire(now);
+        if (dual.feedback !== before) setHands(dual.feedback);
+      }
       const nextSpan = meterPosition(timeline, point(now).seconds).span;
       if (nextSpan !== span) {
         if (nextSpan.pulseBpm !== span.pulseBpm) source.setBaseBpm(nextSpan.pulseBpm);
@@ -247,6 +264,14 @@ export function useConductor() {
     };
 
     source.onSample?.(sample => {
+      if (cancelled()) return;
+      if (sample.dual) {
+        if (document.hidden || sharedAudioEngine.ctx?.state !== "running") return;
+        const before = dual.feedback;
+        if (dual.sample(point(sample.t), sample.dual, point)) setBeatCount(n => n + 1);
+        if (before !== dual.feedback) setHands(dual.feedback);
+        return;
+      }
       if (!sample.beat) { pause(); return; }
       if (side && side !== sample.beatSide) pause();
       side = sample.beatSide ?? null;
@@ -270,7 +295,7 @@ export function useConductor() {
       if (!source.onSample) observe(lastData, intent.beatPulse > previousPulse ? lastData : null);
       previousPulse = intent.beatPulse;
       const params = mixIntent(intent);
-      params.tempo = judge.tempoRatio;
+      params.tempo = tempoRatio();
       setStatus("active");
       setRoleActivation(params.roles);
       setDynamics(params.dynamics);
@@ -299,12 +324,13 @@ export function useConductor() {
   };
 
   const running = status === "requesting" || status === "waiting" || status === "active" || status === "nodata";
-  const showRecap = status === "finished" || (status === "disconnected" && !!verdict);
+  const showRecap = status === "finished" || (status === "disconnected" && !!(verdict || hands.left.verdict || hands.right.verdict));
   const dismissRecap = () => {
     if (!showRecap) return;
     setVerdict(null);
+    setHands(emptyFeedback());
     if (status === "finished") setStatus("idle");
   };
   return { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, calibration,
-    verdict, showVerdict, expressionResult, start, stop, dismissRecap };
+    verdict, hands, showVerdict, expressionResult, start, stop, dismissRecap };
 }

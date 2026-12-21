@@ -16,6 +16,7 @@ export interface InstrumentLibrary {
 
 export interface Take {
   take_id: string;
+  ensemble_file?: string;
   noise_reduced?: boolean;
   created_at: string;
   audio_file: string;
@@ -377,6 +378,7 @@ export interface Project {
   duration_mode?: "short" | "medium" | "long";
   tempo_locked?: boolean;
   meter_edited?: boolean;
+  ensemble_enabled?: boolean;
   formation?: MusicFormation | null;
   generation_order?: string[];
   master?: { audio_file: string; duration: number; provider: string; url?: string } | null;
@@ -558,6 +560,12 @@ export const api = {
     req<Take>(`/api/projects/${projectId}/instruments/${instrumentId}/generate`, {
       method: "POST",
       body: JSON.stringify({ lora_path: loraPath || null, demo }),
+    }),
+
+  setEnsemble: (projectId: string, takeIds: string[], enabled: boolean) =>
+    req<Project>(`/api/projects/${projectId}/ensemble`, {
+      method: "POST",
+      body: JSON.stringify({ take_ids: takeIds, enabled }),
     }),
 
   setNoiseReduction: (projectId: string, instrumentId: string, takeId: string, enabled: boolean) =>

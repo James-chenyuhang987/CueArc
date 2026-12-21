@@ -38,7 +38,7 @@ export function OutputPage() {
   const project = useAppStore((s) => s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
-    showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
+    hands, showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
   const timeline = useMemo(() => createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
     project?.meter_changes, project ? totalDuration(project) : 16), [project]);
 
@@ -46,6 +46,7 @@ export function OutputPage() {
   const mode = useAppStore((s) => s.conductMode);
   // 摄像头模式：交换双手职能（左撇子指挥）。教材明确说持棒手左右都可以。
   const [swapHands, setSwapHands] = useState(false);
+  const [dualBeat, setDualBeat] = useState(false);
   const [region, setRegion] = useState<RecognitionRegion>("full");
   const cameraRef = useRef<CameraIntentSource | null>(null);
   const [room, setRoom] = useState<ConductRoom | null>(null);
@@ -207,7 +208,7 @@ export function OutputPage() {
     setError(null);
     let source: IntentSource;
     if (mode === "camera") {
-      const cam = new CameraIntentSource({ swapHands, liveScoring: true });
+      const cam = new CameraIntentSource({ swapHands, dualBeat, liveScoring: true });
       cam.setRegion(region);
       cameraRef.current = cam;
       source = cam;
@@ -261,7 +262,22 @@ export function OutputPage() {
                 cameraRef.current?.setRegion(next);
                 setRegion(next);
               }} />}
-              {mode === "camera" && (
+              {mode === "camera" && <button type="button" className={styles.dualToggle} aria-pressed={dualBeat}
+                title={dualBeat ? "切回单手打拍，另一手控制力度" : "左右手同步打拍，分别指导和计分"}
+                onClick={() => {
+                  if (showRecap) dismissRecap();
+                  if (running) cameraRef.current?.setDualBeat(!dualBeat);
+                  setDualBeat(!dualBeat);
+                }}>
+                <svg aria-hidden="true" width="20" height="18" viewBox="0 0 24 20" fill="none" stroke="currentColor"
+                  strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10 3 6 16 2 9M14 3l4 13 4-7" />
+                  <circle cx="6" cy="16" r="1.7" fill="currentColor" />
+                  <circle cx="18" cy="16" r="1.7" fill="currentColor" />
+                </svg>
+                双手打拍
+              </button>}
+              {mode === "camera" && !dualBeat && (
                 <label className={styles.swapRow}>
                   <input
                     type="checkbox"
@@ -281,7 +297,9 @@ export function OutputPage() {
               region={region}
               running={playing}
               camera={playing ? cameraRef.current : null}
-              swapHands={swapHands}
+              swapHands={!dualBeat && swapHands}
+              dualBeat={mode === "camera" && dualBeat}
+              hands={hands}
               roleActivation={roleActivation}
               dynamics={dynamics}
               tempo={tempo}
@@ -342,7 +360,8 @@ export function OutputPage() {
                 </p>
               )}
               {!running && !showRecap && <p className={styles.modeHint}>
-                一手落下回弹打拍，另一手抬高渐强、放低渐弱。
+                {dualBeat ? "左手跟金色光点，右手跟蓝色光点。两手同时落下回弹，分别计分。"
+                  : "一手落下回弹打拍，另一手抬高渐强、放低渐弱。"}
               </p>}
             </div>
           )}

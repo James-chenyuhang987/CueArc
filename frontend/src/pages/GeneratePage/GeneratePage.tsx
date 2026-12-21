@@ -374,7 +374,8 @@ export function GeneratePage() {
             )}
             {changed && <p className={styles.scoreNotice} role="status">
               {changed === "formation"
-                ? "这条音轨生成后，段落或配器有过调整。重新生成可听到新版。"
+                ? canReduce ? "段落或配器已调整。去「浏览」切换合拍版，或重新生成模型原版。"
+                  : "这条音轨生成后，段落或配器有过调整。重新生成可听到新版。"
                 : `原音轨使用 ${originalSettings || "固定拍号"}。请恢复原设置，或按新设置重新生成。${mismatch ? "指挥时会跳过这条旧音轨。" : ""}`}
             </p>}
             {sections.length > 0 && (
@@ -417,6 +418,13 @@ export function GeneratePage() {
             {take?.task_type_used === "demo" && (
               <p className={styles.scoreNotice}>当前版本为演示音频。ACE-Step 就绪后可重新生成。</p>
             )}
+            {!take && !isScoreMode && !demo && project.ensemble_enabled !== false && (
+              <p className={styles.scoreNotice}>生成后默认用乐队音源按拍号重奏，模型原声保留在「浏览」。</p>
+            )}
+            {canReduce && !mismatch && <p className={styles.scoreNotice}>
+              {take.ensemble_file ? "合拍版 · 按模型旋律重奏，音色和部分音符会变化。可在「浏览」切回原版。"
+                : "模型原版 · 在「浏览」切换合拍版，可对齐各声部的重拍和起伏。"}
+            </p>}
             {reductionError && reductionError.takeId === take?.take_id && (
               <p className={styles.trackError} role="alert">{reductionError.message}</p>
             )}

@@ -2,7 +2,7 @@
 分开，方便换生成服务而不用改上层编排代码。
 
 现有实现：
-  - LocalACEStepBackend：本机/局域网跑着的 acestep-api，能力最全（含 lego / repaint）。
+  - LocalACEStepBackend：本机或局域网的 ACE-Step，能力随已加载的模型变化。
   - TMEBackend：腾讯音乐天琴云端 API，不吃本机显存，但**只有整曲文生乐**，
     没有 lego（音频层面协同）和 repaint，见 tme_backend.py 顶部说明。
   - CloudACEStepBackend：占位，等以后租到带显卡的服务器再补。
@@ -67,6 +67,9 @@ class LocalACEStepBackend(GenerationBackend):
 
     def __init__(self, api_url: Optional[str] = None):
         self._gen = ACEStepGenerator(api_url)
+
+    async def supports_lego(self) -> bool:
+        return backend_capabilities("local", (await self._gen.service_status()).get("loaded_model"))["lego"]
 
     async def _run(self, task_type: str, **kwargs) -> bytes:
         # 任务可能已经排队很久。提交前再确认一次，失败时保留原版，不写入演示音频。
@@ -150,7 +153,7 @@ def get_backend() -> GenerationBackend:
     return LocalACEStepBackend()
 
 
-def backend_capabilities(backend_name: Optional[str] = None) -> dict:
+def backend_capabilities(backend_name: Optional[str] = None, model: Optional[str] = None) -> dict:
     """各后端支持哪些任务类型。前端据此决定要不要禁用 Repaint 之类的按钮，
     也用来在「设置」页说明当前后端的能力差异。"""
     name = (backend_name or config.GENERATION_BACKEND or "local").strip().lower()
@@ -171,8 +174,10 @@ def backend_capabilities(backend_name: Optional[str] = None) -> dict:
             "text2music": False, "lego": False, "repaint": False, "lora": False,
             "note": "请选择本机 ACE-Step 或腾讯音乐天琴。",
         }
+    # 旧服务未报告型号时保留原协议。Turbo / SFT 只做独立生成，合拍在本地完成。
+    lego = not any(kind in (model or "").lower() for kind in ("turbo", "sft"))
     return {
         "name": "local", "display_name": "本机 ACE-Step",
-        "text2music": True, "lego": True, "repaint": True, "lora": False,
-        "note": "",
+        "text2music": True, "lego": lego, "repaint": True, "lora": False,
+        "note": "" if lego else "当前模型单独生成各声部，可在「浏览」用合拍版对齐演奏。",
     }

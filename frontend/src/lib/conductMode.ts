@@ -19,7 +19,7 @@ export const CONDUCT_MODES: { id: ConductMode; label: string; hint: string }[] =
   {
     id: "camera",
     label: "摄像头指挥",
-    hint: "面对电脑摄像头，用一只手打拍，另一只手控制力度和声部。画面在本机处理。",
+    hint: "单手打拍时，另一手控制力度和声部。也可以双手同步打拍，分别计分。画面在本机处理。",
   },
   {
     id: "stage",

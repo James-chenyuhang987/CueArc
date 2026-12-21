@@ -153,7 +153,8 @@ class ACEStepGenerator:
             payload["bpm"] = bpm
         if key is not None:
             payload["key_scale"] = key
-        if time_signature is not None:
+        # 1.5 的专用字段只有四种。不能把 3/8 谎报成 3/4，其他分组保留在提示词和合拍拍表。
+        if time_signature in ("2/4", "3/4", "4/4", "6/8", "2", "3", "4", "6"):
             payload["time_signature"] = time_signature.split("/", 1)[0]
         if duration is not None:
             payload["audio_duration"] = max(10, duration)
