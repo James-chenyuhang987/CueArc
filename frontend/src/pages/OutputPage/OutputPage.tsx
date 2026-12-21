@@ -40,7 +40,7 @@ export function OutputPage() {
   const { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
     hands, showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
   const timeline = useMemo(() => createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
-    project?.meter_changes, project ? totalDuration(project) : 16), [project]);
+    project?.meter_changes, project ? totalDuration(project) : 16, "once"), [project]);
 
   // 指挥方式现在是「设置」页的一项（见 lib/conductMode.ts），这一页只读它。
   const mode = useAppStore((s) => s.conductMode);

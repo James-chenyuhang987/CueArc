@@ -14,6 +14,30 @@ const timeline = createMeterTimeline(120, "4/4", [change()], 48);
 const frame = (seconds: number, rate = 1, x?: number) => ({ t: seconds * 1000 / rate, seconds, rate, x });
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-7, a + " ≠ " + b);
 
+test("现场变拍照常计分，曲末不提示回到开头，提前挥拍和漏拍都不跨局", () => {
+  for (const duration of [5.5, 16, 48, 120, 180]) {
+    const song = createMeterTimeline(120, "4/4", [change(2)], duration, "once");
+    assert.equal(meterPosition(song, 1.9).next?.signature, "3/4");
+    for (const at of [duration - .01, duration, duration + .25]) {
+      const end = meterPosition(song, at);
+      assert.equal(end.next, null);
+      assert.equal(end.landingMeter, undefined);
+      assert.equal(end.span.timeSignature, "3/4");
+      assert.equal(end.seconds, Math.min(duration, at));
+      assert.equal(end.serial, song.pulses.length - 1);
+    }
+    for (const rate of [.7, 1, 1.3]) {
+      const judge = new ConductJudge(song, false);
+      const hit = (s: number) => judge.sample(frame(s, rate), frame(s, rate));
+      assert.equal(hit(1.95)[0].signature, "3/4");
+      assert.equal(hit(duration - .5)[0].grade, "perfect");
+      assert.deepEqual(hit(duration - .05), []);
+      for (let i = 0; i <= 6; i++) assert.deepEqual(judge.sample(frame(duration + i * .1, rate)), []);
+      assert.deepEqual(hit(duration + .65), []);
+    }
+  }
+});
+
 test("short meter plans show transition times, long ones keep the stage header compact", () => {
   const single = { time_signature: "4/4" };
   assert.equal(meterSummary(single), "4/4");

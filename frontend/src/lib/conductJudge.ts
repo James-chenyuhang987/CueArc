@@ -253,6 +253,9 @@ export class ConductJudge {
     const results: Verdict[] = [];
     const valid = stroke && stroke.t > this.lastGesture && frame.t >= stroke.t && frame.t - stroke.t <= 450;
     let target = valid ? closest(this.timeline, stroke.seconds) : null;
+    // 最后一挥的回弹可能落入下一轮首拍的提前窗口。单次演奏到曲末为止。
+    const limit = this.timeline.looping ? Infinity : this.timeline.pulses.length;
+    if (target && target.serial >= limit) target = null;
     if (target && stroke && target.serial > 0 && stroke.seconds < target.at
       && !targetAt(this.timeline, target.serial - 1).gradeable
       && (target.at - stroke.seconds) * 1000 / stroke.rate > windows(target.length, stroke.rate).hit + EPS_MS) {
@@ -260,7 +263,7 @@ export class ConductJudge {
       target = null;
     }
     // 连续跟踪时才结算漏拍。下一击已确认时立即结算跳过的拍，避免迟来的漏拍覆盖它。
-    while (this.next !== null) {
+    while (this.next !== null && this.next < limit) {
       const due = targetAt(this.timeline, this.next);
       const late = (frame.seconds - due.at) * 1000 / frame.rate;
       // 保留摄像头原有的 320 ms 容差。慢拍回弹更迟，至少等过检测器的回看窗口。

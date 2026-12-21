@@ -9,6 +9,26 @@ const timeline = createMeterTimeline(120, "4/4", [{ at: 10, time_signature: "3/4
 const frame = (t: number) => ({ t, seconds: t / 1000, rate: 1 });
 const hand = (ictusAt: number | null = null, x = .5) => ({ beat: { x, y: .5 }, ictusAt });
 
+test("双手各自保留最后一拍，收拍不多计，新一局从第一拍开始", () => {
+  const song = createMeterTimeline(120, "4/4", [], 16, "once");
+  const play = (judge: DualJudge, t: number) =>
+    judge.sample(frame(t + 40), { left: hand(t - 110), right: hand(t) }, frame);
+  const first = new DualJudge(song);
+  assert.equal(play(first, 15000), true);
+  assert.equal(play(first, 15500), true);
+  assert.equal(play(first, 15950), false);
+  assert.equal(first.feedback.left.verdict!.counts.hit, 2);
+  assert.equal(first.feedback.right.verdict!.counts.perfect, 2);
+  const second = new DualJudge(song);
+  assert.equal(play(second, 0), true);
+  for (const side of ["left", "right"] as const) {
+    const verdict = second.feedback[side].verdict!;
+    assert.equal(verdict.serial, 0);
+    assert.equal(verdict.best, 1);
+    assert.equal(performanceFeedback(verdict)?.total, 1);
+  }
+});
+
 test("one flash per shared beat, independent timing, missing strokes and scores", () => {
   const judge = new DualJudge(timeline);
   const sample = (now: number, left: number | null, right: number | null) =>

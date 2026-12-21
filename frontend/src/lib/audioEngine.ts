@@ -215,16 +215,28 @@ export class AudioEngine {
     return this.tracks.get(id)?.buffer.duration ?? 0;
   }
 
-  /** 统一起播所有已加载的轨道（浏览页"播放全部"）。 */
-  playAll(only?: Set<string>): void {
+  /** 试听循环播放。现场指挥只演奏一遍，等最后一个声部实际播完再结算。 */
+  playAll(only?: Set<string>, once?: { duration: number; onFinished: () => void }): void {
     if (!this.ctx || !this.mixGain) return;
     if (this.isPlaying) this.stop();
     const tracks = [...this.tracks.values()].filter(t => !only || only.has(t.id));
     if (!tracks.length) return;
     this.mixGain.gain.value = ensembleGain(tracks.map(track => track.peak));
     const startTime = this.ctx.currentTime + 0.05;
+    let remaining = tracks.length;
     for (const track of tracks) {
-      this._start(track, startTime);
+      const source = this._start(track, startTime, 0, once?.duration);
+      if (once) {
+        source.onended = () => {
+          // stop() 也会发 ended。已停止、卸载或重开的旧音源不能结束新一局。
+          if (this.tracks.get(track.id)?.source !== source) return;
+          track.source = null;
+          if (--remaining === 0) {
+            this.isPlaying = false;
+            once.onFinished();
+          }
+        };
+      }
     }
     this._resetClock(startTime);
     this.isPlaying = true;
@@ -249,16 +261,17 @@ export class AudioEngine {
     this.deviceLatency = this.ctx ? outputLatency(this.ctx) : 0;
   }
 
-  private _start(track: TrackInfo, startTime: number, offset = 0): void {
-    if (!this.ctx) return;
+  private _start(track: TrackInfo, startTime: number, offset = 0, duration?: number) {
     track.source?.stop();
-    const source = this.ctx.createBufferSource();
+    const source = this.ctx!.createBufferSource();
     source.buffer = track.buffer;
-    source.loop = true;
+    source.loop = duration == null;
     source.connect(track.gain);
-    source.start(startTime, offset);
+    if (duration == null) source.start(startTime, offset);
+    else source.start(startTime, offset, Math.min(duration, track.buffer.duration));
     track.source = source;
     track.startedAtCtxTime = startTime - offset;
+    return source;
   }
 
   stop(): void {

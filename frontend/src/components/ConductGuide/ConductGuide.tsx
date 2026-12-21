@@ -46,7 +46,7 @@ export function ConductGuide({ timeline, running, sections, swapHands, dualBeat,
 
   const audible = running && clock.seconds >= 0;
   const location = meterPosition(timeline, audible ? clock.seconds : 0);
-  const { seconds, loop, span, beat, pulse, motionSerial, landingMeter, next: change } = location;
+  const { seconds, loop, span, beat, pulse, motionSerial, landingMeter, next } = location;
   const strokes = measureProgress(timeline, location);
   const barLength = strokes.reduce((sum, stroke) => sum + stroke.length, 0);
   const { meter, timeSignature, pulseBpm, groups, grouping } = span;
@@ -66,19 +66,19 @@ export function ConductGuide({ timeline, running, sections, swapHands, dualBeat,
   const expressionNote = rising ? "掌心朝上，随乐句慢慢抬起。" : falling ? "掌心朝下，随乐句缓缓放低。"
     : "手腕放松，保持在胸前。";
   const lead = Math.max(2, Math.min(4, span.barSeconds / clock.rate));
-  const left = timeline.duration - seconds;
-  const next = audible && left / clock.rate <= lead && (!change || change.remaining > left)
-    ? { signature: timeline.spans[0].timeSignature, remaining: left, restart: true, nextLoop: false, at: 0 } : change;
+  const remaining = (timeline.duration - seconds) / clock.rate;
+  const finishing = audible && !next && remaining <= lead;
   const preparing = audible && next && next.remaining / clock.rate <= lead;
   const pickup = !pulse.gradeable;
-  const note = pickup ? "保持回弹，等第一拍再落手。"
+  const closing = pickup && !next;
+  const note = closing ? "顺着尾音轻轻收手。" : pickup ? "保持回弹，等第一拍再落手。"
     : meter === 1 && timeSignature !== "3/8" ? "每小节轻点一次，顺势回弹。" : beating.notes[beating.focus];
   const tilt = landingMeter ? (guidePointAt(meter, beat, landingMeter).x - .5) * 22 : beating.tilt;
   const pattern = (left: boolean) => (
     <BeatPatternDemo meter={meter} bpm={pulseBpm} playing={audible} beat={beat}
       paired={dualBeat} mirrored={left} synchronized compact height={82} landingMeter={landingMeter} pulseId={motionSerial} />
   );
-  const cue = pickup ? "抬腕预备" : cues[meter][pulse.inBar - 1];
+  const cue = closing ? "轻轻收拍" : pickup ? "抬腕预备" : cues[meter][pulse.inBar - 1];
 
   return (
     <aside className={styles.guide} aria-label="根据当前乐曲生成的指挥指导" data-dual={dualBeat}
@@ -92,7 +92,7 @@ export function ConductGuide({ timeline, running, sections, swapHands, dualBeat,
         {pattern(dualBeat || swapHands)}
         <div className={styles.beatReadout}>
           <strong>{timeSignature}</strong>
-          <span>{pickup ? "预备下一拍" : `第 ${pulse.inBar} / ${meter} ${grouping ? "大拍" : "拍"}`}</span>
+          <span>{closing ? "收拍" : pickup ? "预备下一拍" : `第 ${pulse.inBar} / ${meter} ${grouping ? "大拍" : "拍"}`}</span>
           {!pickup && grouping && <small>{meter === 1 ? "三拍一挥" : groups.map((count, index) => (
             <span key={index}>{index > 0 && "+"}<b aria-current={pulse.inBar === index + 1 ? "step" : undefined}>{count}</b></span>
           ))}</small>}
@@ -106,10 +106,15 @@ export function ConductGuide({ timeline, running, sections, swapHands, dualBeat,
           </i>
         ))}
       </div>
+      {finishing && (
+        <div className={styles.change} data-soon="true">
+          <span>准备收拍</span>
+          <b>{remaining > 0 ? Math.ceil(remaining) + " 秒后结束" : "乐曲结束"}</b>
+        </div>
+      )}
       {next && (
         <div className={styles.change} data-soon={!!preparing}>
-          <span>{next.restart ? (preparing ? "准备回到开头" : "循环回到")
-            : next.nextLoop ? "下轮换拍" : preparing ? "准备换拍" : "下次换拍"}</span>
+          <span>{preparing ? "准备换拍" : "下次换拍"}</span>
           <b>{preparing ? Math.ceil(next.remaining / clock.rate) + " 秒后" : clockTime(next.at)} → {next.signature}</b>
         </div>
       )}

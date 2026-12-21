@@ -68,7 +68,8 @@ export interface MeterPulse {
 const EPS = 1e-8;
 
 /** 只在换拍点及循环起点重置。段落表单独控制表情手，不能重置小节。 */
-export function createMeterTimeline(bpm: number, signature: string, changes: MeterChange[] | undefined, total: number) {
+export function createMeterTimeline(bpm: number, signature: string, changes: MeterChange[] | undefined, total: number,
+  playback: "loop" | "once" = "loop") {
   const duration = total > 0 && Number.isFinite(total) ? total : 16;
   const plan = meterPlan(signature, changes, duration);
   const spans = plan.map(({ at, time_signature }, i) => ({
@@ -91,16 +92,16 @@ export function createMeterTimeline(bpm: number, signature: string, changes: Met
       }
     }
   }
-  return { spans, pulses, duration };
+  return { spans, pulses, duration, looping: playback === "loop" };
 }
 
 export type MeterTimeline = ReturnType<typeof createMeterTimeline>;
 
 export function meterPosition(timeline: MeterTimeline, elapsed: number) {
-  const { spans, pulses, duration } = timeline;
+  const { spans, pulses, duration, looping } = timeline;
   const time = Math.max(0, elapsed);
-  const loop = Math.floor(time / duration);
-  const seconds = time - loop * duration;
+  const loop = looping ? Math.floor(time / duration) : 0;
+  const seconds = looping ? time - loop * duration : Math.min(time, duration);
   let lo = 0, hi = pulses.length;
   while (lo + 1 < hi) {
     const mid = (lo + hi) >>> 1;
@@ -109,7 +110,7 @@ export function meterPosition(timeline: MeterTimeline, elapsed: number) {
   }
   const pulse = pulses[lo];
   const span = spans[pulse.span];
-  const next = spans[pulse.span + 1] ?? spans[0];
+  const next = spans[pulse.span + 1] ?? (looping ? spans[0] : undefined);
   // 不足一挥的尾拍接在前一挥上，一次回弹直接带向新的第一拍。
   // serial 仍指向音乐本身的网格，避免改变音轨、换拍时间或旧判定的编号。
   const motionIndex = !pulse.gradeable && pulse.beat > 0 ? lo - 1 : lo;
@@ -120,12 +121,12 @@ export function meterPosition(timeline: MeterTimeline, elapsed: number) {
   const phase = Math.max(0, (seconds - motion.at) / (motionEnd - motion.at));
   const remaining = span.end - seconds;
   // 曲末与开头同拍号时，下次换拍发生在下一轮。倒计时跨轮，显示的时间仍在曲内。
-  const nextLoop = next.timeSignature === span.timeSignature;
+  const nextLoop = next?.timeSignature === span.timeSignature;
   const nextSpan = nextLoop ? spans[1] : next;
   return {
     span, seconds, loop, pulse, serial: loop * pulses.length + lo,
     beat: motion.beat + phase, motionSerial: loop * pulses.length + motionIndex,
-    landingMeter: landing && (next.meter !== span.meter || motion.inBar !== span.meter) ? next.meter : undefined,
+    landingMeter: landing && next && (next.meter !== span.meter || motion.inBar !== span.meter) ? next.meter : undefined,
     next: nextSpan ? { signature: nextSpan.timeSignature, remaining: remaining + (nextLoop ? nextSpan.start : 0),
       at: nextSpan.start, nextLoop, restart: nextSpan === spans[0] } : null,
   };

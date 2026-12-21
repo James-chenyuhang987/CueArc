@@ -184,7 +184,10 @@ export function useConductor() {
       return;
     }
     setStatus("waiting");
-    sharedAudioEngine.playAll();
+    sharedAudioEngine.playAll(undefined, {
+      duration: timeline.duration,
+      onFinished: () => { if (!cancelled()) stop("finished"); },
+    });
 
     const compensation = getLatencyMs();
     setCalibration(compensation);
