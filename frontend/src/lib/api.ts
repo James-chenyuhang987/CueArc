@@ -16,6 +16,7 @@ export interface InstrumentLibrary {
 
 export interface Take {
   take_id: string;
+  noise_reduced?: boolean;
   created_at: string;
   audio_file: string;
   task_type_used: "text2music" | "lego" | "repaint" | "score" | "demo";
@@ -557,6 +558,12 @@ export const api = {
     req<Take>(`/api/projects/${projectId}/instruments/${instrumentId}/generate`, {
       method: "POST",
       body: JSON.stringify({ lora_path: loraPath || null, demo }),
+    }),
+
+  setNoiseReduction: (projectId: string, instrumentId: string, takeId: string, enabled: boolean) =>
+    req<Project>(`/api/projects/${projectId}/instruments/${instrumentId}/noise-reduction`, {
+      method: "POST",
+      body: JSON.stringify({ take_id: takeId, enabled }),
     }),
 
   // ---- BYOK 语言模型 ----

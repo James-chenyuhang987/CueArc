@@ -76,7 +76,7 @@ FORMATION_TEMPLATES: dict = {
         "key": "G major", "bpm": 76, "time_signature": "4/4",
         "ensemble_size": "chamber", "dynamic_range": "narrow",
         "mood_tags": ["温暖", "亲密", "流动"],
-        "global_prompt": "intimate chamber ensemble, warm and conversational, gentle dynamics",
+        "global_prompt": "intimate chamber music, warm flowing phrases, gentle dynamics",
         "sections": [
             {"kind": "intro", "label": "呈示", "ratio": 0.20, "intensity": 0.35, "shape": "flat"},
             {"kind": "main", "label": "主题", "ratio": 0.35, "intensity": 0.55, "shape": "arch"},

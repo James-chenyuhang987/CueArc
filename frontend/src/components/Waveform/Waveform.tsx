@@ -20,7 +20,6 @@ interface WaveformProps {
  */
 export function Waveform({ peaks, state, height = 72, accent, isPlaying, getProgress, onClick }: WaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef = useRef<number>();
   const pulseRef = useRef(0);
 
   useEffect(() => {
@@ -38,15 +37,19 @@ export function Waveform({ peaks, state, height = 72, accent, isPlaying, getProg
       ink: cssVar("--ink", "#f3eddd"),
     });
 
+    let frame: number | undefined;
     const draw = () => {
+      frame = undefined;
       const c = colors();
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(1, rect.width);
       const h = Math.max(1, rect.height);
-      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-        canvas.width = w * dpr;
-        canvas.height = h * dpr;
+      // 浏览器布局宽度可带小数，画布像素是整数。避免每一帧都重新分配画布。
+      const width = Math.round(w * dpr), height = Math.round(h * dpr);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
@@ -61,7 +64,6 @@ export function Waveform({ peaks, state, height = 72, accent, isPlaying, getProg
         ctx.lineTo(w, mid);
         ctx.stroke();
         ctx.setLineDash([]);
-        rafRef.current = requestAnimationFrame(draw);
         return;
       }
 
@@ -76,7 +78,7 @@ export function Waveform({ peaks, state, height = 72, accent, isPlaying, getProg
           ctx.fillStyle = withAlpha(c.accent, 0.18 + amp * 0.22);
           ctx.fillRect(i * gap, mid - barH / 2, Math.max(1.5, gap - 2), barH);
         }
-        rafRef.current = requestAnimationFrame(draw);
+        frame = requestAnimationFrame(draw);
         return;
       }
 
@@ -109,7 +111,7 @@ export function Waveform({ peaks, state, height = 72, accent, isPlaying, getProg
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      if (isPlaying) rafRef.current = requestAnimationFrame(draw);
+      if (isPlaying) frame = requestAnimationFrame(draw);
     };
 
     draw();
@@ -120,11 +122,13 @@ export function Waveform({ peaks, state, height = 72, accent, isPlaying, getProg
      * 几百像素 —— 屏幕上是一整片糊掉的色块。而 draw 只在依赖变化时跑，没有别的
      * 时机会把它救回来，于是这个波形就一直是坏的。BeatPatternDemo 早就踩过同一个坑。
      */
-    const ro = new ResizeObserver(() => draw());
+    // ResizeObserver 首次订阅也会回调。已有动画将在下一帧读取新尺寸，
+    // 再调用一次 draw 会多开一条无法在切换版本时取消的动画。
+    const ro = new ResizeObserver(() => { if (frame === undefined) draw(); });
     ro.observe(canvas);
 
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (frame !== undefined) cancelAnimationFrame(frame);
       ro.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

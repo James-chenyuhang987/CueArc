@@ -98,6 +98,71 @@ def join_meter_spans(parts: list[tuple[float, bytes]]) -> bytes:
     return output.getvalue()
 
 
+# 只针对已知的独奏声部削弱音域以下的低频。保留低音声部、打击乐及自定义乐器。
+_LOW_NOTE_HZ = {"violin": 196, "cello": 65, "flute": 247, "clarinet": 147, "oboe": 233}
+
+
+def reduce_stem_noise(source: Path, destination: Path, instrument: str) -> None:
+    """对模型音轨做轻度频谱降噪。声道共用增益，保留相位、原时长及拍点。
+
+    只衰减低频杂响与分散的噪声，不尝试识别语音或删除与旋律重叠的人声。
+    """
+    with sf.SoundFile(source) as src:
+        rate = src.samplerate
+        if src.channels not in (1, 2) or not src.frames or not 8000 <= rate <= 192000:
+            raise ValueError("降噪需要有效的单声道或立体声音轨。")
+        size = 1 << round(np.log2(.092 * rate))
+        hop = size // 4
+        fade = round(rate * .0005)
+        window = np.hanning(size + 1)[:-1]
+        hz = np.fft.rfftfreq(size, 1 / rate)
+        low = _LOW_NOTE_HZ.get(instrument, 30)
+        bass = np.interp(hz / low, [0, .62, .79, .87, 1], [0, .012, .08, .38, 1])
+        percussion = instrument in ("percussion", "timpani")
+        # 保留铜钹等乐器的高频瞬态。弓弦与吹管的高频嘶声可以多收一些。
+        treble = 1 if percussion else np.interp(hz, [4000, 6500, 10000, 17000], [1, .83, .47, .13])
+        floor = .85 if percussion else np.interp(hz, [0, 4500, 6800, 11000], [.57, .53, .34, .24])
+        with sf.SoundFile(destination, "w", samplerate=rate, channels=src.channels,
+                          format="WAV", subtype="PCM_16") as dst:
+            # 两端都读入重叠区，按整 hop 分块，长曲不会一次装入整个频谱。
+            block = hop * 64
+            pad = size - hop
+            for pos in range(0, src.frames, block):
+                count = min(src.frames - pos, block)
+                # 补齐最后一个窗移再裁回原长，不能丢掉非整帧结尾的最后一次叠加。
+                data = np.zeros((count + (-count % hop) + 2 * pad, src.channels))
+                start = max(0, pos - pad)
+                left = start - (pos - pad)
+                src.seek(start)
+                src.read(out=data[left:], fill_value=0)
+                views = np.lib.stride_tricks.sliding_window_view(data, size, axis=0)[::hop]
+                spectrum = np.fft.rfft(views * window, axis=-1)
+                power = np.mean(np.abs(spectrum) ** 2, axis=1)
+                # 比较相邻 29 个频点的平均能量。保留突出的音高和泛音，
+                # 平缓压低散布在周围的嘶声，避免用硬阈值切断换弓和尾音。
+                accumulated = np.pad(power, ((0, 0), (15, 14))).cumsum(axis=1)
+                local = (accumulated[:, 29:] - accumulated[:, :-29]) / 29
+                gain = floor + (1 - floor) * power / (power + 2 * local + (size * 1e-5) ** 2)
+                spectrum *= (gain * bass * treble)[:, None, :]
+                # 两次 Hann 窗、75% 重叠时，各窗平方和恒为 1.5。
+                frames = np.fft.irfft(spectrum, axis=-1) * window / 1.5
+                data.fill(0)
+                for i, frame in enumerate(frames):
+                    data[i * hop:i * hop + size] += frame.T
+                y = data[pad:pad + count]
+                # 音轨会循环。频谱处理后即使原音从零起止，首尾也可能留下不同的残值。
+                # 仅在文件两端做 0.5 ms 的平滑过渡，分块接缝和换拍点不淡出。
+                if pos < fade or pos + count > src.frames - fade:
+                    index = pos + np.arange(count)
+                    distance = np.minimum(index, src.frames - 1 - index)
+                    y *= np.sin(np.minimum(distance / fade, 1) * np.pi / 2)[:, None]
+                # 高频衰减后，原本抵消的分量可能留下短促尖峰。
+                peak = np.abs(y).max(axis=1, keepdims=True)
+                excess = np.maximum(peak - .95, 0)
+                y *= (.95 + .049 * np.tanh(excess / .049)) / np.maximum(peak, .95)
+                dst.write(np.rint(y * 32768).astype("int16"))
+
+
 def to_wav_bytes(samples: Sequence[float], sr: int, normalize: bool = True) -> bytes:
     """float 采样（约 -1..1）编码为 16-bit PCM mono WAV。
 

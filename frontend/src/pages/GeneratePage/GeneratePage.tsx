@@ -56,6 +56,8 @@ export function GeneratePage() {
   const modelBlocked = !isScoreMode && !status.ready;
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [reducing, setReducing] = useState<string | null>(null);
+  const [reductionError, setReductionError] = useState<{ takeId: string; message: string } | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [repaintOpen, setRepaintOpen] = useState(false);
   const [repaintPrompt, setRepaintPrompt] = useState("");
@@ -121,7 +123,16 @@ export function GeneratePage() {
   const readyCount = trackCount(project);
   const trackId = instrument?.id ?? "__none__";
   const { peaks, ready, error: trackError, retry: retryTrack } = useInstrumentTrack(trackId, take, 0);
+  useEffect(() => {
+    if (trackError) {
+      sharedAudioEngine.stop();
+      setIsPlaying(false);
+    }
+  }, [trackError]);
+  const canReduce = take && !isScoreMode && ["text2music", "lego", "repaint"].includes(take.task_type_used);
   const isPending = instrument ? pendingInstruments.has(instrument.id) : false;
+  // 等待新版本或降噪副本时，已在播放的旧版仍应能随时停止。
+  const canTogglePlay = isPlaying || (!!take && ready && !isPending);
   const total = project ? totalDuration(project) : 0;
   const sections = project?.formation?.sections ?? [];
   const starts = sectionStarts(sections);
@@ -199,7 +210,12 @@ export function GeneratePage() {
   };
 
   const settingsReady = async () => {
-    await pendingWrites(project.project_id);
+    try {
+      await pendingWrites(project.project_id);
+    } catch {
+      // 保存或降噪失败时由对应的操作显示错误，不能用未生效的设置继续生成。
+      return false;
+    }
     return !failedPatch.current && useAppStore.getState().project?.project_id === project.project_id;
   };
 
@@ -257,8 +273,24 @@ export function GeneratePage() {
     }
   };
 
+  const toggleNoiseReduction = async () => {
+    if (!instrument || !take || !canReduce || isPending || reducing) return;
+    setReducing(take.take_id);
+    setReductionError(null);
+    try {
+      await writeProject(project.project_id, async () => {
+        const fresh = await api.setNoiseReduction(project.project_id, instrument.id, take.take_id, !take.noise_reduced);
+        if (useAppStore.getState().project?.project_id === project.project_id) setProject(fresh);
+      });
+    } catch (error) {
+      setReductionError({ takeId: take.take_id, message: (error as Error).message });
+    } finally {
+      setReducing(null);
+    }
+  };
+
   const togglePlay = () => {
-    if (!take || !ready) return;
+    if (!canTogglePlay) return;
     if (isPlaying) {
       sharedAudioEngine.stop();
       setIsPlaying(false);
@@ -342,7 +374,7 @@ export function GeneratePage() {
             )}
             {changed && <p className={styles.scoreNotice} role="status">
               {changed === "formation"
-                ? "这条音轨录制后，段落或配器有过调整。重新生成可听到新版。"
+                ? "这条音轨生成后，段落或配器有过调整。重新生成可听到新版。"
                 : `原音轨使用 ${originalSettings || "固定拍号"}。请恢复原设置，或按新设置重新生成。${mismatch ? "指挥时会跳过这条旧音轨。" : ""}`}
             </p>}
             {sections.length > 0 && (
@@ -367,7 +399,7 @@ export function GeneratePage() {
               state={isPending ? "pending" : take && !trackError ? "ready" : "empty"}
               isPlaying={isPlaying}
               getProgress={() => (duration ? sharedAudioEngine.playheadSeconds(trackId) / duration : 0)}
-              onClick={ready && !isPending ? togglePlay : undefined}
+              onClick={canTogglePlay ? togglePlay : undefined}
               height={140}
             />
 
@@ -385,8 +417,11 @@ export function GeneratePage() {
             {take?.task_type_used === "demo" && (
               <p className={styles.scoreNotice}>当前版本为演示音频。ACE-Step 就绪后可重新生成。</p>
             )}
+            {reductionError && reductionError.takeId === take?.take_id && (
+              <p className={styles.trackError} role="alert">{reductionError.message}</p>
+            )}
             <div className={styles.transportRow}>
-              <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!take || !ready || isPending} onClick={togglePlay}>
+              <button className={styles.playBtn} aria-label={isPlaying ? "停止试听" : "试听音轨"} disabled={!canTogglePlay} onClick={togglePlay}>
                 {isPlaying ? <StopIcon /> : <PlayIcon />}
               </button>
               {isPending ? (
@@ -398,6 +433,15 @@ export function GeneratePage() {
                 <span className={styles.timeLabel}>
                   {formatTime(take ? sharedAudioEngine.playheadSeconds(trackId) : 0)} / {clockTime(duration)}
                 </span>
+              )}
+              {canReduce && (
+                <button type="button" role="switch" aria-label="降噪" aria-checked={!!take.noise_reduced}
+                  title="在本机减弱低频杂响和嘶声。可在播放中切换，关闭后恢复原音。"
+                  className={styles.noiseSwitch} disabled={!!reducing || isPending || (!ready && !trackError)}
+                  onClick={toggleNoiseReduction}>
+                  <span aria-hidden="true" />
+                  {reducing === take.take_id ? "处理中…" : "降噪"}
+                </button>
               )}
               <div className={styles.actions}>
                 {/* 谱子在后端，导出走链接而不是按钮：浏览器自己下载，不用先读进内存 */}

@@ -115,6 +115,23 @@
   min-width: 104px;
 }
 
+.noiseSwitch {
+  display: inline-flex; align-items: center; gap: 7px; padding: 6px 0;
+  min-height: 36px; border: none; background: none; color: var(--ink-72);
+  font-size: 13px; white-space: nowrap;
+}
+.noiseSwitch span {
+  display: flex; align-items: center; width: 31px; height: 18px;
+  padding: 2px; border-radius: 9px; background: var(--ink-16);
+}
+.noiseSwitch span::before {
+  content: ""; width: 14px; height: 14px; border-radius: 50%; background: currentColor;
+}
+.noiseSwitch[aria-checked=true], .noiseSwitch:hover { color: var(--accent); }
+.noiseSwitch[aria-checked=true] span { background: var(--accent); justify-content: flex-end; }
+.noiseSwitch[aria-checked=true] span::before { background: var(--bg); }
+.noiseSwitch:disabled { opacity: .55; }
+
 .actions {
   display: flex;
   flex-wrap: wrap;

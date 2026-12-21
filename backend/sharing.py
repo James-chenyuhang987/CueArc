@@ -117,6 +117,7 @@ def mobile_app(dist: Path, conduct_socket: Callable) -> FastAPI:
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "microphone=()"
         return response
 
     @share.get("/")

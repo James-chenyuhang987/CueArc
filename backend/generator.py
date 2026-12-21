@@ -55,21 +55,11 @@ TASK_LEGO = "lego"
 TASK_EXTRACT = "extract"
 TASK_COMPLETE = "complete"
 
-_INSTRUMENT_LYRIC_TAGS = {
-    "strings": "String Ensemble",
-    "violin": "Violin Solo",
-    "cello": "Cello Solo",
-    "brass": "Brass Ensemble",
-    "woodwind": "Woodwind Ensemble",
-    "trumpet": "Trumpet Solo",
-    "trombone": "Trombone Solo",
-    "french_horn": "French Horn Solo",
-    "oboe": "Oboe Solo",
-    "flute": "Flute Solo",
-    "clarinet": "Clarinet Solo",
-    "timpani": "Timpani",
-    "percussion": "Orchestral Percussion",
-}
+_INSTRUMENTAL = "[Instrumental]"
+_UNWANTED_SOUNDS = (
+    "vocals, singing, humming, choir, background chatter, spoken word, speech, "
+    "whisper, room noise, hiss, crackle, distortion"
+)
 
 
 def _project_wav(data: bytes, duration: Optional[float]) -> bytes:
@@ -134,12 +124,15 @@ class ACEStepGenerator:
                       repainting_end: Optional[float] = None,
                       track_name: Optional[str] = None) -> str:
         """提交一个任务，返回 task_id。"""
+        # 本机 ACE-Step 只把空白、[inst] 或单独的 [Instrumental] 当成纯器乐。
+        # 乐器名留在 prompt / track_name。歌词栏多一行 [Violin Solo] 就会失效。
+        instrumental = (lyrics or "").strip().lower() in ("", "[inst]", "[instrumental]")
         payload = {
             "task_type": task_type,
             "prompt": prompt,
-            "lyrics": lyrics,
+            "lyrics": _INSTRUMENTAL if instrumental else lyrics,
             "thinking": ACESTEP_USE_LM,
-            "use_cot_caption": ACESTEP_USE_LM,
+            "use_cot_caption": ACESTEP_USE_LM and not instrumental,
             "use_cot_language": False,
             "audio_format": "wav",
             # batch_size 原生默认是 2；这里显式覆盖为 1，是最直接的显存/算力节省点。
@@ -149,6 +142,11 @@ class ACEStepGenerator:
             "seed": seed,
             "use_random_seed": seed is None or seed < 0,
         }
+        if instrumental:
+            # API 未指定演唱语言时默认英语。保留 5Hz LM 编曲，禁止改写器乐提示。
+            payload["vocal_language"] = "unknown"
+            if ACESTEP_USE_LM:
+                payload["lm_negative_prompt"] = _UNWANTED_SOUNDS
         if instruction:
             payload["instruction"] = instruction
         if bpm is not None:
@@ -219,14 +217,6 @@ class ACEStepGenerator:
         """
         validate_adapter_choice(lora_path)
         try:
-            if task_type in (TASK_TEXT2MUSIC, TASK_LEGO) and instrument_hint:
-                tag = _INSTRUMENT_LYRIC_TAGS.get(instrument_hint)
-                if tag:
-                    # ACE-Step 将结构标签当作时间脚本。它比只写 Instrumental
-                    # 更容易让模型保持目标声部和音区，尤其是小提琴与大提琴。
-                    lyrics = str(kwargs.get("lyrics") or "").strip()
-                    if not lyrics or lyrics == "[Instrumental]":
-                        kwargs["lyrics"] = f"[Instrumental]\n[{tag}]"
             if task_type in (TASK_LEGO, TASK_EXTRACT) and instrument_hint:
                 family = get_instrument_spec(instrument_hint).get("family", instrument_hint)
                 track_name = "woodwinds" if family == "woodwind" else family

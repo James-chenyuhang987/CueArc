@@ -569,6 +569,11 @@ class GenerateInstrumentRequest(BaseModel):
     demo: bool = False
 
 
+class NoiseReductionRequest(BaseModel):
+    take_id: str
+    enabled: bool
+
+
 class RepaintInstrumentRequest(BaseModel):
     prompt: str
     start_time: float
@@ -602,7 +607,7 @@ def _serialize_project(project: dict) -> dict:
     out = json.loads(json.dumps({k: v for k, v in project.items() if k != "previous_blueprints"}))
     for inst in out.get("instruments", []):
         for take in inst.get("takes", []):
-            take["url"] = _take_url(out["project_id"], inst["id"], take["audio_file"])
+            take["url"] = _take_url(out["project_id"], inst["id"], projectlib.playback_file(take))
     return out
 
 
@@ -1108,9 +1113,13 @@ async def export_project_endpoint(project_id: str):
         zf.writestr("project.json", json.dumps(project, ensure_ascii=False, indent=2))
         for inst in project["instruments"]:
             for take in inst["takes"]:
-                wav_path = projectlib.takes_dir(project_id, inst["id"]) / take["audio_file"]
-                if wav_path.exists():
-                    zf.write(wav_path, f"takes/{inst['display_name']}_{inst['id']}/{take['audio_file']}")
+                files = [take["audio_file"]]
+                if take.get("noise_reduced"):
+                    files.append(projectlib.playback_file(take))
+                for name in files:
+                    wav_path = projectlib.takes_dir(project_id, inst["id"]) / name
+                    if wav_path.is_file():
+                        zf.write(wav_path, f"takes/{inst['display_name']}_{inst['id']}/{name}")
                 score = projectlib.take_score_path(project_id, take)
                 if score is not None and score.is_file():
                     zf.write(score, f"scores/{score.name}")
@@ -1224,6 +1233,22 @@ async def generate_instrument_endpoint(project_id: str, instrument_id: str,
     return take
 
 
+@app.post("/api/projects/{project_id}/instruments/{instrument_id}/noise-reduction")
+async def reduce_noise_endpoint(project_id: str, instrument_id: str, req: NoiseReductionRequest):
+    try:
+        project = await project_gen.set_noise_reduction(
+            project_id, instrument_id, req.take_id, req.enabled,
+        )
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(404, "找不到项目或原音轨，请重新打开项目。")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except (OSError, RuntimeError):
+        logger.exception("noise reduction failed")
+        raise HTTPException(500, "降噪失败，已保留原音轨。请检查音频文件后重试。")
+    return _serialize_project(project)
+
+
 @app.post("/api/projects/{project_id}/instruments/{instrument_id}/repaint")
 async def repaint_instrument_endpoint(project_id: str, instrument_id: str,
                                        req: RepaintInstrumentRequest):
@@ -1307,6 +1332,7 @@ async def index():
     if dist_index.exists():
         return FileResponse(dist_index, headers={
             "Cache-Control": "no-cache",
+            "Permissions-Policy": "microphone=()",
             "X-CueArc-Backend": os.getenv("CUEARC_BACKEND_BUILD", "dev"),
         })
     return JSONResponse({

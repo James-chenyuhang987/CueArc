@@ -51,6 +51,7 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed
         ) : (
           <span className={styles.rowRole}>
             {roleNames[instrument.role] ?? instrument.role}{take?.task_type_used === "demo" && " · 演示音频"}
+            {take?.noise_reduced && " · 已降噪"}
             {!take && instrument.takes.length > 0 && " · 需按新时长生成"}
             {outOfTime ? " · 旧节拍，仅单独试听" : changed && " · 沿用旧版"}
           </span>

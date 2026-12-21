@@ -17,6 +17,7 @@ export interface TrackInfo {
   panner: StereoPannerNode;
   source: AudioBufferSourceNode | null;
   startedAtCtxTime: number;
+  previewFadeEnd?: number;
 }
 
 /**
@@ -120,7 +121,7 @@ export class AudioEngine {
    * 失败一次就放弃的代价不是「少一条轨」而是**整页卡死**：波形永远停在呼吸动画、
    * 指挥启动时那一条抛出来会让整个 `start()` 挂掉。
    */
-  async loadTrack(id: string, url: string, pan = 0, signal?: AbortSignal): Promise<AudioBuffer> {
+  async loadTrack(id: string, url: string, pan = 0, signal?: AbortSignal, keepPreview = false): Promise<AudioBuffer> {
     if (!this.ctx || !this.mixGain) throw new Error("AudioEngine 未初始化");
     const ctx = this.ctx;
 
@@ -150,15 +151,30 @@ export class AudioEngine {
     // 离开试听页后才解码完的旧版本，不能覆盖新页面已装入的音轨。
     if (signal?.aborted) throw new DOMException("音轨加载已取消", "AbortError");
 
-    this.tracks.get(id)?.source?.stop();
-
+    const previous = this.tracks.get(id);
     const gain = this.ctx.createGain();
     const panner = this.ctx.createStereoPanner();
     panner.pan.value = Math.max(-1, Math.min(1, pan));
     gain.connect(panner);
     panner.connect(this.mixGain);
 
-    this.tracks.set(id, { id, buffer, peak: trackPeak(buffer), gain, panner, source: null, startedAtCtxTime: 0 });
+    const track: TrackInfo = { id, buffer, peak: trackPeak(buffer), gain, panner, source: null, startedAtCtxTime: 0 };
+    if (keepPreview && previous?.source && this.isPlaying && previous.buffer.length === buffer.length) {
+      // 同一音轨的两个版本用线性交叉淡化。重播时新的起点可能晚于上一轮的淡入终点。
+      const start = Math.max(ctx.currentTime + .015, previous.startedAtCtxTime, previous.previewFadeEnd ?? 0);
+      const end = start + .025;
+      const offset = (start - previous.startedAtCtxTime) % buffer.duration;
+      // 播放与音量事件的取整可能相差一个采样。提前静音，避免首帧以默认增益叠加。
+      gain.gain.value = 0;
+      gain.gain.setValueAtTime(0, start).linearRampToValueAtTime(1, end);
+      this._start(track, start, offset);
+      track.previewFadeEnd = end;
+      previous.gain.gain.setValueAtTime(1, start).linearRampToValueAtTime(0, end);
+      previous.source.stop(end);
+    } else {
+      previous?.source?.stop();
+    }
+    this.tracks.set(id, track);
     return buffer;
   }
 
@@ -233,16 +249,16 @@ export class AudioEngine {
     this.deviceLatency = this.ctx ? outputLatency(this.ctx) : 0;
   }
 
-  private _start(track: TrackInfo, startTime: number): void {
+  private _start(track: TrackInfo, startTime: number, offset = 0): void {
     if (!this.ctx) return;
     track.source?.stop();
     const source = this.ctx.createBufferSource();
     source.buffer = track.buffer;
     source.loop = true;
     source.connect(track.gain);
-    source.start(startTime);
+    source.start(startTime, offset);
     track.source = source;
-    track.startedAtCtxTime = startTime;
+    track.startedAtCtxTime = startTime - offset;
   }
 
   stop(): void {

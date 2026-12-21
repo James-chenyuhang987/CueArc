@@ -9,6 +9,9 @@ export function useInstrumentTrack(trackId: string, take: Take | null, pan: numb
   const source = take ? JSON.stringify([trackId, take.take_id, take.url, pan, attempt]) : null;
   const [result, setResult] = useState<{ source: string; peaks: Float32Array | null; error: string } | null>(null);
 
+  // 切乐器、切版本或离开时才卸载。同一版的降噪切换要等新文件解码完再交叉淡化。
+  useEffect(() => () => sharedAudioEngine.unload(trackId), [trackId, take?.take_id, pan]);
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -22,21 +25,19 @@ export function useInstrumentTrack(trackId: string, take: Take | null, pan: numb
     (async () => {
       await sharedAudioEngine.init();
       if (signal.aborted) return;
-      const buffer = await sharedAudioEngine.loadTrack(trackId, take.url, pan, signal);
+      const buffer = await sharedAudioEngine.loadTrack(trackId, take.url, pan, signal, true);
       if (signal.aborted) return;
       setResult({ source, peaks: computePeaks(buffer, 200), error: "" });
     })().catch((err) => {
       if (signal.aborted) return;
+      sharedAudioEngine.unload(trackId);
       console.error("加载音轨失败", trackId, err);
       // 只写进控制台的话，界面会永远停在波形的呼吸动画上 —— 那个动画的意思是
       // 「在加载」，而此刻已经不加载了。得说出来，并且给一条能自己走出去的路。
       setResult({ source, peaks: null, error: err instanceof Error ? err.message : String(err) });
     });
 
-    return () => {
-      controller.abort();
-      sharedAudioEngine.unload(trackId);
-    };
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, trackId, take?.url, pan]);
 

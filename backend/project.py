@@ -130,6 +130,12 @@ def _align_takes(project: dict, previous: float, seconds: float) -> bool:
         in_time = []
         for take in takes:
             params = take.setdefault("params", {})
+            if take.get("noise_reduced"):
+                # 只复制了原件的旧项目仍可播放，再次打开降噪时会重建副本。
+                folder = takes_dir(project["project_id"], inst["id"])
+                if not (folder / playback_file(take)).is_file():
+                    take["noise_reduced"] = False
+                    changed = True
             # 早期局部重绘未记时长。首次改长度前补记，避免随后把短音轨当成长音轨。
             if not isinstance(params.get("duration"), (int, float)):
                 # 有些旧项目已经改过时长，重绘版没有元数据时优先取 WAV 文件头。
@@ -524,13 +530,19 @@ def update_take_params(project_id: str, instrument_id: str, take_id: str, **para
             return
 
 
+def playback_file(take: dict) -> str:
+    """音轨原件始终由 audio_file 指向，播放和生成参考共用同一份选择。"""
+    name = take["audio_file"]
+    return Path(name).stem + ".clean.wav" if take.get("noise_reduced") else name
+
+
 def current_take_path(project: dict, instrument_id: str) -> Optional[Path]:
     instrument = get_instrument(project, instrument_id)
     if not instrument["current_take_id"]:
         return None
     for t in instrument["takes"]:
         if t["take_id"] == instrument["current_take_id"]:
-            return takes_dir(project["project_id"], instrument_id) / t["audio_file"]
+            return takes_dir(project["project_id"], instrument_id) / playback_file(t)
     return None
 
 

@@ -130,7 +130,7 @@ export function MeterEditor({ initial, changes, total, bpm, disabled, recorded, 
           );
         })}
       </div>
-      <p>换拍时从第一拍开始，段落强弱和配器保持不变。{recorded && "修改后请重新生成音轨，原录音会保留。"}</p>
+      <p>换拍时从第一拍开始，段落强弱和配器保持不变。{recorded && "修改后请重新生成，原音轨会保留。"}</p>
     </fieldset>
   );
 }

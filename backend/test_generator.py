@@ -75,6 +75,20 @@ class ProjectGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("no other instruments", prompt)
         self.assertIn("Additional direction: long, warm notes", prompt)
 
+    def test_violin_stem_keeps_articulation_and_style_out_of_the_lyrics(self):
+        violin = project.add_instrument(self.project, "violin", prompt_extra="light détaché")
+        old = "intimate chamber ensemble, warm and conversational, gentle dynamics"
+        self.project["style_description"] = old
+        prompt = project_gen._build_prompt(self.project, violin, [])
+        self.assertIn("unaccompanied acoustic violin", prompt)
+        self.assertIn("Purely instrumental", prompt)
+        self.assertIn("light détaché", prompt)
+        self.assertNotIn("conversational", prompt)
+        self.assertNotIn("rosin", prompt)
+        self.assertEqual(self.project["style_description"], old)
+        self.project["style_description"] = "my conversational motif"
+        self.assertIn("my conversational motif", project_gen._build_prompt(self.project, violin, []))
+
     async def test_locked_tempo_is_written_into_stem_prompt(self):
         self.project["tempo_locked"] = True
         self.project["bpm"] = 104
@@ -271,6 +285,12 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["audio_duration"], 10)
                 self.assertEqual(payload["batch_size"], 1)
                 self.assertEqual(payload["thinking"], generator.ACESTEP_USE_LM)
+                self.assertEqual(payload["lyrics"], "[Instrumental]")
+                self.assertEqual(payload["vocal_language"], "unknown")
+                self.assertFalse(payload["use_cot_caption"])
+                self.assertFalse(payload["use_cot_language"])
+                self.assertNotIn("src_audio", payload)
+                self.assertNotIn("reference_audio", payload)
                 return httpx.Response(200, json={"data": {"task_id": "new-take"}})
             if request.url.path == "/query_result":
                 self.assertEqual(json.loads(request.content)["task_id_list"], ["new-take"])
@@ -282,7 +302,7 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
 
         await self.setup_server(handle)
         with patch.object(generator, "ALLOW_SYNTH_FALLBACK", False):
-            data = await self.gen.run("text2music", duration=4.5, time_signature="3/4")
+            data = await self.gen.run("text2music", instrument_hint="violin", duration=4.5, time_signature="3/4")
         with wave.open(io.BytesIO(data), "rb") as wav:
             self.assertEqual(wav.getnframes(), 36000)
             self.assertEqual((wav.getsampwidth(), wav.getnchannels(), wav.getframerate()),
@@ -305,10 +325,9 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
                         b'name="instruction"\r\n\r\nGenerate the woodwinds track based on the audio context:',
                         request.content,
                     )
-                    self.assertIn(
-                        b'name="lyrics"\r\n\r\n[Instrumental]\n[Flute Solo]',
-                        request.content,
-                    )
+                    self.assertIn(b'name="lyrics"\r\n\r\n[Instrumental]\r\n--', request.content)
+                    self.assertIn(b'name="vocal_language"\r\n\r\nunknown\r\n--', request.content)
+                    self.assertIn(b'name="use_cot_caption"\r\n\r\nfalse\r\n--', request.content)
                     return httpx.Response(200, json={"data": {"task_id": "lego"}})
                 result = json.dumps([{"status": 2, "error": "model unavailable"}])
                 return httpx.Response(200, json={"data": [{"status": 2, "result": result}]})
@@ -317,6 +336,38 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(generator, "ALLOW_SYNTH_FALLBACK", False):
                 with self.assertRaisesRegex(RuntimeError, "model unavailable"):
                     await self.gen.generate_with_reference("Solo flute", str(src), instrument_hint="flute")
+
+    async def test_all_stems_and_repaint_use_single_instrumental_marker(self):
+        from backend.config import INSTRUMENT_LIBRARY
+        payloads = []
+
+        def handle(request):
+            payloads.append(json.loads(request.content))
+            return httpx.Response(200, json={"error": "stop after submit"})
+
+        await self.setup_server(handle)
+        with patch.object(generator, "ACESTEP_USE_LM", True):
+            for instrument in INSTRUMENT_LIBRARY:
+                with self.assertRaisesRegex(RuntimeError, "stop after submit"):
+                    await self.gen.run("text2music", instrument_hint=instrument, allow_fallback=False)
+            with self.assertRaisesRegex(RuntimeError, "stop after submit"):
+                await self.gen.run("repaint")
+        for body in payloads:
+            self.assertEqual(body["lyrics"], "[Instrumental]")
+            self.assertEqual(body["vocal_language"], "unknown")
+            self.assertIn("speech", body["lm_negative_prompt"])
+            self.assertFalse(body["use_cot_caption"])
+            self.assertTrue(body["thinking"])
+        with patch.object(generator, "ACESTEP_USE_LM", False):
+            with self.assertRaisesRegex(RuntimeError, "stop after submit"):
+                await self.gen.submit("text2music", lyrics="")
+        self.assertNotIn("lm_negative_prompt", payloads[-1])
+        self.assertEqual(payloads[-1]["lyrics"], "[Instrumental]")
+        self.assertFalse(payloads[-1]["thinking"])
+        with self.assertRaisesRegex(RuntimeError, "stop after submit"):
+            await self.gen.submit("text2music", lyrics="explicit lyrics")
+        self.assertEqual(payloads[-1]["lyrics"], "explicit lyrics")
+        self.assertNotIn("lm_negative_prompt", payloads[-1])
 
     def test_overdriven_wav_is_safely_reduced(self):
         audio = io.BytesIO()

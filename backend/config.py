@@ -9,7 +9,7 @@ ACESTEP_API_URL = os.environ.get("ACESTEP_API_URL", "http://localhost:8001")
 # 1.5 Base 用 64 步，在速度和音色细节之间取一个稳妥的平衡。
 # 连接 Turbo 服务时仍可通过环境变量设为 8。
 ACESTEP_INFERENCE_STEPS = int(os.environ.get("ACESTEP_INFERENCE_STEPS", "64"))
-# 本机安装了 5Hz LM 时，让 ACE-Step 先整理提示词和音乐语义，再进入扩散生成。
+# 本机安装了 5Hz LM 时，让 ACE-Step 先生成音乐语义，纯器乐保留原始声部描述。
 # 没有 LM 的外部服务会按 ACE-Step 自己的兼容逻辑自动退回基础生成。
 ACESTEP_USE_LM = os.environ.get("ACESTEP_USE_LM", "1").lower() not in (
     "0", "false", "off", "no",
@@ -201,7 +201,7 @@ INSTRUMENT_LIBRARY = {
                 "prompt": "Small string ensemble, violins and violas, legato and expressive, {style}"},
     "violin": {"display_name": "小提琴", "family": "strings", "role": "melody",
                "gm_program": 40, "range": (55, 96),
-               "prompt": "Solo violin lead, bright high-register classical violin, G4 to E7, prominent bowed-string rosin, nimble legato melody, expressive vibrato, {style}"},
+               "prompt": "Classical solo violin, one unaccompanied acoustic violin, bright upper-register legato melody, soft bow changes and gentle vibrato, {style}"},
     "cello": {"display_name": "大提琴", "family": "strings", "role": "bass",
               "gm_program": 42, "range": (36, 76),
               "prompt": "Solo cello, classical chamber soloist, warm bowed tone, supportive low melody, {style}"},

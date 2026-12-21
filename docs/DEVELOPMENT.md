@@ -48,6 +48,14 @@ npm --prefix frontend run dev
 
 `GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
 
+### 纯器乐与音轨降噪
+
+本机 ACE-Step 1.5 用歌词栏识别纯器乐。默认请求只传 `[Instrumental]`，乐器和奏法放进 `prompt`，有参考轨时另传 `track_name`。不要在标记后追加乐器名。本机 5Hz LM 可继续编曲，器乐请求关闭提示词改写。传入明确歌词的调用保留原文。
+
+`POST /api/projects/{project_id}/instruments/{instrument_id}/noise-reduction` 接收 `take_id` 和布尔值 `enabled`。仅支持当前的 `text2music`、`lego` 和 `repaint` 版本。首次开启时由 `reduce_stem_noise` 分块处理，核对当前版本后再原子写入 `<take_id>.clean.wav`。原文件始终由 `audio_file` 指向，`noise_reduced` 决定 `playback_file` 返回哪个文件。选择随版本保存。缺少副本时重新读取项目会恢复原音。
+
+浏览器用接口返回的 `url` 加载音频。同一版本切换时按当前播放位置交叉淡化 25 毫秒。摄像头只申请视频，桌面首页、手机遥控页和 Vite 的开发与预览服务器都返回 `Permissions-Policy: microphone=()`。
+
 ### 项目时长、段落与节拍
 
 「文件」和「构型」共用 16、48、120、180 秒预设和自定义秒数输入。以 `total_duration` 为准，缺失时读 `segment_duration`，保存时同步两者和兼容分类 `duration_mode`。同一项目的手动编辑、时长更改和构型应用按顺序写入。模型响应期间若用户调整了时长或构型，旧响应会被拒绝。
@@ -56,7 +64,7 @@ npm --prefix frontend run dev
 
 固定节拍会把项目 BPM 传给 ACE-Step，并补充稳定速度的生成指令。写谱按四分音符 BPM 和拍号分母计算每拍时长，末小节可以不完整。`score_blueprint.sections` 的 `start_bar` 和 `end_bar` 用于小节编排，`start_time` 和 `end_time` 保留精确秒数，规则写谱按音符起点应用强弱走向与各声部参与度。WAV、MIDI 和钢琴卷帘以 `exact_duration` 为终点。
 
-项目与构型的 `time_signature` 表示开头拍号，`meter_changes` 记录后续变化。每项形如 `{"at":10,"time_signature":"3/4"}`，`at` 为全曲音乐秒数。相邻相同拍号合并，情绪段落不重置小节。手动选过拍号后，`meter_edited` 让换模板沿用草稿。前后端分组约定见 `frontend/src/lib/meter.ts` 和 `backend/meter.py`。换拍、变速或改时长后，参考音轨、合奏、重绘和指挥会检查录音版本，蓝图随节拍方案和时长一起恢复。
+项目与构型的 `time_signature` 表示开头拍号，`meter_changes` 记录后续变化。每项形如 `{"at":10,"time_signature":"3/4"}`，`at` 为全曲音乐秒数。相邻相同拍号合并，情绪段落不重置小节。手动选过拍号后，`meter_edited` 让换模板沿用草稿。前后端分组约定见 `frontend/src/lib/meter.ts` 和 `backend/meter.py`。换拍、变速或改时长后，参考音轨、合奏、重绘和指挥会检查音轨版本，蓝图随节拍方案和时长一起恢复。
 
 变拍分谱用 `bar_grid` 标明各小节的四分音符坐标和分母，音符时值以所在小节的分母音符计。音频模型逐个换拍区间生成，参考音轨按同一区间裁切。多段本机 ACE-Step 每段多请求 4 秒且至少请求 10 秒，裁掉额外尾部，按累计帧数拼接，接缝两侧各淡化 6 毫秒。任一区间失败都不写入部分版本。拍号元数据记录生成目标，模型的实际节奏可能不同。
 

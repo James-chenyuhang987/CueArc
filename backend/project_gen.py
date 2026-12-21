@@ -23,14 +23,14 @@ from weakref import WeakValueDictionary
 try:
     from .config import get_instrument_spec
     from . import meter, project as projectlib, synth
-    from .audio_utils import join_meter_spans, mix_wav_files, wav_slice
+    from .audio_utils import join_meter_spans, mix_wav_files, reduce_stem_noise, wav_slice
     from .generation_backend import GenerationBackend, LocalACEStepBackend
 except Exception:
     from config import get_instrument_spec
     import project as projectlib
     import meter
     import synth
-    from audio_utils import join_meter_spans, mix_wav_files, wav_slice
+    from audio_utils import join_meter_spans, mix_wav_files, reduce_stem_noise, wav_slice
     from generation_backend import GenerationBackend, LocalACEStepBackend
 
 logger = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ _STEM_CONSTRAINTS = {
     "woodwind": "isolated woodwind stem only, acoustic woodwinds, clear breath and articulation",
     "percussion": "isolated orchestral percussion stem only, clean rhythmic attacks",
     "strings": "isolated bowed string stem only, acoustic string ensemble, smooth section blend, no low brass or bass accompaniment",
-    "violin": "isolated bright high-register solo violin stem only, monophonic melody in the G4 to E7 range, prominent rosin and bow articulation, close-miked acoustic violin tone, clear intonation, no low strings",
+    "violin": "isolated solo violin stem only, monophonic G4 to E6 melody, smooth sustained notes, clear intonation",
     "cello": "isolated solo cello stem only, warm acoustic bow sound, clear low-register articulation, no piano or bass accompaniment",
     "trumpet": "isolated solo trumpet stem only, acoustic trumpet tone, clean brass attacks",
     "trombone": "isolated trombone stem only, acoustic low-brass tone, clean articulation",
@@ -78,10 +78,7 @@ _STEM_CONSTRAINTS = {
     "timpani": "isolated timpani stem only, acoustic orchestral drum tone, defined rhythmic hits",
 }
 
-_STEM_EXCLUSIONS = (
-    "no vocals, no spoken words, no piano, no drums, no guitar, no synth, "
-    "no other instruments, no full-mix rendering"
-)
+_STEM_EXCLUSIONS = "Purely instrumental, no other instruments. Clean, dry studio sound"
 
 _project_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -104,9 +101,11 @@ def _build_prompt(project: dict, instrument: dict, others: list[dict], *,
         f"isolated {label} stem only, clear acoustic articulation",
     )
     style = (project.get("style_description") or "cinematic instrumental").strip()
+    # 只替换早期室内乐模板的默认描述，不改动用户的文字和存档。
+    if style == "intimate chamber ensemble, warm and conversational, gentle dynamics":
+        style = "intimate chamber music, warm flowing phrases, gentle dynamics"
     base = (
-        f"{spec['prompt'].format(style=style)}. {constraint}. {_STEM_EXCLUSIONS}. "
-        "Render one clean, independent stem with natural dynamics and a clear beginning."
+        f"{spec['prompt'].format(style=style)}. {constraint}. {_STEM_EXCLUSIONS}."
     )
     ts = time_signature or project.get("time_signature") or "4/4"
     n, unit = map(int, meter.signature(ts).split("/"))
@@ -224,6 +223,39 @@ async def generate_instrument(project: dict, instrument_id: str, backend: Genera
         })
 
 
+async def set_noise_reduction(project_id: str, instrument_id: str, take_id: str, enabled: bool) -> dict:
+    """同一版首次开启时在本机生成副本。切回原音或再次开启均不重新生成。"""
+    def selected():
+        project = projectlib.load_project(project_id)
+        inst = projectlib.get_instrument(project, instrument_id)
+        take = next((t for t in inst["takes"] if t["take_id"] == take_id), None)
+        if not take or inst["current_take_id"] != take_id:
+            raise ValueError("当前音轨已更换，请刷新后再试。")
+        if take.get("task_type_used") not in ("text2music", "lego", "repaint"):
+            raise ValueError("降噪仅用于模型生成的音轨。")
+        return project, inst, take
+
+    # 降噪不必等待其他声部的模型队列，只串行化同一件乐器的切换操作。
+    async with _project_lock(f"{project_id}:noise:{instrument_id}"):
+        project, inst, take = selected()
+        folder = projectlib.takes_dir(project_id, instrument_id)
+        original = folder / take["audio_file"]
+        clean = folder / projectlib.playback_file({**take, "noise_reduced": True})
+        if not original.is_file():
+            raise FileNotFoundError("找不到原音轨。")
+        if enabled and not clean.is_file():
+            # 不把尚未写完的文件交给播放器。处理时允许用户编辑项目或更换音轨。
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                result = Path(tmp) / clean.name
+                await asyncio.to_thread(reduce_stem_noise, original, result, inst["library_key"])
+                project, inst, take = selected()
+                result.replace(clean)
+        if bool(take.get("noise_reduced")) != enabled:
+            take["noise_reduced"] = enabled
+            projectlib.save_project(project)
+        return project
+
+
 async def repaint_instrument(project: dict, instrument_id: str, backend: GenerationBackend,
                               prompt: str, start_time: float, end_time: float,
                               lora_path: Optional[str] = None) -> dict:
@@ -243,8 +275,9 @@ async def repaint_instrument(project: dict, instrument_id: str, backend: Generat
             raise ValueError("音轨的拍号或速度已改变，请恢复原设置或重新生成整轨。")
         total = projectlib.total_duration(project)
         plan = ", ".join(f"{a:g}-{b:g}s {ts}" for a, b, ts in meter.spans(project, total))
+        label = _STEM_LABELS.get(inst["library_key"], inst["library_key"].replace("_", " "))
         audio = await backend.repaint(
-            src_audio_path=str(src), prompt=f"{prompt}. Preserve {project['bpm']} BPM and meters: {plan}.",
+            src_audio_path=str(src), prompt=f"Isolated {label} instrumental stem. {prompt}. Preserve {project['bpm']} BPM and meters: {plan}.",
             start_time=start_time, end_time=end_time, lora_path=lora_path,
         )
         current_project = projectlib.load_project(project_id)
