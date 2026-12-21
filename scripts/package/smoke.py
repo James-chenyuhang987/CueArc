@@ -140,19 +140,22 @@ def mac_install(artifact: str, folder: Path) -> Path:
 
 def windows_install(artifact: str, folder: Path) -> Path:
     installer = ROOT / "dist-pkg" / f"{artifact}-Setup.exe"
-    install = folder / "Installed CueArc"
+    install = folder.resolve() / "Installed CueArc"
     subprocess.run(f'"{installer}" /S /D={install}', check=True, timeout=120)
     executable = install / "CueArc.exe"
-    env = dict(os.environ, CUEARC_EXPECTED_SHORTCUT=str(executable))
     # Resolve shortcut targets the same way Windows Explorer does.
-    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+    targets = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
         "$ErrorActionPreference = 'Stop'; $w = New-Object -ComObject WScript.Shell; "
         "$desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CueArc.lnk'; "
         "$menu = Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter 'CueArc.lnk' -Recurse; "
         "if (!(Test-Path $desktop) -or !$menu) { throw 'Missing desktop or Start menu shortcut' }; "
-        "foreach ($file in (@($desktop) + @($menu.FullName))) { "
-        "if ($w.CreateShortcut($file).TargetPath -ne $env:CUEARC_EXPECTED_SHORTCUT) { throw 'Incorrect shortcut target' } }"],
-        env=env, check=True, timeout=30)
+        "$targets = @(foreach ($file in (@($desktop) + @($menu.FullName))) { $w.CreateShortcut($file).TargetPath }); "
+        "ConvertTo-Json -InputObject $targets -Compress"],
+        text=True, timeout=30)
+    # Explorer resolves short/long Windows path names to the same installed file.
+    for target in json.loads(targets):
+        if not executable.is_file() or not Path(target).is_file() or not os.path.samefile(target, executable):
+            raise ValueError(f"Incorrect shortcut target: {target}; expected {executable}")
     return executable
 
 
