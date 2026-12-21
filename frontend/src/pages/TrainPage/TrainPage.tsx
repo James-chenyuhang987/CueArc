@@ -11,7 +11,7 @@ export function TrainPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="ACE-Step" title="模型训练" />
+      <PageHeader eyebrow="ACE-Step" title="模型训练" meta={<span className="mono-chip">参数预览</span>} />
 
       <div className={styles.body}>
         <div className={styles.card}>

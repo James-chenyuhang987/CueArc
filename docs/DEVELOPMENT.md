@@ -153,7 +153,7 @@ PYTHON="$PWD/.venv/bin/python" bash scripts/pages/build.sh
 .venv/bin/python -m http.server 5174 --bind 127.0.0.1 --directory build/pages
 ```
 
-访问 [本机网页版](http://127.0.0.1:5174/CueArc/)。构建脚本从课程及考试定义生成练习音频、MIDI 与拍点数据，另为现场指挥生成五个声部。浏览器按需下载这些静态文件。更改仓库名称时同步调整构建路径和网页链接。
+访问 [本机网页版](http://127.0.0.1:5174/CueArc/)。构建脚本从课程及考试定义生成练习音频、MIDI 与拍点数据，另为现场指挥生成五个声部。同步导出配器模板、13 个乐器采样库。浏览器按需加载，用 IndexedDB 保存项目和音轨。此构建不依赖桌面服务。用 Chrome 在另一终端运行 `node frontend/scripts/check-pages.mjs`，检查版本、教学、创作、导出、刷新恢复和更新通知。Pages 工作流在部署前运行同一检查。更改仓库名称时同步调整构建路径和网页链接。
 
 ## GitHub 构建
 

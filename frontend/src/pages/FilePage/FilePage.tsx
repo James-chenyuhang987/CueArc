@@ -3,6 +3,9 @@ import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
 import { DurationPicker } from "../../components/DurationPicker/DurationPicker";
 import { durationOptions, durationLabel, totalDuration } from "../../lib/duration";
+import { projectApi } from "../../lib/projectApi";
+import { staticSite, downloadsUrl } from "../../lib/site";
+import { deleteWebProject } from "../../lib/webProjects";
 import { api, type GenerationMode, type Project, type RenderProgress, type RepertoireItem } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
@@ -53,7 +56,7 @@ export function FilePage() {
   const [name, setName] = useState("");
   const [seconds, setSeconds] = useState<number>(durationOptions[0].seconds);
   const [durationValid, setDurationValid] = useState(true);
-  const [mode, setMode] = useState<GenerationMode>("multitrack");
+  const [mode, setMode] = useState<GenerationMode>(staticSite ? "score" : "multitrack");
   const { health, status } = useGenerationHealth();
 
   const loadProjects = async () => {
@@ -62,7 +65,7 @@ export function FilePage() {
     try {
       const previous = useAppStore.getState().project;
       if (previous) await pendingWrites(previous.project_id);
-      const { projects } = await api.listProjects();
+      const { projects } = await projectApi.listProjects();
       setProjects(projects);
     } catch (e) {
       setLoadError((e as Error).message);
@@ -74,7 +77,7 @@ export function FilePage() {
   useEffect(() => {
     loadProjects();
     // 曲目清单拿不到不算错：后端版本旧一点就没这个端点，页面其余部分照常用
-    api.repertoireList().then((r) => setRepertoire(r.items)).catch(() => setRepertoire([]));
+    if (!staticSite) api.repertoireList().then((r) => setRepertoire(r.items)).catch(() => setRepertoire([]));
   }, []);
 
   /**
@@ -110,15 +113,44 @@ export function FilePage() {
   };
 
   const openProject = (project: Project) => {
+    if (useAppStore.getState().activePage !== "file") return;
     setProject(project);
     setActivePage(resumeStep(project));
+  };
+
+  const reopen = async (p: Project) => {
+    if (creating || importing) return;
+    setImporting(p.project_id);
+    try {
+      await pendingWrites(p.project_id);
+      openProject(await projectApi.getProject(p.project_id));
+    } catch (e) {
+      setLoadError((e as Error).message);
+    } finally {
+      setImporting("");
+    }
+  };
+
+  const remove = async (p: Project) => {
+    if (creating || importing || !confirm(`删除「${p.name}」及其在此浏览器中的所有音轨？此操作无法撤销。`)) return;
+    setImporting(p.project_id);
+    try {
+      await pendingWrites(p.project_id);
+      await deleteWebProject(p.project_id);
+      if (useAppStore.getState().project?.project_id === p.project_id) setProject(null);
+      await loadProjects();
+    } catch (e) {
+      setLoadError((e as Error).message);
+    } finally {
+      setImporting("");
+    }
   };
 
   const handleCreate = async () => {
     if (creating || importing || !durationValid) return;
     setCreating(true);
     try {
-      const project = await api.createProject({
+      const project = await projectApi.createProject({
         name: name.trim(),
         style_description: "",
         key: DEFAULT_KEY,
@@ -153,6 +185,10 @@ export function FilePage() {
 
           {/* 生成方式建完就锁死，所以放在这里而不是「生成」页 */}
           <div className={styles.field}>
+            {staticSite ? <>
+              <span className="field-label">写谱演奏 · 浏览器生成</span>
+              <span className={styles.modeHint}>作品自动保存在当前浏览器。使用 ACE-Step 或 AI 编曲，请<a href={downloadsUrl} target="_blank" rel="noreferrer">下载桌面版 ↗</a></span>
+            </> : <>
             <span className="field-label">生成方式（创建后固定）</span>
             <div className={styles.modes}>
               {MODES.map((m) => (
@@ -178,6 +214,7 @@ export function FilePage() {
                 {composerNames[health.score.composer]} · {rendererNames[health.score.renderer]}
               </p>
             )}
+            </>}
           </div>
 
           <Button variant="primary" disabled={creating || !!importing || !durationValid} onClick={handleCreate}>
@@ -186,6 +223,19 @@ export function FilePage() {
         </div>
 
         <section id="tutorial-library" tabIndex={-1} aria-label="内置曲目和已有项目">
+          {staticSite && <>
+            <p className={styles.sectionTitle}>内置曲目</p>
+            <div className={styles.card} onClick={() => setActivePage("concert")}>
+              <h3 className={styles.cardTitle}>
+                <button type="button" className={styles.openCard}>八小节圆舞曲</button>
+              </h3>
+              <div className={styles.cardChips}>
+                <span className="mono-chip">3/4 · 90 BPM</span>
+                <span className="mono-chip">16 秒 · 5 个声部</span>
+              </div>
+              <span className="label">直接指挥 →</span>
+            </div>
+          </>}
           {repertoire.length > 0 && (
             <>
               <p className={styles.sectionTitle}>内置曲目</p>
@@ -235,7 +285,7 @@ export function FilePage() {
             </>
           )}
 
-          <p className={styles.sectionTitle} style={{ marginTop: repertoire.length ? 30 : 0 }}>
+          <p className={styles.sectionTitle} style={{ marginTop: staticSite || repertoire.length ? 30 : 0 }}>
             已有项目
           </p>
           {loading ? (
@@ -249,7 +299,7 @@ export function FilePage() {
           ) : (
             <div className={styles.grid}>
               {projects.map((p) => (
-                <div key={p.project_id} className={styles.card} onClick={() => { if (!creating && !importing) openProject(p); }}>
+                <div key={p.project_id} className={styles.card} onClick={() => void reopen(p)}>
                   <h3 className={styles.cardTitle}>
                     <button type="button" className={styles.openCard} disabled={creating || !!importing}>{p.name || p.project_id}</button>
                   </h3>
@@ -261,15 +311,13 @@ export function FilePage() {
                   </div>
                   <div className={styles.cardFooter}>
                     <span className="label">{p.instruments.length} 件乐器</span>
-                    <Button
-                      variant="ghost"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.open(api.exportProjectUrl(p.project_id), "_blank");
-                      }}
-                    >
-                      导出
-                    </Button>
+                    {staticSite
+                      ? <Button variant="ghost" disabled={!!importing || creating}
+                          onClick={e => { e.stopPropagation(); void remove(p); }}>删除</Button>
+                      : <Button variant="ghost" onClick={e => {
+                          e.stopPropagation();
+                          window.open(api.exportProjectUrl(p.project_id), "_blank");
+                        }}>导出</Button>}
                   </div>
                 </div>
               ))}

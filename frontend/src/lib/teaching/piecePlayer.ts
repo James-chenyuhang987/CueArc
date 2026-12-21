@@ -55,15 +55,18 @@ export class PiecePlayer {
     const res = await fetch(url, { signal: opts.signal });
     if (!res.ok) throw new Error(`练习曲加载失败（HTTP ${res.status}）。请重试。`);
     const bytes = await res.arrayBuffer();
+    opts.signal?.throwIfAborted();
 
     const Ctor =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new Ctor();
-    if (ctx.state === "suspended") await ctx.resume();
     this.ctx = ctx;
+    if (ctx.state === "suspended") await ctx.resume();
+    opts.signal?.throwIfAborted();
 
     const buffer = await ctx.decodeAudioData(bytes);
+    opts.signal?.throwIfAborted();
     this.duration = buffer.duration;
 
     const node = ctx.createBufferSource();

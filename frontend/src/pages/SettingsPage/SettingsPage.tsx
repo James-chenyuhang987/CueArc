@@ -8,7 +8,7 @@ import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { composerNames, rendererNames } from "../../lib/musicLabels";
 import { BUILT_IN_PLUGINS, usePluginStore } from "../../lib/plugins";
-import { staticSite } from "../../lib/site";
+import { appVersion, buildRevision, downloadsUrl, staticSite } from "../../lib/site";
 import { THEMES } from "../../lib/theme";
 import { useAppStore } from "../../state/store";
 import styles from "./SettingsPage.module.css";
@@ -81,7 +81,7 @@ export function SettingsPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="CueArc" title="设置" />
+      <PageHeader eyebrow="CueArc" title="设置" meta={<span className="mono-chip">{staticSite ? "网页版" : "桌面版"} · {appVersion}{buildRevision && ` · ${buildRevision}`}</span>} />
       <div className={styles.body}>
         <Section title="外观">
           <Card title="主题">
@@ -106,7 +106,9 @@ export function SettingsPage() {
         </Section>
 
         <Section title="指挥">
-          {!staticSite && <Card
+          {staticSite ? <Card title="指挥方式" note="用摄像头单手或双手指挥，画面在本机处理。">
+            <a href={downloadsUrl} target="_blank" rel="noreferrer">用手机指挥请下载桌面版 ↗</a>
+          </Card> : <Card
             title="指挥方式"
             note="选择在「输出」页用哪种设备指挥。音乐由电脑播放。"
           >
@@ -143,7 +145,11 @@ export function SettingsPage() {
           ))}
         </Section>
 
-        {!staticSite && <DesktopSettings />}
+        {staticSite ? <Section title="创作与存储">
+          <Card title="浏览器写谱" wide note="作品和音轨保存在当前浏览器。清除网站数据会删除作品，重要音轨请先下载。">
+            <a href={downloadsUrl} target="_blank" rel="noreferrer">使用 ACE-Step 或接入语言模型，请下载桌面版 ↗</a>
+          </Card>
+        </Section> : <DesktopSettings />}
       </div>
     </div>
   );

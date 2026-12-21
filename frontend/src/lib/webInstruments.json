@@ -1,0 +1,15 @@
+{
+  "brass":       { "program": 61, "pitches": [44, 48, 52, 56, 60, 64, 68] },
+  "woodwind":    { "program": 73, "pitches": [56, 60, 64, 68, 72, 76, 80] },
+  "percussion":  { "program":  0, "pitches": [35, 38, 81] },
+  "strings":     { "program": 48, "pitches": [48, 52, 56, 60, 64, 68, 72, 76, 80] },
+  "violin":      { "program": 40, "pitches": [56, 60, 64, 68, 72, 76, 80, 84] },
+  "cello":       { "program": 42, "pitches": [36, 40, 44, 48, 52, 56, 60] },
+  "trumpet":     { "program": 56, "pitches": [56, 60, 64, 68, 72, 76, 80] },
+  "trombone":    { "program": 57, "pitches": [40, 44, 48, 52, 56, 60, 64] },
+  "french_horn": { "program": 60, "pitches": [44, 48, 52, 56, 60, 64, 68] },
+  "oboe":        { "program": 68, "pitches": [60, 64, 68, 72, 76, 80, 84] },
+  "flute":       { "program": 73, "pitches": [60, 64, 68, 72, 76, 80, 84, 88] },
+  "clarinet":    { "program": 71, "pitches": [52, 56, 60, 64, 68, 72, 76] },
+  "timpani":     { "program": 47, "pitches": [41, 45, 49, 53, 57] }
+}

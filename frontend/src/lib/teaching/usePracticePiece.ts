@@ -75,17 +75,22 @@ export function usePracticePiece(source: PieceSource | null): {
 
   // source 是每次渲染新建的对象，直接进依赖数组会无限重发。序列化成字符串比较。
   const key = source ? JSON.stringify(source) : "";
+  const [activeKey, setActiveKey] = useState("");
   const specRef = useRef(source);
   specRef.current = source;
 
   useEffect(() => {
     const current = specRef.current;
+    setActiveKey(key);
     if (!current) {
       setState("idle");
+      setProgress(null);
+      setError("");
       setPiece(null);
       return;
     }
 
+    const controller = new AbortController();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const deadline = Date.now() + TIMEOUT_MS;
@@ -146,7 +151,7 @@ export function usePracticePiece(source: PieceSource | null): {
       setProgress(null);
       try {
         if (files) {
-          const response = await fetch(files + ".json");
+          const response = await fetch(files + ".json", { signal: controller.signal });
           const data = response.ok ? await response.json() : null;
           if (!cancelled && (!data || !settle(data))) fail("未能加载练习曲，请重试。");
           return;
@@ -167,9 +172,13 @@ export function usePracticePiece(source: PieceSource | null): {
     void start();
     return () => {
       cancelled = true;
+      controller.abort();
       if (timer) clearTimeout(timer);
     };
   }, [key, attempt]);
 
-  return { state, piece, error, progress, retry: () => setAttempt((n) => n + 1) };
+  const retry = () => setAttempt((n) => n + 1);
+  // 切换选曲的首次渲染先于异步准备。此时不能沿用上首的「开始考试」和 MIDI 链接。
+  if (activeKey !== key) return { state: key ? "preparing" : "idle", piece: null, error: "", progress: null, retry };
+  return { state, piece, error, progress, retry };
 }

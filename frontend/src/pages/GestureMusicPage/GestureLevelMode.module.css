@@ -179,6 +179,10 @@
 .steps small { white-space: nowrap; color: var(--ink-65); }
 .steps li[data-grade="standard"] small, .steps li[data-grade="close"] small { color: var(--accent); }
 
+/* 在准备和结算时为下方的拍型、分数留出空间。开局后舞台恢复完整比例。 */
+@container game (min-width: 691px) {
+  .page[data-setup="true"] .stage { max-height: calc(100svh - 456px); }
+}
 @container game (max-width: 690px) {
   .console { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .playArea { grid-row: 2; }
@@ -227,6 +231,7 @@
   .stageHeader h2 { font-size: 22px; }
   .stageFoot { padding-block: 7px; }
   .stage { max-height: 43vh; }
+  .page[data-setup="true"] .stage { max-height: min(43vh, 100svh - 380px); }
   .diagram { max-height: 94px; }
   .demoCard { padding-block: 6px; }
 }

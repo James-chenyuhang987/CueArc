@@ -117,10 +117,12 @@ export function ScoreReport({ score, beatMs }: { score: SessionScore; beatMs?: n
             拍点 {score.beats.matched}/{score.beats.expected}
           </span>
           <span className="mono-chip">完整小节 {score.bars}</span>
-          <span className="mono-chip">
-            {Math.abs(score.bias) < 15 ? "整体合拍" : score.bias > 0 ? `整体晚 ${score.bias.toFixed(0)} 毫秒` : `整体早 ${Math.abs(score.bias).toFixed(0)} 毫秒`}
-          </span>
-          <span className="mono-chip">拍点波动 {score.spread.toFixed(0)} 毫秒</span>
+          {score.beats.matched >= 4 && <>
+            <span className="mono-chip">
+              {Math.abs(score.bias) < 15 ? "整体合拍" : score.bias > 0 ? `整体晚 ${score.bias.toFixed(0)} 毫秒` : `整体早 ${Math.abs(score.bias).toFixed(0)} 毫秒`}
+            </span>
+            <span className="mono-chip">拍点波动 {score.spread.toFixed(0)} 毫秒</span>
+          </>}
         </div>
       </div>
 

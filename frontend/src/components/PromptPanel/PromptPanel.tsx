@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
 import { METER_OPTIONS } from "../../lib/meter";
+import { staticSite } from "../../lib/site";
 import { keyName } from "../../lib/musicLabels";
 import type { Project } from "../../lib/api";
 import styles from "./PromptPanel.module.css";
@@ -60,7 +61,7 @@ export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptP
         <div className={styles.advancedRow}>
           <div className={styles.field}>
             <span className="field-label">调性</span>
-            <select aria-label="调性" value={project.key} onChange={(e) => onCommit({ key: e.target.value })}>
+            <select aria-label="调性" disabled={generating} value={project.key} onChange={(e) => onCommit({ key: e.target.value })}>
               {KEY_OPTIONS.map((k) => (
                 <option key={k} value={k}>
                   {keyName(k)}
@@ -109,14 +110,14 @@ export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptP
         </div>
       )}
 
-      <textarea
+      {!staticSite && <textarea
         aria-label="乐曲风格"
         rows={2}
         value={desc}
         placeholder={PROMPT_PLACEHOLDER}
         onChange={(e) => setDesc(e.target.value)}
         onBlur={() => desc !== project.style_description && onCommit({ style_description: desc })}
-      />
+      />}
     </div>
   );
 }

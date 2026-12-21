@@ -34,7 +34,7 @@
  *    （越打越快/越打越慢），不是每一拍的抖动。实测：合成轨迹真实速度波动恒为
  *    CV 3.6%，而按相邻拍算出来的 CV 是 4.7%~26.7% —— 其中八成是检测噪声，
  *    却被当成「速度极不稳」扣到 9 分。
- * 2. **时间误差**不进「拍型准确度」（按用户自己的强拍切小节，见 `splitBarsByDownbeat`）。
+ * 2. **时间误差**不进「拍型准确度」（按用户自己的强拍切小节，见 `splitBars`）。
  * 3. **系统性偏移**（设备延迟、人的负偏）和**离散程度**分开算，见下。
  *
  * ## 为什么系统性偏移要单独看
@@ -56,7 +56,7 @@ import { lessonPointAt } from "./wristPatterns";
 import { dtwDistance, normalize, resample, shapeDistance } from "../camera/beatPattern";
 import type { RubricDimension, RubricItem } from "./curriculum";
 import { DIMENSIONS } from "./curriculum";
-import { ictusTimes, medianFrameIntervalMs, splitBars, splitBarsByDownbeat, type Recording } from "./recorder";
+import { firstIctusTime, ictusTimes, MATCH_WINDOW_RATIO, medianFrameIntervalMs, splitBars, type Recording } from "./recorder";
 import { motionPattern } from "./motionTemplate";
 import { patternPointAt, type Meter, type Point } from "./patterns";
 
@@ -165,9 +165,6 @@ const COVERAGE_FREE = 0.92;
  * 桌前练习时只提示接近抖动范围的小动作，不改变评分。
  */
 const PATTERN_SMALL = 0.12;
-
-/** 匹配拍点时的搜索半径，超过半拍就不算「对应同一拍」了。 */
-const MATCH_WINDOW_RATIO = 0.5;
 
 export interface DimensionScore {
   dimension: RubricDimension;
@@ -434,7 +431,7 @@ function userClarity(rec: Recording): number | null {
 export function scoreSession(recording: Recording, opts: ScoreOptions): SessionScore {
   const beatMs = 60000 / recording.grid.bpm;
   // 给正曲第一拍保留与其它拍相同的抢拍容差，排除更早的预备动作和结束后的拍点。
-  const firstHitAt = recording.grid.originPerf - beatMs * MATCH_WINDOW_RATIO;
+  const firstHitAt = firstIctusTime(recording.grid);
   const endAt = recording.grid.originPerf + opts.totalBeats * beatMs;
   const rec: Recording = {
     ...recording,
@@ -444,8 +441,8 @@ export function scoreSession(recording: Recording, opts: ScoreOptions): SessionS
   };
   const ictus = ictusTimes(rec);
   const { pairs, offsets, hits, downbeats } = matchIctus(rec, ictus, opts.totalBeats);
-  // 形状按用户自己的强拍切，时间误差才不会渗进拍型分（见 splitBarsByDownbeat）
-  const bars = splitBarsByDownbeat(rec, downbeats) ?? splitBars(rec);
+  // 形状按用户自己的强拍切，时间误差才不会渗进拍型分（见 splitBars）
+  const bars = splitBars(rec, downbeats);
 
   // 系统性偏移取**中位数**不取平均：漏掉的那一两拍会被匹配到相邻拍上，
   // 产生接近半拍的离群值，平均数会被它拽着走。
@@ -585,12 +582,12 @@ export function scoreSession(recording: Recording, opts: ScoreOptions): SessionS
 
   // 3. 拍型准确度
   if (bars.length >= 1) {
-    // 考试保持原基准。新手跟练也接受画面中的紧凑轨迹。
-    const reference = opts.lessonId ? normalize(resample(Array.from(
+    // 教学和考试都显示腕部小幅轨迹。保留传统拍型基准，同时接受画面里示范的动作。
+    const reference = normalize(resample(Array.from(
       { length: opts.meter * 32 }, (_, i) => lessonPointAt(opts.meter, i / 32)
-    ))) : null;
+    )));
     const dists = bars.map(({ points }) => Math.min(shapeDistance(points, opts.meter),
-      reference ? dtwDistance(normalize(resample(points)), reference) : Infinity));
+      dtwDistance(normalize(resample(points)), reference)));
     const d = mean(dists);
     raw.set("patternShape", {
       score: ramp(d, SHAPE_PERFECT, SHAPE_ZERO),

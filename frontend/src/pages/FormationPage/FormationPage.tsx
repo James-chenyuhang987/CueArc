@@ -5,6 +5,8 @@ import { DurationPicker } from "../../components/DurationPicker/DurationPicker";
 import { MeterEditor } from "../../components/MeterEditor/MeterEditor";
 import { EmotionChart } from "../../components/EmotionChart/EmotionChart";
 import { keyName, roleNames } from "../../lib/musicLabels";
+import { projectApi } from "../../lib/projectApi";
+import { staticSite } from "../../lib/site";
 import { api, type FormationTemplate, type MeterChange, type MusicFormation, type FormationSection, type SectionShape } from "../../lib/api";
 import { climaxWindow, moveBoundary, sectionStarts, toggleClimax } from "../../lib/formation";
 import { clockTime, durationLabel, roundedSeconds, totalDuration } from "../../lib/duration";
@@ -83,9 +85,9 @@ export function FormationPage() {
   const [refineText, setRefineText] = useState("");
 
   useEffect(() => {
-    api.formationTemplates().then((r) => setTemplates(r.templates))
+    projectApi.formationTemplates().then((r) => setTemplates(r.templates))
       .catch(() => setError("无法加载模板，可先手动添加乐器。"));
-    api.llmConfig()
+    if (!staticSite) api.llmConfig()
       .then((s) => setLlmReady(s.ready))
       .catch(() => setLlmReady(false));
   }, []);
@@ -142,7 +144,7 @@ export function FormationPage() {
     savingRef.current = next;
     setSaveError("");
     void writeProject(id, async () => {
-      const saved = await api.saveFormation(id, next);
+      const saved = await projectApi.saveFormation(id, next);
       const current = currentProject();
       if (current) setProject({ ...current, formation: saved });
       if (next === draftRef.current) {
@@ -180,7 +182,7 @@ export function FormationPage() {
       saveDraft();
       await writeProject(id, async () => {
         if (draftRef.current) throw new Error("请先保存段落，再调整时长。");
-        const updated = await api.updateProject(id, { total_duration: seconds });
+        const updated = await projectApi.updateProject(id, { total_duration: seconds });
         if (currentProject()) setProject(updated);
       });
     } catch (e) {
@@ -199,7 +201,7 @@ export function FormationPage() {
   };
 
   const useTemplate = (template: string) => run("模板", async () => {
-    showFormation(await api.applyFormationTemplate(id, template));
+    showFormation(await projectApi.applyFormationTemplate(id, template));
   });
 
   const generate = () =>
@@ -246,7 +248,7 @@ export function FormationPage() {
 
   const applyToGenerate = () =>
     run("应用", async () => {
-      const r = await api.applyFormation(id);
+      const r = await projectApi.applyFormation(id);
       if (!currentProject()) return;
       setProject(r.project);
       if (useAppStore.getState().activePage === "formation") setActivePage("generate");
@@ -269,7 +271,7 @@ export function FormationPage() {
             <p className={styles.lead}>
               {generating ? "音轨生成完成后可调整时长。" : formation
                 ? "更改时长会按比例调整段落和换拍时间，保留强弱、高潮和配器。"
-                : "先定时长和拍号，再选配器模板或用 AI 安排段落。"}
+                : staticSite ? "先定时长和拍号，再选配器模板，调整段落和强弱。" : "先定时长和拍号，再选配器模板或用 AI 安排段落。"}
               {hasRecordings && " 新时长需要重新生成音轨，切回原时长可继续用原音轨。"}
             </p>
             {status}
@@ -295,7 +297,7 @@ export function FormationPage() {
                 setPendingMeter(patch);
                 setError(null);
                 void writeProject(id, async () => {
-                  const result = await api.updateProject(id, patch);
+                  const result = await projectApi.updateProject(id, patch);
                   if (currentProject()) setProject(result);
                   setError(null);
                 }).catch((e: Error) => setError("拍号未保存。" + e.message))
@@ -313,7 +315,7 @@ export function FormationPage() {
               </button>
             )}
           </div>
-          {formation && <p className={styles.lead}>换模板会重新安排段落与配器，保留时长{customMeter && "和已选拍号"}。</p>}
+          {formation && <p className={styles.lead}>换模板会重新安排段落与配器，保留时长{customMeter && "和已选拍号"}。{staticSite && hasRecordings && "未选中的声部会保留，重新添加对应乐器即可恢复。"}</p>}
           <div className={styles.templates}>
             {templates.map((t) => (
               <button key={t.id} aria-pressed={templateId === t.id} onClick={() => useTemplate(t.id)} disabled={!!busy || !durationValid || templateId === t.id}
@@ -331,7 +333,7 @@ export function FormationPage() {
         </section>
 
         {/* ---- AI 加速器（可选）---- */}
-        <details className={styles.ai}>
+        {!staticSite && <details className={styles.ai}>
           <summary>用 AI 生成构型</summary>
           <div className={styles.card}>
             {!llmReady && (
@@ -379,7 +381,7 @@ export function FormationPage() {
               </Button>
             </div>
           </div>
-        </details>
+        </details>}
 
 
         {formation && (

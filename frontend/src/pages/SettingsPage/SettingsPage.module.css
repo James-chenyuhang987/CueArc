@@ -53,6 +53,7 @@
   gap: 14px;
 }
 
+.card > a { color: var(--accent); font-size: 13px; }
 .cardWide {
   grid-column: 1 / -1;
 }

@@ -37,7 +37,8 @@ type PairMethod = "lan" | "tunnel";
 
 export function OutputPage() {
   const stage = useRef<HTMLDivElement>(null);
-  const project = useAppStore((s) => staticSite ? webPerformance : s.project);
+  const concert = useAppStore((s) => staticSite && s.activePage === "concert");
+  const project = useAppStore((s) => concert ? webPerformance : s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
     hands, showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
@@ -245,8 +246,8 @@ export function OutputPage() {
     <div className={styles.page} data-performing={running || showRecap}>
       <PageHeader
         eyebrow={project?.name || "CueArc"}
-        title={staticSite ? "现场指挥" : "输出"}
-        step={staticSite ? undefined : "output"}
+        title={concert ? "现场指挥" : "输出"}
+        step={concert ? undefined : "output"}
         meta={<span className="mono-chip">{project && durationLabel(totalDuration(project))} · {loadedCount} 件乐器就绪</span>}
       />
 
@@ -256,8 +257,8 @@ export function OutputPage() {
         <div className={styles.body}>
           <div className={styles.performance} ref={stage}>
             <div className={styles.stageTools}>
-              {!running && staticSite && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
-              {!running && !staticSite && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
+              {!running && concert && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
+              {!running && !concert && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
                 <span>{meterSummary(project)}</span>
                 <b>安排换拍</b>
               </button>}

@@ -177,6 +177,7 @@
   color: var(--ink-52);
 }
 
+.modeHint a { color: var(--accent); }
 .modeNote strong {
   font-weight: 600;
   color: var(--ink-78);

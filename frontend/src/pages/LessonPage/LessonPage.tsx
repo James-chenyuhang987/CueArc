@@ -19,7 +19,6 @@ import { UNITS, rubricInfo, findLesson, LESSONS, type Lesson } from "../../lib/t
 import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import type { Meter } from "../../lib/teaching/patterns";
 import { lessonSource } from "../../lib/teaching/pieceSources";
-import { staticSite } from "../../lib/site";
 import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
 import { useAppStore } from "../../state/store";
 import styles from "./LessonPage.module.css";
@@ -300,13 +299,13 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
               ))}
             </div>
           </details>
-          {!staticSite && <details>
+          <details>
             <summary>问课程助手</summary>
             <div className={styles.reading}>
               {hasAgentMessages && <button type="button" className={styles.clear} onClick={clearAgent}>清空对话</button>}
               <AgentChat suggestions={lessonQuestions(lesson)} maxHeight={280} />
             </div>
-          </details>}
+          </details>
         </div>
       </details>
 

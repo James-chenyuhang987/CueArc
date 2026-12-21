@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useAppStore } from "../../state/store";
 import { readPreference, savePreference } from "../../lib/preferences";
+import { staticSite } from "../../lib/site";
 import { AgentChat } from "../AgentChat/AgentChat";
 import { AgentIcon, CloseIcon } from "../icons";
 import styles from "./AgentPanel.module.css";
@@ -205,7 +206,7 @@ export function AgentPanel() {
 
       <div className={styles.body} aria-hidden={!open}>
         <header className={styles.head}>
-          <h2 className={styles.title}>指挥助手</h2>
+          <h2 className={styles.title}>指挥助手{staticSite && " · 课程问答"}</h2>
           <div className={styles.headActions}>
             {hasMessages && (
               <button type="button" className={styles.textBtn} onClick={clearAgent}>

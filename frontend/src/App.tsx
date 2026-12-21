@@ -27,12 +27,13 @@ const PAGES = {
   "teach-advanced": TeachPage,
   "teach-lesson": LessonPage,
   "teach-exam": ExamPage,
-  file: staticSite ? HomePage : FilePage,
-  formation: staticSite ? HomePage : FormationPage,
-  generate: staticSite ? HomePage : GeneratePage,
-  browse: staticSite ? HomePage : BrowsePage,
+  file: FilePage,
+  formation: FormationPage,
+  generate: GeneratePage,
+  browse: BrowsePage,
   output: OutputPage,
-  train: staticSite ? HomePage : TrainPage,
+  concert: OutputPage,
+  train: TrainPage,
   settings: SettingsPage,
 };
 
@@ -68,12 +69,12 @@ export function App() {
       <main ref={main} style={{ flex: 1, overflowY: "auto", position: "relative", minWidth: 0 }}>
         <WaveBackdrop />
         <div style={{ position: "relative", zIndex: 1 }}>
-          <Page />
+          <Page key={activePage} />
         </div>
       </main>
       {/* 常驻在这一层：切页时对话不能丢，而且它不属于左侧任何一个一级导航 */}
-      {!staticSite && <AgentPanel />}
-      {!staticSite && import.meta.env.PROD && <UpdateNotice />}
+      <AgentPanel />
+      {import.meta.env.PROD && <UpdateNotice />}
     </div>
   );
 }

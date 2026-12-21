@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { staticSite } from "../../lib/site";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../state/store";
 import { Markdown } from "./Markdown";
@@ -41,6 +42,7 @@ export function AgentChat({ suggestions, maxHeight }: Props) {
   // 看到的还是「问不了」—— 而那时其实已经能问了。
   const llmConfigRev = useAppStore((s) => s.llmConfigRev);
   useEffect(() => {
+    if (staticSite) return;
     api.llmConfig()
       .then((s) => setNeedKey(!s.ready))
       .catch(() => setNeedKey(false));
@@ -104,7 +106,7 @@ export function AgentChat({ suggestions, maxHeight }: Props) {
           rows={2}
           value={input}
           aria-label="给指挥助手提问"
-          placeholder="输入问题（Enter 发送，Shift+Enter 换行）"
+          placeholder={staticSite ? "问拍型、手势或创作步骤" : "输入问题（Enter 发送，Shift+Enter 换行）"}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

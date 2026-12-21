@@ -1,3 +1,7 @@
+import { projectApi } from "../lib/projectApi";
+import { releaseWebProject } from "../lib/webProjects";
+import { staticSite } from "../lib/site";
+import { answerFromGuide } from "../lib/webGuide";
 import { create } from "zustand";
 import { buildAgentContext } from "../lib/agentContext";
 import { sharedAudioEngine } from "../lib/audioEngine";
@@ -47,6 +51,7 @@ export type PageId =
   | "generate"
   | "browse"
   | "output"
+  | "concert"
   | "train"
   | "settings";
 
@@ -74,11 +79,13 @@ export const PAGE_SECTION: Record<PageId, Section> = {
   generate: "perform",
   browse: "perform",
   output: "perform",
+  concert: "perform",
   train: "global",
   settings: "global",
 };
 
 function readConductMode(): ConductMode {
+  if (staticSite) return "camera";
   const v = readPreference("conductMode");
   return v === "camera" || v === "stage" ? v : DEFAULT_CONDUCT_MODE;
 }
@@ -284,8 +291,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ agentMessages: next, agentBusy: true, agentError: "" });
     try {
       // 上下文在这里现算：用户可能问到一半切了页，要以**发问那一刻**的位置为准
-      const ctx = buildAgentContext(s.activePage, s.project, s.activeLessonId);
-      const { reply } = await api.agentChat(next, ctx);
+      const reply = staticSite
+        ? answerFromGuide(q, s.activePage === "teach-lesson" ? s.activeLessonId : null)
+        : (await api.agentChat(next, buildAgentContext(s.activePage, s.project, s.activeLessonId))).reply;
       // 一个字段都不能碰：这时可能已经有新的一轮在飞，连 agentBusy 都是它的
       if (epoch !== agentEpoch) return false;
       set({ agentMessages: [...next, { role: "assistant", content: reply }], agentBusy: false });
@@ -315,7 +323,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     // 换项目时把上一个项目的音频从引擎里卸掉。只在 project_id 真的变了时做 ——
     // 同一个项目内每生成一条 take 都会走这里，那时声部表本来就该原样留着。
     // 不卸的代价见 `AudioEngine.keepOnly`：上一首的声部会跟着这一首一起响。
-    if (get().project?.project_id !== project?.project_id) {
+    const previous = get().project;
+    if (previous?.project_id !== project?.project_id) {
+      if (staticSite && previous) releaseWebProject(previous.project_id);
       sharedAudioEngine.stop();
       sharedAudioEngine.keepOnly(project?.instruments.map((i) => i.id) ?? []);
     }
@@ -325,8 +335,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   refreshProject: async () => {
     const current = get().project;
     if (!current) return;
-    const fresh = await api.getProject(current.project_id);
-    if (get().project?.project_id === current.project_id) set({ project: fresh });
+    const fresh = await projectApi.getProject(current.project_id);
+    if (get().project?.project_id === current.project_id) get().setProject(fresh);
+    else if (staticSite) releaseWebProject(current.project_id);
   },
 
   selectedInstrumentId: null,
@@ -349,12 +360,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   instrumentLibrary: null,
   loadInstrumentLibrary: async () => {
     if (get().instrumentLibrary) return;
-    const lib = await api.instrumentLibrary();
+    const lib = await projectApi.instrumentLibrary();
     set({ instrumentLibrary: lib });
   },
 
   health: null,
   refreshHealth: async (prepare) => {
+    if (staticSite) return;
     const request = ++healthRequest;
     try {
       const health = await (prepare === "acestep" ? api.prepareAceStep() : api.health());

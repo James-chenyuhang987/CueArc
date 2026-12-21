@@ -174,7 +174,7 @@ export function bucketSeconds(bpm: number, timeSignature: string, total: number)
 }
 
 /** 段内按 shape 插值。t 是段内进度 0..1，prev 是上一段的平台值。 */
-function shapeValue(s: FormationSection, t: number, prev: number): number {
+export function shapeValue(s: FormationSection, t: number, prev: number): number {
   const v = s.intensity;
   switch (s.shape) {
     case "rise":

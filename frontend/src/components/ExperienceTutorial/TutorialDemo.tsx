@@ -1,3 +1,4 @@
+import { staticSite } from "../../lib/site";
 import type { ConductMode } from "../../lib/conductMode";
 import type { ProjectStep } from "../../lib/projectFlow";
 import { HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
@@ -41,7 +42,7 @@ function FileDemo() {
       <text x="50" y="52" className={styles.lastChar}>光</text>
       <path d="M36 39v16" className={styles.caret} />
       <rect x="22" y="76" width="92" height="28" rx="6" className={styles.tab} />
-      <text x="68" y="95" textAnchor="middle" className={styles.label}>分轨生成</text>
+      <text x="68" y="95" textAnchor="middle" className={styles.label}>{staticSite ? "浏览器" : "分轨生成"}</text>
       <rect x="122" y="76" width="98" height="28" rx="6" className={styles.selectedMode} />
       <text x="171" y="95" textAnchor="middle" className={styles.label}>写谱演奏</text>
       <Action x={229} y={115} width={93} label="创建项目" />

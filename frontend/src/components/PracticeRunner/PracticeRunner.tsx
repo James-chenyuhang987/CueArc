@@ -17,7 +17,7 @@ import { PiecePlayer } from "../../lib/teaching/piecePlayer";
 import { SessionRecorder, type Recording } from "../../lib/teaching/recorder";
 import { scoreSession, type SessionScore } from "../../lib/teaching/scoring";
 import type { PreparedPiece } from "../../lib/teaching/usePracticePiece";
-import { PATTERNS, type Meter } from "../../lib/teaching/patterns";
+import type { Meter } from "../../lib/teaching/patterns";
 import { countInBarsFor } from "../../lib/teaching/piece";
 import { BeatPatternDemo } from "../BeatPatternDemo/BeatPatternDemo";
 import { StudyGuide } from "../VisualLessonDemo/StudyMusic";
@@ -250,6 +250,7 @@ export function PracticeRunner({
           bpm: piece.bpm,
           meter: piece.meter,
           gridOffsetSec: piece.gridOffsetSec,
+          signal: events.current?.signal,
         });
       } else if (lesson) {
         const piano = new LessonPlayer(lesson, meter, bpm);
@@ -430,7 +431,7 @@ export function PracticeRunner({
                   : <>
                     {lesson && mode === "practice" && <RightHandCue lesson={lesson} beat={guideBeat} meter={useMeter} />}
                     <p className={styles.guideMnemonic}>
-                      {cue || (lesson ? LESSON_PATTERNS : PATTERNS)[useMeter].mnemonic.join(" → ")}
+                      {cue || LESSON_PATTERNS[useMeter].mnemonic.join(" → ")}
                     </p>
                   </>}
               </>

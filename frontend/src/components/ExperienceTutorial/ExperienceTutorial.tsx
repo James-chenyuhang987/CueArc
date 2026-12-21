@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { staticSite } from "../../lib/site";
 import { projectSteps, resumeStep, stepDestination, trackCount, type ProjectStep } from "../../lib/projectFlow";
 import { useAppStore } from "../../state/store";
 import { CloseIcon, PlayIcon, StopIcon } from "../icons";
@@ -151,6 +152,7 @@ function TutorialDialog({ initialStep, onDismiss }: { initialStep?: ProjectStep;
                 <h3>{phone ? "用手机带领乐队" : step.title}</h3>
                 <p>{phone
                   ? "在电脑开启分享，手机扫码配对。两端都点「开始指挥」，再轻挥手机打拍。"
+                  : staticSite && step.id === "file" ? "取个名字，选好时长，点「创建项目」。乐曲自动保存在当前浏览器中。"
                   : step.instruction}</p>
               </div>
               <button type="button" className={styles.playback} aria-label={playing ? "暂停演示" : "播放演示"}

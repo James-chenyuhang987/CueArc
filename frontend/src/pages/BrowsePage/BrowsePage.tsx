@@ -80,7 +80,7 @@ function InstrumentRow({ instrument, playing, onToggle, onEdit, onTrack, changed
           <span className={styles.rowRole}>
             {roleNames[instrument.role] ?? instrument.role}{take?.task_type_used === "demo" && " · 演示音频"}
             {take?.noise_reduced && " · 已降噪"}
-            {!take && instrument.takes.length > 0 && " · 需按新时长生成"}
+            {!take && instrument.takes.length > 0 && " · 请按当前设置生成"}
             {outOfTime ? " · 旧节拍，仅单独试听" : changed && " · 沿用旧版"}
           </span>
         )}
@@ -214,7 +214,8 @@ export function BrowsePage() {
         }
       />
       <div className={styles.body}>
-        {model.length > 0 && <section className={styles.versions} aria-label="合奏版本">
+        {playableCount > 0 && <section className={styles.versions} aria-label="合奏版本">
+          {model.length > 0 && <>
           <div role="group" aria-label="播放版本">
             {[false, true].map(enabled => <button type="button" key={String(enabled)}
               aria-pressed={aligned === enabled} disabled={busy || project.instruments.some(i => pending.has(i.id))}
@@ -222,7 +223,7 @@ export function BrowsePage() {
           </div>
           <span role="status">{busy ? "正在本机处理音轨…" : aligned
             ? "提取模型旋律，用乐队音源按拍号和段落强弱演奏。"
-            : "保留模型原声。切换合拍版可对齐重拍和段落起伏。"}</span>
+            : "保留模型原声。切换合拍版可对齐重拍和段落起伏。"}</span></>}
           {solo && !matchesTempo(project, solo)
             ? <div className={styles.meter}>旧节拍 · 仅试听</div>
             : <MeterPulse project={project} playing={!!playing} />}

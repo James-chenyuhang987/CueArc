@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useAppStore } from "../state/store";
+import { staticSite } from "./site";
 import { generationStatus } from "./generationStatus";
 
 /** 查看文件、设置、写谱时只读状态。进入分轨生成页才启动本机模型。 */
@@ -9,6 +10,7 @@ export function useGenerationHealth(prepare = false) {
   const status = generationStatus(health);
 
   useEffect(() => {
+    if (staticSite) return;
     const refresh = () => void refreshHealth();
     refresh();
     window.addEventListener("focus", refresh);
@@ -16,6 +18,7 @@ export function useGenerationHealth(prepare = false) {
   }, [refreshHealth]);
 
   useEffect(() => {
+    if (staticSite) return;
     if (prepare && status.state === "idle") {
       void refreshHealth("acestep");
       return;

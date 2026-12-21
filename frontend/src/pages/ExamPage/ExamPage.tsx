@@ -12,7 +12,6 @@ import {
   EXAM_PIECES, GOOD_SCORE, PASS_SCORE, examBars, examDimensions, examDurationSec, type ExamPiece,
 } from "../../lib/teaching/exam";
 import { examSource } from "../../lib/teaching/pieceSources";
-import type { SessionScore } from "../../lib/teaching/scoring";
 import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
 import { useAppStore } from "../../state/store";
 import styles from "./ExamPage.module.css";
@@ -40,7 +39,6 @@ export function ExamPage() {
   const openLesson = useAppStore((s) => s.openLesson);
   const [selected, setSelected] = useState<ExamPiece>(EXAM_PIECES[0]);
   const [examing, setExaming] = useState(false);
-  const [result, setResult] = useState<SessionScore | null>(null);
 
   const [cam, setCam] = useState<CamState>("idle");
   const [camError, setCamError] = useState("");
@@ -74,15 +72,22 @@ export function ExamPage() {
     const id = setInterval(() => {
       const src = sourceRef.current;
       if (!src) return;
-      const f = src.lastFrame;
+      if (src.disconnected) {
+        stopCamera();
+        setCamError("摄像头已断开。请重新连接并自检。");
+        setCam("error");
+        return;
+      }
+      const f = src.previewFrame(performance.now());
       const left = !!f?.left;
       const right = !!f?.right;
-      setHands({ left, right, fps: src.tracker.fps });
+      setHands({ left, right, fps: f ? src.tracker.fps : 0 });
       if (left || right) {
         if (!seenSince) seenSince = performance.now();
         if (performance.now() - seenSince > CONFIRM_MS) setCam("ready");
       } else {
         seenSince = 0;
+        setCam("checking");
       }
     }, 200);
     return () => clearInterval(id);
@@ -118,19 +123,15 @@ export function ExamPage() {
   const pickPiece = (p: ExamPiece) => {
     if (examing) return; // 考到一半换卷子就没有可比性了
     setSelected(p);
-    setResult(null);
   };
 
   const beginExam = () => {
     // 自检占着摄像头，考试要自己开一路 —— 同一个设备开两次会失败
     stopCamera();
-    setResult(null);
     setExaming(true);
   };
 
   const dims = examDimensions(selected);
-  const verdict =
-    result === null ? null : result.total >= GOOD_SCORE ? "优秀" : result.total >= PASS_SCORE ? "及格" : "不及格";
 
   return (
     <div>
@@ -246,13 +247,7 @@ export function ExamPage() {
                   bpm={selected.bpm}
                   rubric={selected.rubric}
                   piece={piece.piece}
-                  onScored={setResult}
                 />
-                {verdict && (
-                  <p className={`${styles.verdict} ${result!.total >= PASS_SCORE ? styles.pass : styles.fail}`}>
-                    {verdict} · {result!.total} 分
-                  </p>
-                )}
                 <div className={styles.camActions}>
                   <Button onClick={() => setExaming(false)}>退出考试</Button>
                 </div>
@@ -261,7 +256,7 @@ export function ExamPage() {
               <>
                 <p className="eyebrow">摄像头自检</p>
                 <p className={styles.checkHint}>
-                  站到上半身和双手都能入镜的位置。
+                  {cam === "ready" ? "已识别手部。听完预备拍再落手。" : "站到上半身和双手都能入镜的位置。"}
                 </p>
 
                 <CameraPreview

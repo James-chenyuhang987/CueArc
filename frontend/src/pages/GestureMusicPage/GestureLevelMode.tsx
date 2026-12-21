@@ -4,6 +4,7 @@ import { poseLabel } from "../../lib/camera/handPosture";
 import { HandTracker, STALE_FRAME_MS, type HandPoint } from "../../lib/camera/handTracker";
 import { TeachingHandTracker } from "../../lib/camera/teachingHands";
 import { useAppStore } from "../../state/store";
+import { gradeText } from "../../lib/conductJudge";
 import { readLatencyMs } from "../../lib/teaching/latency";
 import {
   cameraFrameTime, createLevel, HAND_LABEL, JUDGMENT_GRACE_BEATS, levelActionAt, levelBarAt,
@@ -35,7 +36,7 @@ interface Run {
   buffer?: AudioBuffer;
 }
 
-const grades: Record<LevelGrade, string> = { standard: "精准", close: "跟上了", miss: "错过" };
+const grades: Record<LevelGrade, string> = { standard: gradeText.perfect, close: gradeText.hit, miss: gradeText.miss };
 type ScreenHalf = "left" | "right";
 type HandPositions = Record<ScreenHalf, ScreenHalf | null>;
 const NO_HANDS: HandPositions = { left: null, right: null };
@@ -427,7 +428,7 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
   }, [audio]);
 
   return (
-    <article ref={page} className={styles.page}>
+    <article ref={page} className={styles.page} data-setup={ready}>
       <header className={styles.header}>
         <h1>指挥关卡</h1>
         <button type="button" className={styles.link} onClick={ready || state === "starting" ? onExit : cancel}>
@@ -535,10 +536,10 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
           </div>
 
           {preview ? <div className={styles.rules}>
-            <strong>{steps.length > 1 ? "动作预览" : "摄像头计分"}</strong><span>精准 +{GAME_POINTS.standard}　跟上了 +{GAME_POINTS.close}</span>
+            <strong>{steps.length > 1 ? "动作预览" : "摄像头计分"}</strong><span>{grades.standard} +{GAME_POINTS.standard}　{grades.close} +{GAME_POINTS.close}</span>
           </div> : <div className={styles.summary}>
             <div><span>得分</span><strong>{score}</strong></div>
-            <div><span>命中</span><strong>{hits}/{total}</strong></div>
+            <div><span>命中数</span><strong>{hits}/{total}</strong></div>
             <div><span>连击</span><strong>×{combo}</strong></div>
             <div role="status">{last ? last.action.title + " · " + grades[last.grade] : "听完预备拍再落手"}</div>
           </div>}

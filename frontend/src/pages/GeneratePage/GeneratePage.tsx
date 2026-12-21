@@ -7,6 +7,11 @@ import { Waveform } from "../../components/Waveform/Waveform";
 import { PianoRoll } from "../../components/PianoRoll/PianoRoll";
 import { Button } from "../../components/Button/Button";
 import { PlayIcon, StopIcon } from "../../components/icons";
+import { projectApi } from "../../lib/projectApi";
+import { staticSite } from "../../lib/site";
+import { renderWebTrack, webProjectScore } from "../../lib/webScore";
+import { releaseWebProject, saveWebTrack } from "../../lib/webProjects";
+import { downloadScore } from "../../lib/webMidi";
 import { api, type FormationWarning, type Project, type ProjectScore } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { sharedAudioEngine } from "../../lib/audioEngine";
@@ -67,14 +72,15 @@ export function GeneratePage() {
   const [saveError, setSaveError] = useState("");
   const failedPatch = useRef<Partial<Project> | null>(null);
 
+  const [operationError, setOperationError] = useState("");
   useEffect(() => {
-    void loadInstrumentLibrary();
+    loadInstrumentLibrary().catch(e => setOperationError((e as Error).message));
   }, [loadInstrumentLibrary]);
 
   // 后端能力未知时默认按"支持"处理，避免健康检查还没回来就把按钮藏了。
   // `capabilities` 描述的是 ACE-Step 那条链路（天琴没有 repaint）；写谱模式重绘是
   // 后端自己按小节重写音符再整轨重渲染，和那个能力位无关，恒为可用。
-  const repaintSupported = isScoreMode || (health?.capabilities ? health.capabilities.repaint : true);
+  const repaintSupported = !staticSite && (isScoreMode || (health?.capabilities ? health.capabilities.repaint : true));
 
   // 谱面跟着项目走：每次生成/重绘之后 project 会被 refreshProject 换掉，
   // 这里跟着重取一次，卷帘就不会停在上一版的音符上。
@@ -83,6 +89,10 @@ export function GeneratePage() {
   useEffect(() => {
     if (!projectId || !isScoreMode) {
       setScore(null);
+      return;
+    }
+    if (staticSite && project) {
+      setScore(webProjectScore(project));
       return;
     }
     let alive = true;
@@ -94,7 +104,7 @@ export function GeneratePage() {
     return () => {
       alive = false;
     };
-  }, [projectId, isScoreMode, takeStamp, project?.bpm, project?.time_signature, project?.meter_changes]);
+  }, [projectId, isScoreMode, takeStamp, project?.bpm, project?.time_signature, project?.meter_changes, staticSite ? project : null]);
 
   const instrument = findInstrument(project, selectedInstrumentId);
   const take = currentTake(instrument);
@@ -198,7 +208,7 @@ export function GeneratePage() {
     void writeProject(id, async () => {
       const fields = { ...failedPatch.current, ...patch };
       try {
-        const updated = await api.updateProject(id, fields);
+        const updated = await projectApi.updateProject(id, fields);
         failedPatch.current = null;
         setSaveError("");
         if (useAppStore.getState().project?.project_id === id) setProject(updated);
@@ -221,23 +231,61 @@ export function GeneratePage() {
 
   const handleAdd = async (libraryKey: string) => {
     if (!await settingsReady()) return;
-    const inst = await api.addInstrument(project.project_id, { library_key: libraryKey });
-    await refreshProject();
-    setSelectedInstrumentId(inst.id);
+    setOperationError("");
+    try {
+      const inst = await projectApi.addInstrument(project.project_id, { library_key: libraryKey });
+      await refreshProject();
+      if (useAppStore.getState().project?.project_id === project.project_id) setSelectedInstrumentId(inst.id);
+    } catch (e) {
+      setOperationError("添加乐器失败。" + (e as Error).message);
+    }
   };
 
   const handleClose = async (id: string) => {
     if (!await settingsReady()) return;
-    await api.removeInstrument(project.project_id, id);
-    sharedAudioEngine.unload(id);
-    await refreshProject();
-    if (selectedInstrumentId === id) {
-      const remaining = project.instruments.filter((i) => i.id !== id);
-      setSelectedInstrumentId(remaining[0]?.id ?? null);
+    const row = findInstrument(project, id);
+    if (row?.takes.length && !confirm(`移除${row.display_name}和这件乐器的所有音轨？`)) return;
+    setOperationError("");
+    try {
+      await projectApi.removeInstrument(project.project_id, id);
+      sharedAudioEngine.unload(id);
+      await refreshProject();
+    } catch (e) {
+      setOperationError("移除乐器失败。" + (e as Error).message);
+    }
+  };
+
+  const generating = project.instruments.some(i => pendingInstruments.has(i.id));
+  // 每条音轨完成就提交。离开项目或更改构型后不能把结果写入另一首乐曲。
+  const generateInBrowser = async (all: boolean) => {
+    if (generating || !instrument || !await settingsReady()) return;
+    const id = project.project_id;
+    const state = useAppStore.getState();
+    const source = state.project;
+    if (!source || source.project_id !== id || source.instruments.some(i => state.pendingInstruments.has(i.id))) return;
+    const parts = source.instruments.filter(i => all || i.id === instrument.id);
+    setOperationError("");
+    for (const item of parts) beginPending(item.id);
+    try {
+      for (const part of parts) {
+        if (useAppStore.getState().project?.project_id !== id) break;
+        const wav = await renderWebTrack(source, part);
+        await writeProject(id, async () => {
+          const next = await saveWebTrack(id, part.id, wav, source);
+          if (useAppStore.getState().project?.project_id === id) setProject(next);
+          else releaseWebProject(id);
+        });
+        endPending(part.id);
+      }
+    } catch (e) {
+      setOperationError("音轨生成失败。" + (e as Error).message);
+    } finally {
+      for (const part of parts) endPending(part.id);
     }
   };
 
   const handleGenerate = async () => {
+    if (staticSite) return generateInBrowser(false);
     if (!instrument || isPending || (modelBlocked && !demo)) return;
     beginPending(instrument.id);
     try {
@@ -305,12 +353,12 @@ export function GeneratePage() {
     <div>
       <PageHeader eyebrow={project.name || "CueArc"} title="生成" step="generate"
         meta={<span className="mono-chip">{readyCount} / {project.instruments.length} 条音轨</span>}
-        actions={readyCount > 0 && <Button onClick={async () => { if (await settingsReady()) setActivePage("browse"); }}>去试听 →</Button>}
+        actions={readyCount > 0 && <Button disabled={staticSite && generating} onClick={async () => { if (await settingsReady()) setActivePage("browse"); }}>去试听 →</Button>}
       />
 
       <div className={styles.body}>
         <div className={styles.panelCard}>
-          <PromptPanel project={project} onCommit={commitProject} generating={project.instruments.some(i => pendingInstruments.has(i.id))}
+          <PromptPanel project={project} onCommit={commitProject} generating={generating}
             onAdjust={async () => { if (await settingsReady()) setActivePage("formation"); }} />
           {saveError && <p className={styles.trackError} role="alert">
             设置未保存。{saveError}
@@ -326,12 +374,16 @@ export function GeneratePage() {
             <span className={`${styles.backendDot} ${styles.backendOk}`} />
             <span className={styles.backendLabel}>写谱</span>
             <span className={styles.backendName}>
-              {health?.score ? composerNames[health.score.composer] : "检测中…"}
+              {staticSite ? "浏览器规则作曲" : health?.score ? composerNames[health.score.composer] : "检测中…"}
             </span>
             <span className={styles.backendLabel}>音源</span>
             <span className={styles.backendName}>
-              {health?.score ? rendererNames[health.score.renderer] : "检测中…"}
+              {staticSite ? "乐队采样" : health?.score ? rendererNames[health.score.renderer] : "检测中…"}
             </span>
+            {staticSite && project.instruments.length > 1 &&
+              <Button disabled={generating} onClick={() => void generateInBrowser(true)}>
+                {generating ? `生成中 · 剩余 ${project.instruments.filter(i => pendingInstruments.has(i.id)).length} 轨` : "生成全部声部"}
+              </Button>}
           </div>
         ) : (
           <div className={styles.backendBar} role="status">
@@ -353,6 +405,10 @@ export function GeneratePage() {
           </div>
         )}
 
+        {operationError && <p role="alert" className={styles.trackError}>{operationError}
+          {!library && <button type="button" className={styles.trackRetry} onClick={() =>
+            loadInstrumentLibrary().then(() => setOperationError("")).catch(e => setOperationError(e.message))}>重试</button>}
+        </p>}
         <div className={styles.tabsCard} id="tutorial-generate" role="group" aria-label="选择或添加乐器" tabIndex={-1}>
           <InstrumentTabs
             instruments={project.instruments}
@@ -367,6 +423,8 @@ export function GeneratePage() {
 
         {instrument ? (
           <div className={styles.trackCard}>
+            {staticSite && !take && !otherLengths.length && instrument.takes.length > 0 &&
+              <p className={styles.scoreNotice}>调性已更改，请重新生成音轨或切回原调。</p>}
             {!take && otherLengths.length > 0 && (
               <p className={styles.scoreNotice}>
                 已保留 {otherLengths.map(roundedSeconds).join("、")} 秒的旧版。请生成 {roundedSeconds(total)} 秒音轨，或切回原时长试听。
@@ -453,7 +511,11 @@ export function GeneratePage() {
               )}
               <div className={styles.actions}>
                 {/* 谱子在后端，导出走链接而不是按钮：浏览器自己下载，不用先读进内存 */}
-                {isScoreMode && score?.blueprint && !!score.parts.length && (
+                {staticSite && take && <a className={styles.midiLink} href={take.url}
+                  download={`${project.name}-${instrument.display_name}.wav`}>下载音轨</a>}
+                {staticSite && score?.blueprint && !!score.parts.length &&
+                  <Button title="按当前配置导出全部声部" onClick={() => downloadScore(score, project.name)}>导出 MIDI</Button>}
+                {!staticSite && isScoreMode && score?.blueprint && !!score.parts.length && (
                   <a className={styles.midiLink} href={api.scoreMidiUrl(project.project_id)} download>
                     导出 MIDI
                   </a>
@@ -464,7 +526,7 @@ export function GeneratePage() {
                     局部重绘
                   </Button>
                 )}
-                <Button variant="primary" disabled={isPending || (modelBlocked && !demo)} onClick={handleGenerate}>
+                <Button variant="primary" disabled={isPending || (staticSite && generating) || (modelBlocked && !demo)} onClick={handleGenerate}>
                   {isPending ? "生成中…" : demo ? "生成演示音频" : take ? "重新生成" : "生成"}
                 </Button>
               </div>

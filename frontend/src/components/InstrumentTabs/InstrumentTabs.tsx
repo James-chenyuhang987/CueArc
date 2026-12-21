@@ -1,3 +1,4 @@
+import { staticSite } from "../../lib/site";
 import { useState } from "react";
 import type { Instrument, InstrumentLibrary } from "../../lib/api";
 import { CloseIcon, PlusIcon } from "../icons";
@@ -46,7 +47,7 @@ export function InstrumentTabs({ instruments, selectedId, pendingIds, library, o
             <span className={`${styles.dot} ${status(inst)}`} />
             {inst.display_name}
           </button>
-          <button type="button" className={styles.closeBtn} title={`移除${inst.display_name}`} onClick={() => onClose(inst.id)}>
+          <button type="button" disabled={pendingIds.has(inst.id)} className={styles.closeBtn} title={`移除${inst.display_name}`} onClick={() => onClose(inst.id)}>
             <CloseIcon />
           </button>
         </div>
@@ -71,9 +72,9 @@ export function InstrumentTabs({ instruments, selectedId, pendingIds, library, o
               {spec.display_name}
             </button>
           ))}
-          <button type="button" className={styles.pickerItem} onClick={() => setCustomMode(true)}>
+          {!staticSite && <button type="button" className={styles.pickerItem} onClick={() => setCustomMode(true)}>
             自定义乐器…
-          </button>
+          </button>}
         </div>
       )}
 

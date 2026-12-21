@@ -1,5 +1,6 @@
 /** 对接 backend/app.py 里 M1 新增的 project API（见 backend/project.py / project_gen.py）。 */
 
+import { staticSite } from "./site";
 import type { Meter } from "./teaching/patterns";
 
 export interface InstrumentSpec {
@@ -487,6 +488,7 @@ function errorMessage(body: string, resp: Response): string {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  if (staticSite) throw new ApiError("此功能需要桌面版的本机服务。", 503, path);
   const resp = await fetch(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },

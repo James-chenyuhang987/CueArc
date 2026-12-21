@@ -41,12 +41,21 @@ export interface Recording {
  */
 const MAX_FRAMES = 20000;
 
+/** 开头和结算都容许第一拍提前半拍，其余预备动作不计入拍数。 */
+export const MATCH_WINDOW_RATIO = 0.5;
+export function firstIctusTime(grid: BeatGrid): number {
+  return grid.originPerf - (60000 / grid.bpm) * MATCH_WINDOW_RATIO;
+}
+
 export class SessionRecorder {
   private frames: RecordedFrame[] = [];
   private grid: BeatGrid | null = null;
   private startedAt = 0;
   private stoppedAt = 0;
   private recording = false;
+  private firstHitAt = Infinity;
+  private count = 0;
+  private latest: number | null = null;
 
   get isRecording(): boolean {
     return this.recording;
@@ -58,22 +67,20 @@ export class SessionRecorder {
 
   /** 已录到的拍点数，UI 实时显示用。 */
   get ictusCount(): number {
-    let n = 0;
-    for (const f of this.frames) if (f.ictus) n += 1;
-    return n;
+    return this.count;
   }
 
   /** 最后一个拍点的真实时刻。跟练时用它做「刚才那一下早了/晚了」的即时反馈。 */
   get lastIctusAt(): number | null {
-    for (let i = this.frames.length - 1; i >= 0; i -= 1) {
-      if (this.frames[i].ictus && this.frames[i].ictusAt !== null) return this.frames[i].ictusAt;
-    }
-    return null;
+    return this.latest;
   }
 
   start(grid: BeatGrid): void {
     this.frames = [];
     this.grid = grid;
+    this.firstHitAt = firstIctusTime(grid);
+    this.count = 0;
+    this.latest = null;
     this.startedAt = performance.now();
     this.stoppedAt = 0;
     this.recording = true;
@@ -82,6 +89,10 @@ export class SessionRecorder {
   /** 直接接到 `CameraIntentSource.onSample`。 */
   push = (s: ConductSample): void => {
     if (!this.recording || this.frames.length >= MAX_FRAMES) return;
+    if (s.ictus && s.ictusAt !== null && s.ictusAt >= this.firstHitAt) {
+      this.count++;
+      this.latest = s.ictusAt;
+    }
     this.frames.push({
       t: s.t,
       beat: s.beat,
@@ -127,64 +138,33 @@ export interface Bar {
 /** 一小节至少要有这么多帧才算数：30fps 下最短的一小节（2/4 @ 168BPM）也有 21 帧。 */
 const MIN_FRAMES_PER_BAR = 12;
 
-function sliceBetween(rec: Recording, t0: number, t1: number): Point[] {
-  const out: Point[] = [];
-  for (const f of rec.frames) {
-    if (f.t >= t0 && f.t < t1 && f.beat) out.push(f.beat);
-  }
-  return out;
-}
-
 /**
- * 按**拍网格**把轨迹切成一小节一段。
- *
- * 只保留完整的小节：半截小节的形状和标准拍型比没有意义，DTW 会判它一个很差的
- * 分数，而用户其实只是在开头或结尾多录了一点。
+ * 有实际强拍就用它划分小节；漏掉某个强拍时，仅该边界回退到乐谱时间。
+ * 末小节用乐谱终点收尾，最后一帧通常比终点略早，无需等下一首的第一拍。
  */
-export function splitBars(rec: Recording): Bar[] {
+export function splitBars(rec: Recording, downbeats: { bar: number; t: number }[] = []): Bar[] {
   const { grid } = rec;
   const barMs = (60000 / grid.bpm) * grid.meter;
-  const withHand = rec.frames.filter((f) => f.beat);
-  if (withHand.length === 0) return [];
+  const boundaries = new Map(downbeats.map(({ bar, t }) => [bar, t]));
+  const edge = (bar: number) => boundaries.get(bar) ?? grid.originPerf + bar * barMs;
+  const frames = rec.frames.filter(f => f.beat);
+  if (!frames.length || !Number.isFinite(barMs) || barMs <= 0) return [];
 
-  const firstBar = Math.ceil((withHand[0].t - grid.originPerf) / barMs);
-  const lastBar = Math.floor((withHand[withHand.length - 1].t - grid.originPerf) / barMs);
-
+  // 允许一帧左右的采样误差。乐曲或手势提前结束时，不能把半截轨迹当作完整拍型。
+  const tolerance = Math.min(120, medianFrameIntervalMs(rec) * 1.6);
+  const end = Math.min(rec.endedAt, frames[frames.length - 1].t + tolerance);
   const bars: Bar[] = [];
-  for (let b = Math.max(0, firstBar); b < lastBar; b += 1) {
-    const t0 = grid.originPerf + b * barMs;
-    const points = sliceBetween(rec, t0, t0 + barMs);
-    if (points.length >= MIN_FRAMES_PER_BAR) bars.push({ index: b, points });
+  let i = 0;
+  for (let b = 0; edge(b + 1) <= end + .001; b++) {
+    const from = edge(b), to = edge(b + 1);
+    while (i < frames.length && frames[i].t < from) i++;
+    const start = i;
+    while (i < frames.length && frames[i].t < to) i++;
+    if (i - start < MIN_FRAMES_PER_BAR || frames[start].t > from + tolerance ||
+        frames[i - 1].t < to - tolerance) continue;
+    bars.push({ index: b, points: frames.slice(start, i).map(f => f.beat!) });
   }
   return bars;
-}
-
-/**
- * 按**用户自己的强拍**切小节，评拍型形状时用这个。
- *
- * 用网格切会把时间误差混进形状分：一个拖了 25% 拍长的人，网格切出来的每一"小节"
- * 都是被旋转过的拍型，DTW 距离自然差 —— 可他的形状其实是对的，晚不晚是
- * 「拍点准确度」那一维的事，在这里再罚一次就是重复计分。
- *
- * `downbeats` 是已经和网格对上、且落在小节第一拍的用户拍点：`bar` 是它对上的
- * 那个网格小节，`t` 是用户实际打下去的时刻。切片按 `t` 走（形状要按用户自己的
- * 动作切），编号按 `bar` 走（力度要和乐曲的小节对上）。
- *
- * 数量不足时返回 null，调用方回退到 `splitBars`。
- */
-export function splitBarsByDownbeat(
-  rec: Recording,
-  downbeats: { bar: number; t: number }[],
-): Bar[] | null {
-  if (downbeats.length < 2) return null;
-  const bars: Bar[] = [];
-  for (let i = 0; i + 1 < downbeats.length; i += 1) {
-    const points = sliceBetween(rec, downbeats[i].t, downbeats[i + 1].t);
-    if (points.length >= MIN_FRAMES_PER_BAR) {
-      bars.push({ index: downbeats[i].bar, points });
-    }
-  }
-  return bars.length ? bars : null;
 }
 
 /** 录制的实际帧间隔中位数（毫秒）。评分要按同样的采样率去算模板的基准值。 */

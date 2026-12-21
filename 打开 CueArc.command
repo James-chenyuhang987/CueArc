@@ -52,7 +52,7 @@ lesson_media_current() {
 
 index="frontend/dist/index.html"
 if [[ ! -s "$index" || ! -d frontend/dist/assets ]] || ! lesson_media_current ||
-   [[ -n "$(find frontend/src frontend/public frontend/scripts frontend/index.html frontend/package-lock.json frontend/vite.config.ts -newer "$index" -print -quit)" ]]; then
+   [[ -n "$(find frontend/src frontend/public frontend/scripts frontend/index.html frontend/package.json frontend/package-lock.json frontend/vite.config.ts -newer "$index" -print -quit)" ]]; then
   command -v npm >/dev/null || fail "找不到 npm。请安装 Node.js，再重新打开 CueArc。"
   if [[ ! -x frontend/node_modules/.bin/vite ]]; then
     printf '正在安装前端依赖…\n'

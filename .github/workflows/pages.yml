@@ -42,6 +42,13 @@ jobs:
       - run: python -m pip install -r backend/requirements.txt
       - name: Build static lessons, exam pieces and concert tracks
         run: bash scripts/pages/build.sh
+      - name: Verify the version and web creation workflow in Chrome
+        run: |
+          python -m http.server 5174 --bind 127.0.0.1 --directory build/pages > "$RUNNER_TEMP/cuearc-pages.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:5174/CueArc/ > /dev/null
+          node frontend/scripts/check-pages.mjs
       - uses: actions/upload-pages-artifact@v5
         with:
           path: build/pages/CueArc

@@ -1,21 +1,25 @@
 import { useEffect, useState } from "react";
+import { assetUrl, staticSite } from "../../lib/site";
 import { Button } from "../Button/Button";
 import styles from "./UpdateNotice.module.css";
 
 const intervalMs = 45_000;
 
 function buildId(page: Document): string | null {
-  const script = page.querySelector('head script[type="module"][src^="/assets/"]');
+  const prefix = assetUrl("assets/");
+  const script = page.querySelector(`head script[type="module"][src^="${prefix}"]`);
   if (!script) return null;
   const paths = [script.getAttribute("src"), ...Array.from(
-    page.querySelectorAll('head link[rel="stylesheet"][href^="/assets/"]'),
+    page.querySelectorAll(`head link[rel="stylesheet"][href^="${prefix}"]`),
     link => link.getAttribute("href"),
   )];
   return paths.map(path => path?.split("/").pop()).join(".");
 }
 
 async function readPublishedEntry(signal: AbortSignal) {
-  const response = await fetch("/", { cache: "no-store", signal });
+  // GitHub Pages 从项目子路径发布。每分钟一次新查询，避开旧入口的 CDN 缓存。
+  const path = assetUrl(staticSite ? "?cuearc-check=" + Math.floor(Date.now() / 60_000) : "");
+  const response = await fetch(path, { cache: "no-store", signal });
   if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) return null;
   const html = new DOMParser().parseFromString(await response.text(), "text/html");
   return buildId(html);

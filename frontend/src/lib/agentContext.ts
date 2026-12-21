@@ -30,6 +30,7 @@ const PAGE_NAMES: Record<PageId, string> = {
   browse: "指挥体验 / 创作与指挥 / 浏览",
   output: "指挥体验 / 创作与指挥 / 输出（指挥）",
   "gesture-music": "指挥体验 / 手势作曲（拍型练习、乐团排练、曲目挑战）",
+  concert: "指挥体验 / 现场指挥（八小节圆舞曲）",
   train: "训练",
   settings: "设置",
 };
