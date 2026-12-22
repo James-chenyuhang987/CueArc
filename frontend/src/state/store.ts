@@ -46,6 +46,7 @@ export type PageId =
   | "teach-advanced"
   | "teach-lesson"
   | "teach-exam"
+  | "about-conducting"
   | "file"
   | "formation"
   | "generate"
@@ -57,10 +58,10 @@ export type PageId =
   | "settings";
 
 /**
- * 一级导航。「指挥教学」教你怎么指挥，「指挥体验」是原有的建项目→构型→生成→浏览→输出。
+ * 一级导航包括「指挥教学」「指挥体验」「关于指挥」。
  * `global` 是不属于任何一级的工具页（训练、设置），侧栏固定放在底部。
  */
-export type Section = "teach" | "perform" | "global";
+export type Section = "teach" | "perform" | "about" | "global";
 
 /**
  * 一级归属从 activePage 推导，**不单独存一份 section**。
@@ -68,13 +69,14 @@ export type Section = "teach" | "perform" | "global";
  * 应用到生成页、编辑乐器）—— 少一处就是一个"侧栏高亮和内容对不上"的 bug。
  */
 export const PAGE_SECTION: Record<PageId, Section> = {
-  // 首页归 global：它在两条路径之上，进它**不该**把侧栏已经展开的那一级收回去。
+  // 首页归 global，保留上次选中的栏目。
   home: "global",
   "gesture-music": "perform",
   teach: "teach",
   "teach-lesson": "teach",
   "teach-advanced": "teach",
   "teach-exam": "teach",
+  "about-conducting": "about",
   file: "perform",
   formation: "perform",
   generate: "perform",
@@ -104,6 +106,7 @@ let agentEpoch = 0;
 export const SECTION_HOME: Record<Exclude<Section, "global">, PageId> = {
   teach: "teach",
   perform: "file",
+  about: "about-conducting",
 };
 
 /**

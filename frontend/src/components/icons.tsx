@@ -23,6 +23,17 @@ export function PerformIcon({ size = 20 }: IconProps) {
   );
 }
 
+/** 关于指挥（一级）：圆圈里的问号。 */
+export function QuestionIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" {...base}>
+      <circle cx="10" cy="10" r="7.5" />
+      <path d="M7.6 7.4a2.4 2.4 0 0 1 4.8 0c0 1.7-2.4 2-2.4 3.6" />
+      <circle cx="10" cy="13.7" r=".9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /** 助手：一个对话气泡。 */
 export function AgentIcon({ size = 20 }: IconProps) {
   return (

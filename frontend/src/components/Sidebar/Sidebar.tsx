@@ -7,6 +7,7 @@ import {
   ExamIcon,
   LessonIcon,
   PerformIcon,
+  QuestionIcon,
   SettingsIcon,
   TeachIcon,
   TrainIcon,
@@ -20,10 +21,11 @@ import styles from "./Sidebar.module.css";
 type Icon = (props: { size?: number }) => JSX.Element;
 type Item = { id: PageId; label: string; icon: Icon };
 
-/** 一级：两条并列的路径，不是父子关系 —— 想学的进教学，想玩的进体验。 */
+/** 一级栏目按侧栏显示顺序排列。 */
 const SECTIONS: { id: Exclude<Section, "global">; label: string; hint: string; icon: Icon }[] = [
   { id: "teach", label: "指挥教学", hint: "课程与考试", icon: TeachIcon },
   { id: "perform", label: "指挥体验", hint: "作曲与演奏", icon: PerformIcon },
+  { id: "about", label: "关于指挥", hint: "常见问答", icon: QuestionIcon },
 ];
 
 /** 二级：按各自一级下的实际流程顺序排。 */
@@ -36,6 +38,7 @@ const PAGES: Record<Exclude<Section, "global">, Item[]> = {
   perform: [
     { id: "gesture-music", label: "手势作曲", icon: LessonIcon },
   ],
+  about: [],
 };
 
 /** 不属于任何一级的工具页，固定在底部，切一级时不动。 */
@@ -58,15 +61,9 @@ export function Sidebar() {
     if (activePage === "teach-lesson" && !current?.study) setChapter(current?.unit ?? 1);
   }, [activePage, activeLessonId]);
 
-  /**
-   * 首页什么都不选中。
-   *
-   * `navSection` 一直记着上次展开的那一级（这是对的：从「输出」点「设置」再看侧栏，
-   * 保留「创作与指挥」入口才方便回到作品）。但首页在两条路径**之上** ——
-   * 一进来就把「指挥体验」描上高亮，等于告诉用户他已经在那条路上了，而他还什么
-   * 都没选。二级列表跟着一起收起来：一列没有归属的子项比高亮本身更让人犯嘀咕。
-   */
+  // 首页收起栏目。工具页保留上次打开的栏目，方便回到原来的操作。
   const onHome = activePage === "home";
+  const subPages = PAGES[navSection];
   const advanced = activePage === "teach-advanced" || (activePage === "teach-lesson" && !!findLesson(activeLessonId)?.study);
 
   const renderItem = (item: Item) => {
@@ -89,10 +86,7 @@ export function Sidebar() {
 
   return (
     <nav className={styles.rail}>
-      {/*
-        品牌区就是回首页的入口 —— 点 logo 回首页是通用约定，比在侧栏里多加一行
-        「首页」更省地方，也不会让两条一级路径变成三条。
-      */}
+      {/* 品牌区是回首页的入口。 */}
       <button
         type="button"
         className={`${styles.brand} ${activePage === "home" ? styles.brandActive : ""}`}
@@ -110,7 +104,7 @@ export function Sidebar() {
           <button
             key={s.id}
             type="button"
-            // 停在训练/设置这种 global 页时，两个一级都不算「当前所在」，只保留 navSection 的展开态
+            // 工具页保留栏目的展开态，当前页由底部导航标记。
             aria-current={PAGE_SECTION[activePage] === s.id}
             title={s.label}
             className={`${styles.section} ${!onHome && navSection === s.id ? styles.sectionOpen : ""}`}
@@ -125,11 +119,11 @@ export function Sidebar() {
         ))}
       </div>
 
-      {!onHome && (
+      {!onHome && subPages.length > 0 && (
         <>
           <div className={styles.divider} />
           <div className={styles.group}>
-            {PAGES[navSection].map((item) => (
+            {subPages.map((item) => (
               <Fragment key={item.id}>
                 {renderItem(item)}
                 {item.id === "teach-advanced" && advanced && (

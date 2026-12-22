@@ -24,6 +24,7 @@ const PAGE_NAMES: Record<PageId, string> = {
   "teach-lesson": "指挥教学 / 课程详情",
   "teach-advanced": "指挥教学 / 进阶教学",
   "teach-exam": "指挥教学 / 考试",
+  "about-conducting": "关于指挥 / 常见问答",
   file: "指挥体验 / 创作与指挥 / 文件",
   formation: "指挥体验 / 创作与指挥 / 构型",
   generate: "指挥体验 / 创作与指挥 / 生成",

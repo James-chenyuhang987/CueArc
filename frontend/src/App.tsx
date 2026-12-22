@@ -8,6 +8,7 @@ import { GestureMusicPage } from "./pages/GestureMusicPage/GestureMusicPage";
 import { TeachPage } from "./pages/TeachPage/TeachPage";
 import { LessonPage } from "./pages/LessonPage/LessonPage";
 import { ExamPage } from "./pages/ExamPage/ExamPage";
+import { AboutConductingPage } from "./pages/AboutConductingPage/AboutConductingPage";
 import { FilePage } from "./pages/FilePage/FilePage";
 import { FormationPage } from "./pages/FormationPage/FormationPage";
 import { GeneratePage } from "./pages/GeneratePage/GeneratePage";
@@ -28,6 +29,7 @@ const PAGES = {
   "teach-advanced": TeachPage,
   "teach-lesson": LessonPage,
   "teach-exam": ExamPage,
+  "about-conducting": AboutConductingPage,
   file: FilePage,
   formation: FormationPage,
   generate: GeneratePage,
