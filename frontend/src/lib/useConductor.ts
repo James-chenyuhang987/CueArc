@@ -10,7 +10,8 @@ import { scorePhase, scoreSections } from "./repertoireGuide";
 import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
-import { seatPan, TrianaDynamics, type CrescendoResult } from "./triana";
+import { seatPan, TrianaDynamics } from "./triana";
+import type { LiveReport } from "./trianaJudge";
 import { DualJudge, emptyFeedback } from "./dualJudge";
 
 type Stopped = "idle" | "finished" | "disconnected";
@@ -39,7 +40,7 @@ export function useConductor() {
   const [dynamics, setDynamics] = useState(0);
   /** 相对项目基准速度的倍率。指挥台把它乘回 bpm 显示成「你现在打的速度」。 */
   const [phase, setPhase] = useState<ReturnType<typeof scorePhase>>("play");
-  const [crescendo, setCrescendo] = useState<CrescendoResult | null>(null);
+  const [liveReport, setLiveReport] = useState<LiveReport | null>(null);
   const [leftVisible, setLeftVisible] = useState(false);
   const [pulseBpm, setPulseBpm] = useState(0);
   const [tempo, setTempo] = useState(1);
@@ -110,7 +111,7 @@ export function useConductor() {
     const cancelled = () => runIdRef.current !== runId;
 
     const live = timeline.excerpt?.id === "triana" ? new TrianaDynamics() : null;
-    setCrescendo(null);
+    setLiveReport(null);
     setLeftVisible(false);
     setPulseBpm(timeline.spans[0].pulseBpm);
     setVerdict(null);
@@ -239,7 +240,6 @@ export function useConductor() {
       pause();
       setStatus("waiting");
     });
-    let scored = false;
     let leftSeen = -Infinity;
     // 在解码后的单声道分轨上取最近 80 ms 的电平，避免把同一个总音量画四次。
     const stems = live ? project.instruments.map(({ id, role }) => {
@@ -284,11 +284,6 @@ export function useConductor() {
           levels[role] = Math.max(levels[role], Math.min(1, Math.sqrt(peak / .28)));
         }
         setRoleActivation(levels);
-        const result = !scored && live.result(heard.seconds);
-        if (result) {
-          setCrescendo(result);
-          scored = true;
-        }
       }
       if (now - lastData > TRACK_GAP_MS) {
         if (!trackingLost) pause();
@@ -299,6 +294,11 @@ export function useConductor() {
     const monitorId = window.setInterval(monitor, 50);
     document.addEventListener("visibilitychange", pause);
     watchRef.current = () => {
+      if (live && judge.live) {
+        // 自然结束时播放时钟已经归零，手动结束时仍能读取实际听到的位置。
+        const seconds = sharedAudioEngine.isPlaying ? point(performance.now()).seconds : timeline.duration;
+        setLiveReport(judge.live.result(seconds, live.result(seconds)));
+      }
       window.clearInterval(monitorId);
       document.removeEventListener("visibilitychange", pause);
     };
@@ -391,5 +391,5 @@ export function useConductor() {
     if (status === "finished") setStatus("idle");
   };
   return { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, calibration,
-    verdict, hands, showVerdict, expressionResult, start, stop, dismissRecap, crescendo, leftVisible, pulseBpm };
+    verdict, hands, showVerdict, expressionResult, start, stop, dismissRecap, liveReport, leftVisible, pulseBpm };
 }

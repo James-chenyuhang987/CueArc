@@ -44,7 +44,7 @@ export function OutputPage() {
   const project = useAppStore((s) => live ? triana : concert ? webPerformance : s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
-    hands, showVerdict, expressionResult, calibration, crescendo, leftVisible, pulseBpm, start, stop, dismissRecap } = useConductor();
+    hands, showVerdict, expressionResult, calibration, liveReport, leftVisible, pulseBpm, start, stop, dismissRecap } = useConductor();
   const [inTwo, setInTwo] = useState(false);
   const timeline = useMemo(() => live ? trianaTimeline : createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
     project?.meter_changes, project ? totalDuration(project) : 16, "once", project?.score_guide, inTwo), [project, inTwo, live]);
@@ -269,7 +269,7 @@ export function OutputPage() {
                 <h1>{project.name}</h1>
                 <em lang="es">{project.style_description}</em>
               </div>}
-              {live && <span className={styles.pulse} title="换拍时八分音符等长">♪ = {project.bpm * 2} · {totalDuration(project)} 秒</span>}
+              {live && <span className={styles.pulse} title={`3/4 每分钟挥 ${project.bpm} 拍，6/8 挥 ${project.bpm * 2 / 3} 大拍，八分音符等长`}>♩ = {project.bpm} · {totalDuration(project)} 秒</span>}
               {!running && concert && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
               {!running && !concert && !live && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
                 <span>{meterSummary(project)}{timeline.excerpt && ` · ${project.bpm} BPM`}</span>
@@ -335,7 +335,7 @@ export function OutputPage() {
               dynamics={dynamics}
               tempo={tempo}
               baseBpm={live && playing ? pulseBpm : project.bpm}
-              crescendo={live ? crescendo : undefined}
+              liveReport={live ? liveReport : undefined}
               leftVisible={leftVisible}
               timeline={timeline}
               verdict={verdict}
@@ -394,7 +394,7 @@ export function OutputPage() {
               )}
               {!running && !showRecap && <p className={styles.modeHint}>
                 {live ? <>右手跟拍，左手抬高、展开。第 32–33 小节渐强占 10%。
-                  <a className={styles.modeLink} href={assetUrl("assets/triana/triana.mid")} download>下载 MIDI</a></>
+                  <a className={styles.modeLink} href={assetUrl(`assets/triana/triana.mid?v=${project.bpm}`)} download>下载 MIDI</a></>
                   : dualBeat ? "左手跟金色光点，右手跟蓝色光点。两手同时落下回弹，分别计分。"
                   : "一手落下回弹打拍，另一手抬高渐强、放低渐弱。"}
               </p>}

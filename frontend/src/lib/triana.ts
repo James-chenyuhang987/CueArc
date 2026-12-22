@@ -18,7 +18,7 @@ export const triana: Project = {
     id, display_name: name, library_key: id, family: "", role: role as InstrumentRole, current_take_id: id,
     takes: [{
       take_id: id, task_type_used: "score", created_at: "", params: { bpm, time_signature, meter_changes },
-      audio_file: id + ".flac", url: assetUrl("assets/triana/" + id + ".flac"),
+      audio_file: id + ".flac", url: assetUrl(`assets/triana/${id}.flac?v=${bpm}`),
     }],
   })),
 };
@@ -45,11 +45,11 @@ export const trianaSections = phrases.map(([bar, label, intensity, shape], i): F
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 type Palm = { x: number; y: number; spread: number };
-export type CrescendoResult = { score: number; tracked: boolean };
+export type CrescendoResult = { score: number; tracked: boolean; advice: string };
 
 // 用等长时间段的平均值比较动作，避免高帧率、指尖抖动或一次跳变获得满分。
 export class TrianaDynamics {
-  private bins = Array.from({ length: 6 }, () => ({ y: 0, open: 0, count: 0 }));
+  private bins = Array.from({ length: 12 }, () => ({ y: 0, open: 0, count: 0 }));
   private lastSeen = -Infinity;
   private lastUpdate = -Infinity;
   private target = .78;
@@ -61,7 +61,7 @@ export class TrianaDynamics {
     this.lastSeen = seconds;
     // 右手暂时出画时左手仍能调音，挑战只评价双手同时在场的部分。
     if (!bothVisible || seconds < at(32) || seconds >= at(34)) return;
-    const bin = this.bins[Math.min(5, Math.floor((seconds - at(32)) / (at(34) - at(32)) * 6))];
+    const bin = this.bins[Math.floor((seconds - at(32)) / (at(34) - at(32)) * this.bins.length)];
     bin.count++;
     bin.y += (palm.y - bin.y) / bin.count;
     bin.open += (open - bin.open) / bin.count;
@@ -79,16 +79,28 @@ export class TrianaDynamics {
   result(seconds: number): CrescendoResult | null {
     if (seconds < at(34)) return null;
     const seen = this.bins.filter(bin => bin.count);
-    if (seen.length < 2) return { score: 0, tracked: false };
-    const first = seen[0], end = seen[seen.length - 1];
-    const lift = clamp((end.y - first.y - .018) / .14);
-    const open = clamp((end.open - first.open - .015) / .15);
-    let steps = 0;
-    for (let i = 1; i < seen.length; i++) {
-      const dy = seen[i].y - seen[i - 1].y;
-      steps += clamp((dy - .005) / .022);
+    if (seen.length < 8 || !this.bins.slice(0, 2).some(b => b.count) || !this.bins.slice(-2).some(b => b.count)) {
+      return { score: 0, tracked: false, advice: "渐强段双手追踪不足。第 32–33 小节请保持双手入镜。" };
     }
-    const sustained = clamp(steps / 3);
-    return { score: Math.round(50 * lift + 20 * open + 30 * sustained * lift), tracked: true };
+    const first = seen[0], end = seen[seen.length - 1];
+    // 每半拍只认一小段有效进展。一次跳高即使横跨两格，也不能替代持续的上升。
+    const progress = (axis: "y" | "open", range: number) => {
+      // 起止各取两格，降低临界帧的误检影响。
+      const distance = (end[axis] + seen[seen.length - 2][axis] - first[axis] - seen[1][axis]) / 2;
+      let gradual = 0, reverse = 0;
+      for (let i = 1; i < seen.length; i++) {
+        const delta = seen[i][axis] - seen[i - 1][axis];
+        gradual += clamp((delta - .003) / Math.max(range / 10, distance / 10));
+        reverse += Math.max(0, -delta - .012);
+      }
+      const continuity = clamp(gradual / 6) * clamp(1 - reverse / range);
+      return clamp((distance - .02) / range) * (.25 + .75 * continuity);
+    };
+    const lift = progress("y", .14), open = progress("open", .15);
+    const advice = end.y - first.y < .06 ? "渐强时先放低左掌，再缓缓托起。"
+      : lift < .75 ? "把抬掌动作分散到渐强的六拍里。"
+      : open < .6 ? "抬掌时逐渐张开手指，向外展开。"
+      : "左掌随渐强逐渐抬高、展开。";
+    return { score: Math.round(80 * lift + 20 * open), tracked: true, advice };
   }
 }

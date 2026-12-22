@@ -1,20 +1,23 @@
-"""Rebuild the Triana teaching reduction: python -m scripts.render_triana.
+"""Rebuild the Triana teaching reduction: python -m scripts.render_triana FluidR3_GM.sf2.
 
 Concert pitches, scientific octaves. Each token is an eighth unless suffixed
 with :length. + joins simultaneous notes, - is a rest. See assets/repertoire.
 """
+from fractions import Fraction
 from pathlib import Path
+import argparse
 import json
 
 import numpy as np
 import soundfile as sf
+from scipy import signal
 
 from backend import midi_out, sf2
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "frontend/public/assets/triana"
-RATE = 32000
-BPM = 165
+RATE = 44100
+BPM = 144
 BARS = 44
 EIGHTH = 30 / BPM
 # GM program, relative mix, display name, role, stereo position
@@ -24,12 +27,12 @@ VOICES = {
     "clarinet": (71, .72, "单簧管", "harmony", -.12),
     "bassoon": (70, .72, "大管", "bass", .31),
     "horn": (60, .74, "圆号", "harmony", -.45),
-    "trumpet": (56, .67, "小号", "harmony", .27),
-    "trombone": (57, .77, "长号", "bass", .44),
-    "timpani": (47, .97, "定音鼓", "rhythm", -.08),
+    "trumpet": (56, .53, "小号", "harmony", .27),
+    "trombone": (57, .61, "长号", "bass", .44),
+    "timpani": (47, .79, "定音鼓", "rhythm", -.08),
     "harp": (46, .75, "竖琴", "rhythm", -.57),
-    "percussion": (0, .55, "打击乐", "rhythm", .51),
-    "violins": (40, 1, "小提琴", "melody", -.49),
+    "percussion": (0, .32, "打击乐", "rhythm", .51),
+    "violins": (40, .86, "小提琴", "melody", -.49),
     "viola": (41, .82, "中提琴", "harmony", -.04),
     "cello": (42, .86, "大提琴", "bass", .38),
     "bass": (43, .76, "低音提琴", "bass", .22),
@@ -312,7 +315,83 @@ for voice in ("trumpet", "horn", "bassoon"):
         tie(voice, 39, note)
 
 
-def render():
+def add_note(audio, offset, font, bank, program, key, velocity, duration):
+    # Follow the loop markers through the release, including for short grace
+    # notes. Band-limited resampling keeps high strings free of folded partials.
+    zones = font.zones(bank, program, key, velocity)
+    if not zones:
+        raise ValueError(f"Missing sample {bank}:{program}/{key}")
+    for z in zones:
+        release = max(.08, min(z.release, 1.8 if program in (46, 47) or bank else .48))
+        size = min(len(audio)-offset, round((duration+release)*RATE))
+        cents = (key-z.root_key)*z.scale_tuning + z.tune_cents
+        ratio = Fraction(RATE/z.sample_rate * 2**(-cents/1200)).limit_denominator(1024)
+        pcm = np.frombuffer(font._smpl, dtype='<i2', count=z.end-z.start, offset=z.start*2)
+        needed = int(size/ratio)+32
+        if z.loop and z.loop_end > z.loop_start:
+            loop_start, loop_end = z.loop_start-z.start, z.loop_end-z.start
+            if needed > loop_end:
+                pcm = np.concatenate([pcm[:loop_end], np.resize(pcm[loop_start:loop_end], needed-loop_end)])
+        wave = signal.resample_poly(pcm[:needed].astype(float)/32768, ratio.numerator, ratio.denominator)[:size]
+        t = np.arange(len(wave))/RATE
+        held = np.minimum(t, duration)
+        attack = np.clip((held-z.delay)/max(.003, z.attack), 0, 1)
+        decay = np.clip((held-z.delay-z.attack-z.hold)/max(.001, z.decay), 0, 1)
+        envelope = attack * 10**(-decay*z.sustain/200) * np.exp(-7*np.maximum(0, t-duration)/release)
+        # Soften exposed note ends and let the cantabile winds bloom.
+        if program in (68, 70, 71, 73) and duration > .32:
+            envelope *= .88 + .16*np.sin(np.pi*held/duration)
+        amplitude = z.mono_gain * sf2.centibels_to_gain(z.attenuation) * (velocity/127)**1.45
+        audio[offset:offset+len(t)] += wave * amplitude * envelope
+
+
+def room_response(rng):
+    # Independent seats in the same hall. Short predelay, then a diffuse
+    # tail with faster high frequency decay. No reflections before the attack.
+    t = np.arange(round(1.5*RATE))/RATE
+    noise = rng.standard_normal(len(t))
+    dark = signal.sosfilt(signal.butter(2, 3600, fs=RATE, output='sos'), noise)
+    tail = noise*np.exp(-12*t) + dark*np.exp(-4.8*t)
+    tail *= np.clip((t-.029)/.04, 0, 1)
+    tail *= .24/np.linalg.norm(tail)
+    for ms, gain in [(19, .11), (31, -.09), (47, .08), (63, .07)]:
+        tail[round((ms+rng.uniform(-2, 2))*RATE/1000)] += gain
+    return tail
+
+
+def mix_part(name, part, frames, font, rng):
+    bank = 128 if name == "percussion" else 0
+    program = part["gm_program"]
+    if not font.has_preset(bank, program):
+        raise ValueError("Use the full FluidR3_GM.sf2 bank")
+    audio = np.zeros(frames)
+    strings = program in (40, 41, 42, 43)
+    section = np.zeros(frames) if strings else None
+    for bar, beat, length, key, vel in part['notes']:
+        offset = round(((bar-1)*6 + (beat-1)*2) * RATE * EIGHTH)
+        duration = length * EIGHTH * 2
+        if name == "harp":
+            duration = max(.48, duration)
+        add_note(audio, offset, font, bank, program, key, vel, duration)
+        if strings:
+            # Keep the solo attack; allow section bows to enter just behind it.
+            add_note(section, offset+round(rng.uniform(.006, .016)*RATE), font, 0, 48, key, vel, duration)
+    if strings:
+        audio += section * (.86*np.linalg.norm(audio)/np.linalg.norm(section))
+    cutoff = 8200 if strings or program in (56, 57, 60) else 16000
+    audio = signal.sosfilt(signal.butter(2, [32, cutoff], fs=RATE, btype='bandpass', output='sos'), audio)
+    rms = np.sqrt(np.mean(audio.reshape(-1, RATE//10)**2, axis=1))
+    audio *= VOICES[name][1]/np.percentile(rms[rms > 1e-5], 94)
+    eighths = np.arange(frames)/RATE/EIGHTH
+    audio *= np.interp(eighths, [0, 48, 54, 84, 89, 92, 101, 114, 156, 185, 186, 198, 246, 258, 260],
+                       [1, .92, 1, .94, 1.1, 1, .82, 1.06, 1, .91, .72, 1.05, 1, .68, .6])
+    if name == "oboe":
+        audio *= np.interp(eighths, [110, 114, 142, 148], [1, 1.28, 1.28, 1])
+    audio += signal.oaconvolve(audio, room_response(rng))[:frames]
+    return audio * np.clip((264-eighths)/2, 0, 1)
+
+
+def render(soundfont):
     OUT.mkdir(exist_ok=True)
     grid = [dict(start_q=3*i, change=i < 5, beats_per_bar=6 if i in (1,3) else 3,
                  beat_unit=8 if i in (1,3) else 4) for i in range(BARS)]
@@ -326,38 +405,11 @@ def render():
         tracks.append(dict(part, notes=notes))
     midi = midi_out.build_midi(tracks, bpm=BPM, beats_per_bar=3, end_beats=BARS*3, bar_grid=grid)
     (OUT/"triana.mid").write_bytes(midi)
-    font = sf2.load(ROOT/"backend/soundfonts/orchestral.sf2")
+    font = sf2.load(soundfont)
     frames = round(BARS*6*EIGHTH*RATE)
-    stems = {}
-    for name, part in parts.items():
-        samples = [0.] * frames
-        for bar, beat, length, key, velocity in part['notes']:
-            offset = round(((bar-1)*6 + (beat-1)*2) * RATE * EIGHTH)
-            dur = length * EIGHTH * 2
-            if name == "harp":
-                # Plucked tone, as the reduced GM bank has no harp sample.
-                t = np.arange(min(frames-offset, RATE))/RATE
-                phase = 2*np.pi*440*2**((key-69)/12)*t
-                wave = np.sin(phase) + .32*np.sin(phase*2.003) + .15*np.sin(phase*3.01)
-                wave *= (1-np.exp(-900*t))*np.exp(-7*t)*(velocity/127)**1.5
-                samples[offset:offset+len(t)] = samples[offset:offset+len(t)] + wave
-            else:
-                font.render_note(samples, offset, RATE, bank=128 if name == "percussion" else 0,
-                                 program=part["gm_program"], key=key, vel=velocity, dur=dur)
-        audio = np.array(samples)
-        rms = np.sqrt(np.mean(audio.reshape(-1, RATE//10)**2, axis=1))
-        audio *= VOICES[name][1]/np.percentile(rms[rms > 1e-5], 94)
-        # Early reflections and a short diffuse tail. Keep leading silence exact.
-        room = np.zeros(frames)
-        for ms, gain in [(27, .15), (43, .14), (64, .12), (89, .11), (113, .09), (151, .07), (227, .05), (318, .04)]:
-            n = round(ms*RATE/1000)
-            room[n:] += gain*audio[:-n]
-        audio += room
-        audio *= np.interp(np.arange(frames)/RATE/EIGHTH,
-                           [0, 84, 89, 92, 101, 185, 186, 198, 246, 258, 260, 264],
-                           [1, .86, 1, .91, .8, .9, .74, 1, 1, .65, .6, 0])
-        stems[name] = audio
-    scale = .88 / max(abs(sum(stems.values())))
+    rng = np.random.default_rng(1913)
+    stems = {name: mix_part(name, part, frames, font, rng) for name, part in parts.items()}
+    scale = .88 / np.max(np.abs(sum(stems.values())))
     for name, audio in stems.items():
         assert np.max(abs(audio*scale)) < 1
         sf.write(OUT/f"{name}.flac", audio*scale, RATE, subtype='PCM_16')
@@ -368,4 +420,6 @@ def render():
 
 
 if __name__ == "__main__":
-    render()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("soundfont", type=Path, help="Full FluidR3_GM.sf2")
+    render(parser.parse_args().soundfont)

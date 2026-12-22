@@ -4,10 +4,10 @@
 
 第一乐章《特里亚纳的节庆》（Triana en fiesta）。按 [西布利音乐图书馆藏本](https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=15452) 的 [管弦乐总谱](https://ks15.imslp.org/files/imglnks/usimg/d/d9/IMSLP112933-SIBLEY1802.15886.c570-39087009477490score.pdf#page=3) 手工编写教学缩编。参考 Rouart, Lerolle & Cie 1913 年版印刷页 1–6，页首乐章名为 *Triana en fête*。六页分别从第 1、6、13、20、32、39 小节开始。
 
-- 选取正式起奏至第 44 小节第一拍，保留句尾余音，在下一句双簧管独奏前结束。为便于换拍练习，统一用四分音符每分钟 165 拍，第 18–19 小节的 Cédez 以弱奏和缩短收音处理。正式音频 48 秒，另在画面中预备一小节。
+- 选取正式起奏至第 44 小节第一拍，保留句尾余音，在下一句双簧管独奏前结束。为便于换拍练习，统一用四分音符每分钟 144 拍，6/8 按附点四分音符每分钟 96 拍指挥，第 18–19 小节的 Cédez 以弱奏和缩短收音处理。正式音频 55 秒，另在画面中预备一小节。
 - 按首页谱下注释保持八分音符等长。第 1–5 小节依次为 3/4、6/8、3/4、6/8、3/4，之后保持三拍。第 15 小节有短渐强示范，第 32–33 小节的 *cresc. molto* 是计分挑战，第 34 小节进入强奏。
-- [多轨 MIDI](../../frontend/public/assets/triana/triana.mid) 与 [14 条单声道 FLAC 分轨](../../frontend/public/assets/triana/) 同源。合并了同族加倍和部分内声部，简化装饰音、奏法和配器。使用项目自带的 FluidR3_GM 精简音源，中提琴、大管、低音提琴等使用库内替代音色，竖琴用拨弦合成。未取用演出录音或第三方 MIDI。
-- 在项目根目录用已安装后端依赖的 Python 运行 `python -m scripts.render_triana`，从[制谱脚本](../../scripts/render_triana.py)重新生成 MIDI、音频及[前端拍号和分轨信息](../../frontend/src/lib/triana.json)。日常指挥不需要运行脚本或联网。
+- [多轨 MIDI](../../frontend/public/assets/triana/triana.mid) 与 [14 条单声道 FLAC 分轨](../../frontend/public/assets/triana/) 同源。合并了同族加倍和部分内声部，简化装饰音、奏法和配器。使用 Frank Wen 的完整 FluidR3_GM 3.1 音源（[授权](../../backend/soundfonts/FluidR3_GM-LICENSE.txt)），按新速度直接渲染 44.1 kHz / 16 位音频。弦乐叠加合奏音色，按各声部加入早期反射与混响尾音。未取用演出录音或第三方 MIDI。
+- 日常播放只用内置分轨。重新制谱时，从 [Debian 音源包](https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb) 取出完整的 `FluidR3_GM.sf2`。在项目根目录运行 `uv run --no-project --with scipy --with soundfile python -m scripts.render_triana /path/to/FluidR3_GM.sf2`，由[制谱脚本](../../scripts/render_triana.py)生成 MIDI、音频及[前端拍号和分轨信息](../../frontend/src/lib/triana.json)。
 
 ## 管乐团曲目 ·《华盛顿邮报进行曲》
 
