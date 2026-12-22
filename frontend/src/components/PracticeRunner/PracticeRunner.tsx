@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
 import { HandTracker } from "../../lib/camera/handTracker";
 import { ExpressivePractice, type ExpressionResult } from "../../lib/teaching/expressivePractice";
@@ -52,7 +52,11 @@ interface Props {
    * 起手时机不一样，而他会以为是自己没数准。
    */
   countInBars?: number;
-  mode?: "practice" | "exam";
+  exam?: {
+    setup: (start: () => void) => ReactNode;
+    onActiveChange: (active: boolean) => void;
+    focusSelection: () => void;
+  };
   lesson?: Lesson;
   independent?: boolean;
   onComplete?: (points: number) => void;
@@ -75,8 +79,9 @@ function handCheck(source: CameraIntentSource): string {
 
 export function PracticeRunner({
   meter, bpm, rubric, piece: preparedPiece = null, targetBars = 8,
-  countInBars = countInBarsFor(meter), mode = "practice", lesson, independent = false, onComplete, onScored,
+  countInBars = countInBarsFor(meter), exam, lesson, independent = false, onComplete, onScored,
 }: Props) {
+  const mode = exam ? "exam" : "practice";
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [beat, setBeat] = useState<number | null>(null);
@@ -108,7 +113,11 @@ export function PracticeRunner({
   // 跟着曲子练时，拍号速度小节数全部以曲子为准 —— 曲子是照着某一份 spec 渲染的，
   // 用别处的数字去解释它，差一点就是整段评分错位。
   const running = phase === "countIn" || phase === "running";
-  const piece = running || phase === "arming" || phase === "calibrate" ? roundPiece : preparedPiece;
+  // 选曲锁只跟随实际占用设备的阶段。出分、取消、提前结束和启动失败均解锁。
+  const active = running || phase === "arming" || phase === "calibrate";
+  const onActiveChange = exam?.onActiveChange;
+  useLayoutEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
+  const piece = active ? roundPiece : preparedPiece;
   const useBpm = piece?.bpm ?? bpm;
   const useMeter = (piece?.meter as Meter) ?? meter;
   const useBars = piece?.bars ?? targetBars;
@@ -184,7 +193,7 @@ export function PracticeRunner({
   };
 
   const start = async () => {
-    if (sourceRef.current) return;
+    if (sourceRef.current || (mode === "exam" && !preparedPiece)) return;
     setError("");
     setScore(null);
     setFeedback(null);
@@ -367,6 +376,7 @@ export function PracticeRunner({
       ? "请用本机地址或 HTTPS 打开 CueArc 后再启用摄像头。"
       : "";
   if (envProblem) return <p className={styles.error}>{envProblem}</p>;
+  if (exam && phase === "idle") return exam.setup(start);
 
   return (
     <div className={styles.wrap}>
@@ -388,7 +398,6 @@ export function PracticeRunner({
           {phase === "idle" && (
             <p className={styles.briefSub}>
               {lesson ? lesson.goal : useCountIn > 0 ? `先听 ${useCountIn * useMeter} 声预备拍，下一拍落手。` : "第一拍落手。"}
-              {mode === "exam" && "全曲打完后计分。"}
             </p>
           )}
         </div>
@@ -478,7 +487,15 @@ export function PracticeRunner({
             setPhase("idle");
           }}>取消启动</Button>
         ) : (
-          <Button variant="primary" onClick={start}>{score || feedback || phase === "incomplete" ? "再来一次" : mode === "exam" ? "开始打拍" : expressive ? "开启摄像头" : "开始跟练"}</Button>
+          <>
+            <Button variant="primary" onClick={start}>{mode === "exam" ? "重考本曲" : score || feedback || phase === "incomplete" ? "再来一次" : expressive ? "开启摄像头" : "开始跟练"}</Button>
+            {exam && <Button onClick={() => {
+              setPhase("idle");
+              setScore(null);
+              setError("");
+              exam.focusSelection();
+            }}>换一首</Button>}
+          </>
         )}
         <span className={styles.hint} role="status">
           {status}

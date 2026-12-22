@@ -38,7 +38,47 @@ try {
   await page.getByRole("main").getByRole("button", { name: "进阶教学", exact: true }).click();
   await text("从六个音里听出两拍").waitFor();
   await button("考试").click();
-  await text("下载 MIDI 乐谱").waitFor();
+  const choices = page.getByRole("group", { name: "考试选曲" }).getByRole("button");
+  const examMidi = new Set();
+  assert.equal(await choices.count(), 4);
+  for (let i = 0; i < 4; i++) {
+    const card = choices.nth(i);
+    await card.click();
+    await text("曲目就绪").waitFor();
+    const title = (await card.innerText()).split("\n")[0];
+    await text("考试曲目 · " + title).waitFor();
+    assert.equal(await card.getAttribute("aria-pressed"), "true");
+    assert.equal(await choices.evaluateAll(cards => cards.filter(c => c.ariaPressed === "true").length), 1);
+    assert.ok(await button("开始考试").isEnabled());
+    const midi = await text("下载 MIDI 乐谱").getAttribute("href");
+    assert.ok(midi?.endsWith(".mid"));
+    examMidi.add(midi);
+  }
+  assert.equal(examMidi.size, 4);
+
+  // 不访问真实摄像头。等待授权时锁定选曲，取消或拒绝后均可换曲。
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+  });
+  await button("开始考试").click();
+  await button("取消启动").waitFor();
+  assert.ok(await choices.evaluateAll(cards => cards.every(card => card.disabled)));
+  await button("取消启动").click();
+  await button("开始考试").waitFor();
+  assert.ok(await choices.evaluateAll(cards => cards.every(card => !card.disabled)));
+  await choices.first().click();
+  await text("曲目就绪").waitFor();
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); };
+  });
+  await button("开始考试").click();
+  await button("换一首").waitFor();
+  assert.ok(await choices.evaluateAll(cards => cards.every(card => !card.disabled)));
+  await choices.nth(1).click();
+  await text("曲目就绪").waitFor();
+  assert.ok(await button("开始考试").isEnabled());
+  assert.equal(await button("重考本曲").count(), 0);
+  await page.evaluate(() => { delete navigator.mediaDevices.getUserMedia; });
   await button("训练").click();
   await text("模型训练").waitFor();
   await button("打开助手").click();

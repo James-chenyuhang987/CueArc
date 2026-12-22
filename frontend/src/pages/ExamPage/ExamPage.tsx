@@ -16,29 +16,17 @@ import { usePracticePiece } from "../../lib/teaching/usePracticePiece";
 import { useAppStore } from "../../state/store";
 import styles from "./ExamPage.module.css";
 
-/**
- * 「考试」：用固定的曲目给用户打分，摄像头采集。
- *
- * 和「课程」里的跟练分开，是因为**可比性**：练习曲跟着本课的拍号速度走，换一课
- * 就换一首，分数没法横向比；考试用同一批曲目、同一个速度，分数才有意义。
- *
- * 「固定」不是靠往仓库里塞音频文件，而是靠 `exam.ts` 里写死的曲目规格 +
- * 后端可复现的写谱渲染（见 `backend/practice.py`）。所以这三首曲子不需要配密钥、
- * 不需要联网，第一次考的时候渲染几秒，之后永远秒开。
- *
- * 考前**先自检再开考**：环境检查、开摄像头、认手、看帧率。考到一半发现摄像头
- * 认不到手，那一次就白考了。
- */
-
 type CamState = "idle" | "starting" | "checking" | "ready" | "error";
 
 /** 认到手之后再等这么久才判定「就绪」，避免一帧误检就报绿灯。 */
 const CONFIRM_MS = 800;
 
+/** 每次任选一首，使用该曲的固定速度、拍号和评分项。 */
 export function ExamPage() {
   const openLesson = useAppStore((s) => s.openLesson);
   const [selected, setSelected] = useState<ExamPiece>(EXAM_PIECES[0]);
-  const [examing, setExaming] = useState(false);
+  const [active, setActive] = useState(false);
+  const selectedButton = useRef<HTMLButtonElement>(null);
 
   const [cam, setCam] = useState<CamState>("idle");
   const [camError, setCamError] = useState("");
@@ -120,18 +108,70 @@ export function ExamPage() {
     setCam("idle");
   };
 
-  const pickPiece = (p: ExamPiece) => {
-    if (examing) return; // 考到一半换卷子就没有可比性了
-    setSelected(p);
-  };
-
-  const beginExam = () => {
-    // 自检占着摄像头，考试要自己开一路 —— 同一个设备开两次会失败
-    stopCamera();
-    setExaming(true);
-  };
-
   const dims = examDimensions(selected);
+  const renderSetup = (start: () => void) => (
+    <>
+      <p className={styles.checkHint}>
+        {cam === "ready" ? "已识别手部。听完预备拍再落手。" : "站到上半身和双手都能入镜的位置。"}
+      </p>
+
+      <CameraPreview
+        source={cameraOpen ? sourceRef.current : null}
+        swapHands={false}
+        placeholder={cam === "starting" ? "正在打开摄像头…" : "打开摄像头后可预览手部位置"}
+      />
+
+      <div className={styles.checks}>
+        <Check on={cameraOpen} label="摄像头已打开" />
+        <Check on={hands.right} label="右手（打拍）" />
+        <Check on={hands.left} label="左手（表情）" />
+        <Check on={hands.fps >= 20} label={`${hands.fps} 帧/秒（建议至少 20）`} />
+        {piece.state === "ready" && <Check on label="曲目就绪" />}
+      </div>
+
+      {/*
+        真实乐曲首次要逐声部渲十几条音轨，几十秒。这段时间里用户完全可以
+        接着做摄像头自检和延迟校准 —— 前提是他知道曲子在动而不是卡住了。
+      */}
+      {piece.state === "preparing" && (
+        <RenderBar progress={piece.progress} hint="正在准备曲目…" />
+      )}
+
+      {camError && <p className={styles.error}>{camError}</p>}
+      {piece.state === "error" && <p className={styles.error}>{piece.error}</p>}
+
+      <div className={styles.camActions}>
+        {cam === "idle" || cam === "error" ? (
+          <Button variant="primary" onClick={startCamera}>
+            打开摄像头自检
+          </Button>
+        ) : (
+          <Button onClick={stopCamera}>关闭摄像头</Button>
+        )}
+        <Button
+          variant="primary"
+          onClick={() => {
+            // 自检和正式考试共用一个摄像头，先释放再开始采集。
+            stopCamera();
+            start();
+          }}
+          disabled={piece.state !== "ready" || !piece.piece}
+          title={piece.state === "ready" ? undefined : "曲目准备好后可开始考试"}
+        >
+          开始考试
+        </Button>
+        {piece.state === "error" && (
+          <Button onClick={piece.retry}>重新准备曲目</Button>
+        )}
+      </div>
+
+      <p className="eyebrow" style={{ marginTop: 26 }}>音画延迟校准</p>
+      <p className={styles.checkHint}>
+        使用无线耳机或外接音箱时，可先校准。
+      </p>
+      <LatencyCalibration compact />
+    </>
+  );
 
   return (
     <div>
@@ -140,7 +180,7 @@ export function ExamPage() {
         title="考试"
         meta={
           <>
-            <span className="mono-chip">{EXAM_PIECES.length} 首曲目</span>
+            <span className="mono-chip">{EXAM_PIECES.length} 首任选 1 首</span>
             <span className="mono-chip">及格 {PASS_SCORE} · 优秀 {GOOD_SCORE}</span>
           </>
         }
@@ -150,15 +190,19 @@ export function ExamPage() {
         <div className={styles.grid}>
           <section className={styles.col}>
             <p className="eyebrow">选择曲目</p>
-            <div className={styles.pieces}>
+            <p className={styles.selectionHint} role="status">
+              {active ? "考试进行中，结束后可换曲。" : "任选一首，完整演奏即可获得本次成绩。"}
+            </p>
+            <div className={styles.pieces} role="group" aria-label="考试选曲">
               {EXAM_PIECES.map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  disabled={examing && p.id !== selected.id}
+                  ref={p.id === selected.id ? selectedButton : undefined}
+                  disabled={active}
                   className={`${styles.piece} ${selected.id === p.id ? styles.pieceActive : ""}`}
                   aria-pressed={selected.id === p.id}
-                  onClick={() => pickPiece(p)}
+                  onClick={() => setSelected(p)}
                 >
                   <div className={styles.pieceHead}>
                     <span className={styles.pieceTitle}>{p.title}</span>
@@ -233,86 +277,23 @@ export function ExamPage() {
           </section>
 
           <section className={styles.col}>
-            {envProblem ? (
-              <>
-                <p className="eyebrow">摄像头自检</p>
-                <p className={styles.error}>{envProblem}</p>
-              </>
-            ) : examing ? (
-              <>
-                <p className="eyebrow">考试曲目 · 《{selected.title}》</p>
-                <PracticeRunner
-                  mode="exam"
-                  meter={selected.meter}
-                  bpm={selected.bpm}
-                  rubric={selected.rubric}
-                  piece={piece.piece}
-                />
-                <div className={styles.camActions}>
-                  <Button onClick={() => setExaming(false)}>退出考试</Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="eyebrow">摄像头自检</p>
-                <p className={styles.checkHint}>
-                  {cam === "ready" ? "已识别手部。听完预备拍再落手。" : "站到上半身和双手都能入镜的位置。"}
-                </p>
-
-                <CameraPreview
-                  source={cameraOpen ? sourceRef.current : null}
-                  swapHands={false}
-                  placeholder={cam === "starting" ? "正在打开摄像头…" : "打开摄像头后可预览手部位置"}
-                />
-
-                <div className={styles.checks}>
-                  <Check on={cameraOpen} label="摄像头已打开" />
-                  <Check on={hands.right} label="右手（打拍）" />
-                  <Check on={hands.left} label="左手（表情）" />
-                  <Check on={hands.fps >= 20} label={`${hands.fps} 帧/秒（建议至少 20）`} />
-                  {piece.state === "ready" && <Check on label="曲目就绪" />}
-                </div>
-
-                {/*
-                  真实乐曲首次要逐声部渲十几条音轨，几十秒。这段时间里用户完全可以
-                  接着做摄像头自检和延迟校准 —— 前提是他知道曲子在动而不是卡住了。
-                */}
-                {piece.state === "preparing" && (
-                  <RenderBar progress={piece.progress} hint="正在准备曲目…" />
-                )}
-
-                {camError && <p className={styles.error}>{camError}</p>}
-                {piece.state === "error" && <p className={styles.error}>{piece.error}</p>}
-
-                <div className={styles.camActions}>
-                  {cam === "idle" || cam === "error" ? (
-                    <Button variant="primary" onClick={startCamera}>
-                      打开摄像头自检
-                    </Button>
-                  ) : (
-                    <Button onClick={stopCamera}>关闭摄像头</Button>
-                  )}
-                  <Button
-                    variant="primary"
-                    onClick={beginExam}
-                    disabled={piece.state !== "ready"}
-                    title={piece.state === "ready" ? undefined : "曲目准备好后可开始考试"}
-                  >
-                    开始考试
-                  </Button>
-                  {piece.state === "error" && (
-                    <Button onClick={piece.retry}>重新准备曲目</Button>
-                  )}
-                </div>
-
-                <p className="eyebrow" style={{ marginTop: 26 }}>音画延迟校准</p>
-                <p className={styles.checkHint}>
-                  使用无线耳机或外接音箱时，可先校准。
-                </p>
-                <LatencyCalibration compact />
-
-
-              </>
+            <p className="eyebrow">考试曲目 · {selected.title}</p>
+            {envProblem ? <p className={styles.error}>{envProblem}</p> : (
+              <PracticeRunner
+                key={selected.id}
+                meter={selected.meter}
+                bpm={selected.bpm}
+                rubric={selected.rubric}
+                piece={piece.piece}
+                exam={{
+                  setup: renderSetup,
+                  onActiveChange: setActive,
+                  focusSelection: () => {
+                    selectedButton.current?.focus({ preventScroll: true });
+                    selectedButton.current?.scrollIntoView({ block: "center" });
+                  },
+                }}
+              />
             )}
           </section>
         </div>

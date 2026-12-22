@@ -50,12 +50,22 @@
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.piece:hover {
+.selectionHint {
+  margin: 6px 0 0;
+  color: var(--ink-68);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.piece:disabled { cursor: default; }
+.piece:disabled:not(.pieceActive) { opacity: .55; }
+
+.piece:not(:disabled):hover {
   border-color: var(--line-strong);
 }
 
 .pieceActive,
-.pieceActive:hover {
+.pieceActive:not(:disabled):hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
 }
