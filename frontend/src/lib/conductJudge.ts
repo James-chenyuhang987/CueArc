@@ -1,4 +1,3 @@
-import { liveDirection, liveWindows, TrianaPerformance } from "./trianaJudge";
 import { meterPosition, type MeterTimeline } from "./meter";
 import { lessonPointAt } from "./teaching/wristPatterns";
 import { liveConfirmationMs } from "./camera/ictusDetector";
@@ -151,17 +150,9 @@ export class ConductJudge {
     return Math.abs(ratio - 1) < STEADY_TEMPO_BAND ? 1 : Math.max(.7, Math.min(1.3, ratio));
   }
 
-  readonly live?: TrianaPerformance;
-  constructor(private timeline: MeterTimeline, private camera: boolean) {
-    if (timeline.excerpt?.id === "triana") this.live = new TrianaPerformance(timeline);
-  }
-
-  private tolerance(length: number, rate: number) {
-    return this.live ? liveWindows(length, rate) : windows(length, rate);
-  }
+  constructor(private timeline: MeterTimeline, private camera: boolean) {}
 
   pause() {
-    if (this.live) this.combo = 0;
     this.next = null;
     this.path = [];
     this.lastFrame = -Infinity;
@@ -187,11 +178,9 @@ export class ConductJudge {
     this.pendingMisses = offsetMs === null
       ? [...previousMisses, { ...beat, t: this.lastFrame }]
       : [];
-    const result = { grade, hint, ...beat,
+    return { grade, hint, ...beat,
       offsetMs, combo: this.combo, best: this.best, counts: { ...this.counts }, reasons: { ...this.reasons },
       recent: this.recent, previousMisses };
-    this.live?.record(result);
-    return result;
   }
 
   /** 只用同一拍号区间内的连续落点估速，漏拍、换拍和循环都重新取样。 */
@@ -239,9 +228,8 @@ export class ConductJudge {
     this.correction = Math.sign(error) * Math.min(.07, .48 * Math.max(0, drift - tolerance) / target.length);
   }
 
-  /** 现场曲目检查拍型走向，普通作品只在明显反向时提示。 */
+  /** 只在有清晰反向横移时把完美降一档。小幅动作和单纯的落腕仍可正常命中。 */
   private directionHint(target: ReturnType<typeof targetAt>, stroke: JudgingFrame) {
-    if (this.live) return liveDirection(this.path, stroke, target.length, target.info.meter, target.inBar);
     if (!this.camera || !target.beat || target.serial === this.timeline.excerpt?.first || target.info.meter === 1) return "";
     const previous = targetAt(this.timeline, target.serial - 1);
     const delta = previous.length / stroke.rate * 350;
@@ -275,20 +263,9 @@ export class ConductJudge {
       || (excerpt && stroke && stroke.seconds >= excerpt.release))) target = null;
     if (target && stroke && target.serial > 0 && stroke.seconds < target.at
       && !targetAt(this.timeline, target.serial - 1).gradeable
-      && (target.at - stroke.seconds) * 1000 / stroke.rate > this.tolerance(target.length, stroke.rate).hit + EPS_MS) {
+      && (target.at - stroke.seconds) * 1000 / stroke.rate > windows(target.length, stroke.rate).hit + EPS_MS) {
       // 预备段内尚未到新拍的可命中窗口。不能抢先消耗下一拍。
       target = null;
-    }
-    if (this.live) {
-      const near = closest(this.timeline, frame.seconds);
-      if (near && near.serial < limit) {
-        this.live.observe(near.serial, frame.seconds);
-        if (this.next === null && near.serial > this.settled) this.next = near.serial;
-      }
-      if (target && stroke && target.serial <= this.settled) {
-        this.lastGesture = stroke.t;
-        this.live.extra();
-      }
     }
     // 连续跟踪时才结算漏拍。下一击已确认时立即结算跳过的拍，避免迟来的漏拍覆盖它。
     while (this.next !== null && this.next < limit) {
@@ -296,29 +273,28 @@ export class ConductJudge {
       const late = (frame.seconds - due.at) * 1000 / frame.rate;
       // 保留摄像头原有的 320 ms 容差。慢拍回弹更迟，至少等过检测器的回看窗口。
       const confirmation = Math.max(320, liveConfirmationMs(60000 / due.info.pulseBpm));
-      const deadline = this.tolerance(due.length, frame.rate).hit + (this.camera ? confirmation : 30);
+      const deadline = windows(due.length, frame.rate).hit + (this.camera ? confirmation : 30);
       if (target ? due.serial >= target.serial : late <= deadline) break;
-      if (due.gradeable && (!this.live || this.live.tracked(due.serial))) {
+      if (due.gradeable) {
         this.correction = 0;
         results.push(this.record(due, "miss", "漏拍", null));
         // 手一直在画面里但已经停下时，等下一次挥拍再继续。
-        if (!this.live && ++this.omissions >= 2) { this.next = null; break; }
+        if (++this.omissions >= 2) { this.next = null; break; }
       }
       this.next++;
     }
 
     if (!target || !stroke || !target.gradeable || target.serial <= this.settled) return results;
     const offset = (stroke.seconds - target.at) * 1000 / stroke.rate;
-    const window = this.tolerance(target.length, stroke.rate);
+    const window = windows(target.length, stroke.rate);
     if (stroke.seconds < (this.timeline.excerpt?.start ?? 0) && offset < -window.hit - EPS_MS) return results;
     this.lastGesture = stroke.t;
-    if (!this.live) this.followTempo(target, stroke);
+    this.followTempo(target, stroke);
     this.omissions = 0;
     this.next = target.serial + 1;
     const direction = this.directionHint(target, stroke);
     const onTime = Math.abs(offset) <= window.perfect + EPS_MS;
-    const uneven = Math.abs(offset) <= window.hit && this.live?.alternates(target.serial, offset);
-    const grade = onTime && !direction && !uneven ? "perfect"
+    const grade = onTime && !direction ? "perfect"
       : Math.abs(offset) <= window.hit + EPS_MS ? "hit" : "miss";
     const hint = grade === "perfect" ? "正拍"
       : direction && onTime ? direction : offset < 0 ? "偏早" : "偏晚";

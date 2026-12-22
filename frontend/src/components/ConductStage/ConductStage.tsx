@@ -13,7 +13,7 @@ import styles from "./ConductStage.module.css";
 import { ConductGuide } from "../ConductGuide/ConductGuide";
 import { ConductRecap } from "./ConductRecap";
 import type { FormationSection } from "../../lib/api";
-import type { LiveReport } from "../../lib/trianaJudge";
+import type { LiveReport } from "../../lib/cubanaJudge";
 import type { MeterTimeline } from "../../lib/meter";
 
 /**
@@ -138,7 +138,7 @@ export function ConductStage({
   const prompt = phase === "release" ? "收拍 · 等余音结束" : phase === "prepare" ? "预备 · 不计分" : null;
   const ready = !tracking
     ? mode === "camera" ? `请将${required}移入${target}` : "等待手机动作"
-    : verdict ? "跟随光点继续" : "落手回弹起拍";
+    : timeline.excerpt?.id === "cubana" ? "听乐句，落腕回弹" : verdict ? "跟随光点继续" : "落手回弹起拍";
 
   return (
     <div

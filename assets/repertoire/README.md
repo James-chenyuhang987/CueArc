@@ -1,13 +1,19 @@
 # 曲目素材
 
-## 现场指挥 · 图里纳《罗西奥的游行》Op. 9
+## 现场指挥 · 法雅《古巴舞曲》
 
-第一乐章《特里亚纳的节庆》（Triana en fiesta）。按 [西布利音乐图书馆藏本](https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=15452) 的 [管弦乐总谱](https://ks15.imslp.org/files/imglnks/usimg/d/d9/IMSLP112933-SIBLEY1802.15886.c570-39087009477490score.pdf#page=3) 手工编写教学缩编。参考 Rouart, Lerolle & Cie 1913 年版印刷页 1–6，页首乐章名为 *Triana en fête*。六页分别从第 1、6、13、20、32、39 小节开始。
+曼努埃尔·德·法雅（Manuel de Falla）《四首西班牙小品》第二首 *Cubana*。依据 [IMSLP 钢琴谱印刷页 8–9](https://s9.imslp.org/files/imglnks/usimg/3/3f/IMSLP01205-Falla_Pieces_espagnoles.pdf#page=7) 手工编写室内乐教学版。该文件的 PDF 第 7 页以 *Moderato* 开始，[PDF 第 8 页](https://s9.imslp.org/files/imglnks/usimg/3/3f/IMSLP01205-Falla_Pieces_espagnoles.pdf#page=8) 第三行第 4 小节标为 *a Tempo*。选取开头第 1–26 小节，保留第 26 小节的下行收束，在第 27 小节新乐句前结束。
 
-- 选取正式起奏至第 44 小节第一拍，保留句尾余音，在下一句双簧管独奏前结束。为便于换拍练习，统一用四分音符每分钟 144 拍，6/8 按附点四分音符每分钟 96 拍指挥，第 18–19 小节的 Cédez 以弱奏和缩短收音处理。正式音频 55 秒，另在画面中预备一小节。
-- 按首页谱下注释保持八分音符等长。第 1–5 小节依次为 3/4、6/8、3/4、6/8、3/4，之后保持三拍。第 15 小节有短渐强示范，第 32–33 小节的 *cresc. molto* 是计分挑战，第 34 小节进入强奏。
-- [多轨 MIDI](../../frontend/public/assets/triana/triana.mid) 与 [14 条单声道 FLAC 分轨](../../frontend/public/assets/triana/) 同源。合并了同族加倍和部分内声部，简化装饰音、奏法和配器。使用 Frank Wen 的完整 FluidR3_GM 3.1 音源（[授权](../../backend/soundfonts/FluidR3_GM-LICENSE.txt)），按新速度直接渲染 44.1 kHz / 16 位音频。弦乐叠加合奏音色，按各声部加入早期反射与混响尾音。未取用演出录音或第三方 MIDI。
-- 日常播放只用内置分轨。重新制谱时，从 [Debian 音源包](https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb) 取出完整的 `FluidR3_GM.sf2`。在项目根目录运行 `uv run --no-project --with scipy --with soundfile python -m scripts.render_triana /path/to/FluidR3_GM.sf2`，由[制谱脚本](../../scripts/render_triana.py)生成 MIDI、音频及[前端拍号和分轨信息](../../frontend/src/lib/triana.json)。
+- 开头上谱表为 3/4，下谱表同时为 6/8。右手指挥跟随上谱表，低音保留交错节奏。第 4–6、8、10、12、15、19–21、23 小节挥两大拍，其余小节挥三拍。6/8 附点四分音符每分钟 60 拍，3/4 四分音符每分钟 90 拍，八分音符始终为 1/3 秒。教学版用力度和收音表现 *Poco rit.* 的句尾呼吸，保持每小节 2 秒。全段 52 秒，另有 2 秒画面预备。
+- 第 4 小节提示左手准备。第 5–6 小节的两道渐强连为四个大拍，从弱奏逐渐抬掌、展开，到第 7 小节进入中强。左手全程控制音量，仅在起奏后第 8 至 12 秒计分。右手有效落拍带出拨弦与轻打击乐的重音。
+- [多轨 MIDI](../../frontend/public/assets/cubana/cubana.mid)、[8 条 48 kHz / 16 位 FLAC 分轨](../../frontend/public/assets/cubana/)和[前端拍号及声部信息](../../frontend/src/lib/cubana.json)由[同一份制谱脚本](../../scripts/render_cubana.py)生成。钢琴保留主题与三连音，长笛和单簧管接唱，弦乐分担内声与低音，另加拨弦、沙槌和响棒。部分和弦、装饰音和伴奏已简化。分轨加入细微的起音差、力度起伏与早期反射，舞台按座位分配声像。采用 Frank Wen 的完整 FluidR3_GM 3.1 音源（[授权](../../backend/soundfonts/FluidR3_GM-LICENSE.txt)），未使用演出录音或第三方 MIDI。
+- 日常播放直接使用内置分轨。需要重新生成时，从 [Debian 音源包](https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb) 取出完整的 `FluidR3_GM.sf2`，在项目根目录运行 `uv run --no-project --with scipy --with soundfile python -m scripts.render_cubana /path/to/FluidR3_GM.sf2`。
+
+仅检查现有素材时无需音源。在项目根目录运行下列命令，核对 MIDI 音符起点、音高、力度、拍号变化以及各分轨的规格、首音同步、合奏峰值和四拍渐强。
+
+```sh
+uv run --no-project --with scipy --with soundfile python -m scripts.render_cubana --check
+```
 
 ## 管乐团曲目 ·《华盛顿邮报进行曲》
 

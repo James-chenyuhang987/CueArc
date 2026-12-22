@@ -10,8 +10,8 @@ import { scorePhase, scoreSections } from "./repertoireGuide";
 import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
-import { seatPan, TrianaDynamics } from "./triana";
-import type { LiveReport } from "./trianaJudge";
+import { seatPan } from "./cubana";
+import { CubanaJudge, type LiveReport } from "./cubanaJudge";
 import { DualJudge, emptyFeedback } from "./dualJudge";
 
 type Stopped = "idle" | "finished" | "disconnected";
@@ -110,7 +110,7 @@ export function useConductor() {
     const runId = ++runIdRef.current;
     const cancelled = () => runIdRef.current !== runId;
 
-    const live = timeline.excerpt?.id === "triana" ? new TrianaDynamics() : null;
+    const live = timeline.excerpt?.id === "cubana" ? new CubanaJudge() : null;
     setLiveReport(null);
     setLeftVisible(false);
     setPulseBpm(timeline.spans[0].pulseBpm);
@@ -210,7 +210,7 @@ export function useConductor() {
     const compensation = getLatencyMs();
     setCalibration(compensation);
     const point = (t: number) => ({ t, ...sharedAudioEngine.heardAt(t, compensation) });
-    const judge = new ConductJudge(timeline, !!source.onSample);
+    const judge = live ?? new ConductJudge(timeline, !!source.onSample);
     const dual = new DualJudge(timeline);
     const tempoRatio = () => source.dualBeat ? dual.tempoRatio : judge.tempoRatio;
     const expression = new ExpressionJudge();
@@ -269,19 +269,20 @@ export function useConductor() {
         setPulseBpm(span.pulseBpm);
       }
       if (live) {
-        const gain = live.gain(heard.seconds);
+        const gain = live.left.gain(heard.seconds);
         setLeftVisible(now - leftSeen < TRACK_GAP_MS);
         setDynamics(gain);
         // 按谱固定速度和声部平衡，左掌控制整团。掉帧时仍让增益平滑过渡。
         const levels = { melody: 0, harmony: 0, bass: 0, rhythm: 0 };
         for (const { id, role, samples, rate } of stems) {
-          sharedAudioEngine.setTrackVolume(id, gain);
+          const accent = role === "rhythm" ? live.rhythmGain(heard.seconds) : 1;
+          sharedAudioEngine.setTrackVolume(id, gain * accent);
           const end = Math.min(samples.length, Math.floor(heard.seconds * rate));
           let peak = 0;
           for (let i = Math.max(0, end - Math.round(.08 * rate)); i < end; i += 8) {
             peak = Math.max(peak, Math.abs(samples[i]));
           }
-          levels[role] = Math.max(levels[role], Math.min(1, Math.sqrt(peak / .28)));
+          levels[role] = Math.max(levels[role], Math.min(1, Math.sqrt(peak * accent / .28)));
         }
         setRoleActivation(levels);
       }
@@ -294,10 +295,10 @@ export function useConductor() {
     const monitorId = window.setInterval(monitor, 50);
     document.addEventListener("visibilitychange", pause);
     watchRef.current = () => {
-      if (live && judge.live) {
+      if (live) {
         // 自然结束时播放时钟已经归零，手动结束时仍能读取实际听到的位置。
         const seconds = sharedAudioEngine.isPlaying ? point(performance.now()).seconds : timeline.duration;
-        setLiveReport(judge.live.result(seconds, live.result(seconds)));
+        setLiveReport(live.finish(seconds));
       }
       window.clearInterval(monitorId);
       document.removeEventListener("visibilitychange", pause);
@@ -325,9 +326,9 @@ export function useConductor() {
         if (before !== dual.feedback) setHands(dual.feedback);
         return;
       }
-      if (live && sample.expr && !document.hidden) {
+      if (live && sample.expr && !document.hidden && sharedAudioEngine.ctx?.state === "running") {
         leftSeen = sample.t;
-        live.sample(point(sample.t).seconds, { ...sample.expr, spread: sample.exprSpread ?? 0 }, sample.bothVisible);
+        live.left.sample(point(sample.t).seconds, { ...sample.expr, spread: sample.exprSpread ?? 0 }, !!sample.bothVisible && sample.exprSpread != null);
       }
       if (!sample.beat) { if (!live) pause(); return; }
       if (side && side !== sample.beatSide) pause();
@@ -383,10 +384,11 @@ export function useConductor() {
   };
 
   const running = status === "requesting" || status === "waiting" || status === "active" || status === "nodata";
-  const showRecap = status === "finished" || (status === "disconnected" && !!(verdict || hands.left.verdict || hands.right.verdict));
+  const showRecap = status === "finished" || (status === "disconnected" && !!(liveReport || verdict || hands.left.verdict || hands.right.verdict));
   const dismissRecap = () => {
     if (!showRecap) return;
     setVerdict(null);
+    setLiveReport(null);
     setHands(emptyFeedback());
     if (status === "finished") setStatus("idle");
   };

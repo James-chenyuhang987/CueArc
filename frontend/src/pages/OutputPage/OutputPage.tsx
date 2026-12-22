@@ -18,7 +18,7 @@ import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
 import { scoreSections } from "../../lib/repertoireGuide";
 import { createMeterTimeline, matchesTempo } from "../../lib/meter";
 import { useAppStore } from "../../state/store";
-import { triana, trianaTimeline } from "../../lib/triana";
+import { cubana, cubanaTimeline } from "../../lib/cubana";
 import { assetUrl, staticSite } from "../../lib/site";
 import { webPerformance } from "../../lib/webPerformance";
 import styles from "./OutputPage.module.css";
@@ -41,12 +41,12 @@ export function OutputPage() {
   const stage = useRef<HTMLDivElement>(null);
   const live = useAppStore(s => s.activePage === "live");
   const concert = useAppStore((s) => staticSite && s.activePage === "concert");
-  const project = useAppStore((s) => live ? triana : concert ? webPerformance : s.project);
+  const project = useAppStore((s) => live ? cubana : concert ? webPerformance : s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
     hands, showVerdict, expressionResult, calibration, liveReport, leftVisible, pulseBpm, start, stop, dismissRecap } = useConductor();
   const [inTwo, setInTwo] = useState(false);
-  const timeline = useMemo(() => live ? trianaTimeline : createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
+  const timeline = useMemo(() => live ? cubanaTimeline : createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
     project?.meter_changes, project ? totalDuration(project) : 16, "once", project?.score_guide, inTwo), [project, inTwo, live]);
   const sections = useMemo(() => scoreSections(timeline) ?? project?.formation?.sections, [timeline, project]);
 
@@ -265,11 +265,11 @@ export function OutputPage() {
           <div className={styles.performance} ref={stage}>
             <div className={styles.stageTools}>
               {live && <div className={styles.piece}>
-                <span>图里纳《罗西奥的游行》Op. 9 · 第一乐章</span>
+                <span>曼努埃尔·德·法雅《四首西班牙小品》 · 第二首</span>
                 <h1>{project.name}</h1>
                 <em lang="es">{project.style_description}</em>
               </div>}
-              {live && <span className={styles.pulse} title={`3/4 每分钟挥 ${project.bpm} 拍，6/8 挥 ${project.bpm * 2 / 3} 大拍，八分音符等长`}>♩ = {project.bpm} · {totalDuration(project)} 秒</span>}
+              {live && <span className={styles.pulse} title={`3/4 每分钟挥 ${project.bpm} 拍，6/8 挥 ${project.bpm * 2 / 3} 大拍，八分音符等长`}>6/8 · 60　3/4 · 90　{totalDuration(project)} 秒</span>}
               {!running && concert && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
               {!running && !concert && !live && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
                 <span>{meterSummary(project)}{timeline.excerpt && ` · ${project.bpm} BPM`}</span>
@@ -393,8 +393,8 @@ export function OutputPage() {
                 </p>
               )}
               {!running && !showRecap && <p className={styles.modeHint}>
-                {live ? <>右手跟拍，左手抬高、展开。第 32–33 小节渐强占 10%。
-                  <a className={styles.modeLink} href={assetUrl(`assets/triana/triana.mid?v=${project.bpm}`)} download>下载 MIDI</a></>
+                {live ? <>右手随乐句换拍，左手在第 5–6 小节渐强，力度占 10%。
+                  <a className={styles.modeLink} href={assetUrl("assets/cubana/cubana.mid")} download>下载 MIDI</a></>
                   : dualBeat ? "左手跟金色光点，右手跟蓝色光点。两手同时落下回弹，分别计分。"
                   : "一手落下回弹打拍，另一手抬高渐强、放低渐弱。"}
               </p>}

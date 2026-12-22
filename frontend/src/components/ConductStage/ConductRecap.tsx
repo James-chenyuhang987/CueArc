@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { DualFeedback } from "../../lib/dualJudge";
 import { sides } from "../../lib/camera/dualBeat";
-import type { LiveReport } from "../../lib/trianaJudge";
+import type { LiveReport } from "../../lib/cubanaJudge";
 import { gradeText, performanceFeedback, type ConductStats } from "../../lib/conductJudge";
 import styles from "./ConductRecap.module.css";
 
@@ -17,47 +17,77 @@ interface Props {
 const grades = ["perfect", "hit", "miss"] as const;
 
 function LiveDetails({ live }: { live: LiveReport }) {
-  const left = live.crescendo;
-  return <>
+  const { left, changes, right, score, total, expected } = live;
+  return <div className={styles.live}>
+    <div className={styles.body}>
+      <div className={styles.dial} data-score={score ?? undefined} aria-label={score == null ? "暂无总评" : `总分 ${score}`}>
+        <svg aria-hidden="true" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="46" fill="none" stroke="#ffffff1a" strokeWidth="4" />
+          <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="4"
+            pathLength="100" strokeDasharray={(score ?? 0) + " 100"} transform="rotate(-90 50 50)" />
+        </svg>
+        <strong>{score ?? "—"}</strong><span>{score == null ? "暂无总评" : "/ 100"}</span>
+      </div>
+      <div className={styles.detail}>
+        <div className={styles.streak}>右手命中率 <strong>{total ? Math.round(live.hits / total * 100) + "%" : "—"}</strong></div>
+        <div className={styles.beats} aria-label="逐拍记录">
+          {Array.from({ length: expected }, (_, i) => {
+            const b = live.log.find(item => item.serial === i);
+            const status = !b ? "未追踪" : b.offset == null ? "漏拍" : `${b.offset} ms · ${b.direction ?? (b.hit ? "命中" : "未命中")}`;
+            return <i key={i} data-hit={b?.hit} title={`第 ${i+1} 拍 · ${status}`} />;
+          })}
+        </div>
+        <div className={styles.metrics}>
+          <span>命中 <b>{total ? live.hits + "/" + total : "—"}</b></span>
+          <span>多挥 <b>{live.extra}</b></span>
+          <span>漏拍 <b>{live.omitted}</b></span>
+          <span>未追踪 <b>{expected-total}</b></span>
+        </div>
+      </div>
+    </div>
     <div className={styles.breakdown}>
-      <b>右手节拍 {live.right == null ? "暂不评分" : live.right + " 分"}</b>
-      <b>左手力度 {left?.tracked ? left.score + " 分 · 占 10%" : left ? "追踪不足" : "未完成渐强"}</b>
+      <b>右手 · 节奏 90%</b><b>{right == null ? "数据不足" : right + " 分"}</b>
     </div>
-    <div className={styles.metrics}>
-      <span>换拍后命中 <b>{live.switches ? live.switched + "/" + live.switches : "—"}</b></span>
-      <span>落点偏差中位数 <b>{live.typical == null ? "—" : live.typical + " ms"}</b></span>
-      <span>漏拍 <b>{live.omitted}</b>　多挥 <b>{live.extra}</b></span>
-      <span>追踪中断 <b>{live.lost} 拍</b></span>
+    <div className={styles.results}>
+      <span>偏差中位数 <b>{live.typical == null ? "—" : live.typical + " ms"}</b></span>
+      <span>拍型 <b>{live.pattern ? live.correct + "/" + live.pattern : "—"}</b></span>
+      <span>换拍 <b>{changes.length ? live.switched + "/" + changes.length : "—"}</b></span>
     </div>
-    <p>{live.advice}{left?.advice}</p>
+    <div className={styles.breakdown}>
+      <b>左手 · 渐强 10%</b><b>{left.score == null ? "未评分" : left.score + " 分"}</b>
+    </div>
+    <div className={styles.results}>{left.advice} · 采到 {left.coverage}/16 段</div>
+    <p>{live.advice}</p>
     <details className={styles.rules}>
-      <summary>评分依据</summary>
-      右手占 90%，完美 100、命中 75、未命中 0。3/4 前后约 83 毫秒内完美、175 毫秒内命中。
-      6/8 两大拍分别为 100 和 210 毫秒。
-      横向走向不清，或连续三拍早晚交替且两次偏差变化都超过 120 毫秒时，完美降为命中。
-      本次横向提示 {live.direction} 拍，早晚交替 {live.uneven} 拍。每次多挥按半拍零分计。换拍统计取每次切换后的首小节。
-      追踪中断的拍跳过，追踪不足八成或有效拍少于 10 拍时不出分。
-      第 32–33 小节左手占 10%，其中持续抬掌占八成，逐渐展开占两成，双手数据不足时只显示右手分。
+      <summary>查看换拍记录与评分依据</summary>
+      <div className={styles.switches}>
+        {changes.map(c => <span key={c.bar} data-hit={c.ok}>第 {c.bar} 小节 {c.ok ? "✓" : "×"}</span>)}
+      </div>
+      {left.score != null && <div>左手抬高 {Math.round(left.lift! * 100)}% · 展开 {Math.round(left.spread! * 100)}% · 连贯性 {Math.round(left.continuity! * 100)}% · 曲线吻合 {Math.round(left.fit! * 100)}%</div>}
+      右手按落点 70%、拍型 20%、换拍 10% 计算。6/8 前后 270 毫秒、3/4 前后 220 毫秒内命中，偏差越小得分越高。
+      每拍只计一次。多挥折减系数为已追踪拍数 ÷（已追踪拍数 + 多挥次数）。拍型检查非首拍的横向动作，换拍要打全新小节、走向正确且没有多挥。
+      未完整追踪的换拍小节跳过，尚无换拍记录时按前两项比例评分。
+      右手追踪不足八成、少于 8 拍或可检查走向的命中拍不足 65% 时不评分。左手只看第 5–6 小节的抬掌、展开、连贯性和渐强曲线，缺少任一手成绩时不出总分。
     </details>
-  </>;
+  </div>;
 }
 
 function Score({ stats: raw, hand = "", camera, liveReport: live }: Pick<Props, "stats" | "camera" | "liveReport"> & { hand?: string }) {
-  const result = raw && !live ? performanceFeedback(raw) : null;
-  const stats = live?.stats ?? raw;
-  const score = live ? live.score : result?.score;
-  return stats && (live || result) ? <>
+  if (live) return <LiveDetails live={live} />;
+  const result = raw && performanceFeedback(raw);
+  const stats = raw;
+  const score = result?.score;
+  return stats && result ? <>
     <div className={styles.body}>
       <div className={styles.dial} data-score={score ?? undefined}
-        title={live ? undefined
-            : "每拍按完美 100、命中 70、未命中 0 取平均。全部完美得满分。"}
+        title="每拍按完美 100、命中 70、未命中 0 取平均。全部完美得满分。"
         aria-label={score == null ? "样本不足" : `${hand}挥拍得分 ${score}，满分 100`}>
         <svg aria-hidden="true" viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="46" fill="none" stroke="#ffffff1a" strokeWidth="4" />
           <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="4"
             pathLength="100" strokeDasharray={(score ?? 0) + " 100"} transform="rotate(-90 50 50)" />
         </svg>
-        <strong>{score ?? "—"}</strong><span>{score == null ? "样本不足" : live && !live.crescendo?.tracked ? "仅右手" : "/ 100"}</span>
+        <strong>{score ?? "—"}</strong><span>/ 100</span>
       </div>
       <div className={styles.detail}>
         <div className={styles.streak}>最高连击 <strong>{stats.best}</strong></div>
@@ -69,7 +99,7 @@ function Score({ stats: raw, hand = "", camera, liveReport: live }: Pick<Props, 
         </div>
       </div>
     </div>
-    {live ? <LiveDetails live={live} /> : <p>{result?.advice}</p>}
+    <p>{result.advice}</p>
   </> : <div className={styles.empty}>
     <strong>还没识别到{hand}挥拍</strong>
     <p>{camera ? "让手掌进入识别区，跟着光点落手回弹。" : "确认手机已连接，跟着光点轻挥手机。"}</p>

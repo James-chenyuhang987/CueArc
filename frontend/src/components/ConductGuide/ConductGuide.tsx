@@ -3,6 +3,7 @@ import { sharedAudioEngine } from "../../lib/audioEngine";
 import { expressionPhase, gradeText, type ExpressionResult } from "../../lib/conductJudge";
 import { clockTime } from "../../lib/duration";
 import { sectionPosition } from "../../lib/formation";
+import { crescendo } from "../../lib/cubana";
 import { guideFrame } from "../../lib/repertoireGuide";
 import { measureProgress, type MeterTimeline } from "../../lib/meter";
 import { handTechnique } from "../../lib/teaching/handTechnique";
@@ -48,13 +49,15 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
   }, [running, timeline, calibration]);
 
   const { excerpt } = timeline;
-  const live = excerpt?.id === "triana";
+  const live = excerpt?.id === "cubana";
   const elapsed = running ? clock.seconds : -Infinity;
   const audible = elapsed >= -(excerpt?.leadIn ?? 0);
   const { position: location, phase, remaining: count, last, bar, serial, beat } = guideFrame(timeline, elapsed);
   const { loop, span, pulse, motionSerial } = location;
   const landingMeter = live && elapsed < 0 ? undefined : location.landingMeter;
-  const next = live && elapsed < 0 ? null : location.next;
+  // 长拍号区间只在换拍前一小节预告，避免把数小节后的变化说成“下一小节”。
+  const next = live && (elapsed < 0 || (location.next?.remaining ?? Infinity) > span.barSeconds + 1e-8)
+    ? null : location.next;
   const seconds = elapsed < 0 ? 0 : location.seconds;
   const counting = phase === "prepare";
   const strokes = measureProgress(timeline, location);
@@ -71,14 +74,14 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
   const expression = !counting && (rising || falling)
     ? handTechnique("left-dynamics", "left", meter, (rising ? .4 : 4.4) + (position?.phase ?? 0) * 3.2)
     : handTechnique("independence", "left", meter, beat);
-  const challenge = live && section?.id === "triana-32";
-  const pending = live && section?.id === "triana-30";
-  const intensity = live && counting ? "低位预备" : pending ? "掌心向上，准备渐强"
-    : live && rising ? "抬高、展开" : counting ? "放松预备" : rising ? "托掌渐强" : falling ? "翻掌渐弱" : !section ? "放松静候"
+  const challenge = live && elapsed >= crescendo.start && elapsed < crescendo.end;
+  const pending = live && elapsed >= crescendo.start - span.barSeconds && elapsed < crescendo.start;
+  const intensity = live && counting ? "低位预备" : pending ? "放低预备"
+    : challenge ? "渐强 · 抬高展开" : live && rising ? "轻托渐强" : counting ? "放松预备" : rising ? "托掌渐强" : falling ? "翻掌渐弱" : !section ? "放松静候"
     : section.intensity >= .68 ? "保持强奏" : section.intensity <= .32 ? "保持轻奏" : "保持力度";
   const expressionNote = live && counting ? "渐强时，慢慢抬高手掌并展开。"
-    : pending ? "先放低左掌，右手保持三拍。"
-    : live && rising ? "掌心向上，随乐句逐渐打开。" : rising ? "掌心朝上，随乐句慢慢抬起。" : falling ? "掌心朝下，随乐句缓缓放低。"
+    : pending ? "先放低左掌，右手保持两大拍。"
+    : challenge ? "用四个大拍从弱奏托到中强。" : live && rising ? "掌心向上，随乐句逐渐打开。" : rising ? "掌心朝上，随乐句慢慢抬起。" : falling ? "掌心朝下，随乐句缓缓放低。"
     : live && section && section.intensity >= .68 ? "手掌保持展开，稳住高度。"
     : live && section && section.intensity <= .32 ? "手掌轻拢，放低手腕。"
     : "手腕放松，保持在胸前。";
@@ -94,7 +97,11 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
   const tilt = landingMeter ? (guidePointAt(meter, beat, landingMeter).x - .5) * 22 : beating.tilt;
   if (live && !counting) {
     if (rising) expression.spread = .15 + .75 * (position?.phase ?? 0);
-    if (pending) expression.roll = 1;
+    if (pending) {
+      expression.roll = 1;
+      expression.lift = .2;
+      expression.spread = .15;
+    }
     if (!rising && !falling && section && section.intensity >= .68) {
       expression.spread = .85;
       expression.lift = .74;
@@ -127,7 +134,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
       data-beat={counting || pickup ? "prepare" : scoreBeat}>
       <div className={styles.head}>
         <span className={styles.kicker}>{counting ? "预备 · 不计分" : bar ? `第 ${bar} 小节` : dualBeat ? "双手同步" : "实时指导"}</span>
-        <span className={styles.section}>{counting ? (dualBeat ? "双手同步" : "跟随光点") : section?.label ?? "稳定打拍"}</span>
+        <span className={styles.section}>{counting ? (live ? "三拍预备" : dualBeat ? "双手同步" : "跟随光点") : section?.label ?? "稳定打拍"}</span>
         {time}
       </div>
       <div className={styles.patternRow}>
@@ -136,7 +143,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
           <strong>{timeSignature}</strong>
           {excerpt ? <>
             <span>{counting ? `还有 ${count} 挥` : `第 ${scoreBeat} / ${meter * excerpt.step} 拍`}</span>
-            <small>{live ? (meter === 2 ? "两拍 · 3+3" : "三拍 · 2+2+2") : excerpt.step === 2 ? `1、3 拍 · ${Math.round(pulseBpm * clock.rate)} 挥/分`
+            <small>{live ? (meter === 2 ? "两拍 · 60" : "三拍 · 90") : excerpt.step === 2 ? `1、3 拍 · ${Math.round(pulseBpm * clock.rate)} 挥/分`
               : meter === 2 ? "强 · 弱" : "强 · 弱 · 次强 · 弱"}</small>
           </> : <span>{closing ? "收拍" : pickup ? "预备下一拍" : `第 ${pulse.inBar} / ${meter} ${grouping ? "大拍" : "拍"}`}</span>}
           {!excerpt && !pickup && grouping && <small>{meter === 1 ? "三拍一挥" : groups.map((count, index) => (
@@ -156,7 +163,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
         <div className={styles.change} data-soon={last || pending || challenge || (counting && count === 1)}>
           <span>{counting ? "预备" : last ? "最后一挥" : "左手力度"}</span>
           {counting ? <b>{count === 1 ? "下一挥入拍" : "3/4 ↔ 6/8 · 八分音符等长"}</b>
-            : last ? <b>轻弹一下，收住</b> : <>
+            : last ? <b>收拢双手，轻轻收住</b> : <>
               <meter min={0} max={1} value={level ?? 0} aria-label="左手控制的音量" />
               <b>{!leftVisible ? "请露出左手" : pending ? "放低预备" : challenge ? "渐强" : intensity}</b>
             </>}
@@ -181,7 +188,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
             : (preparing ? Math.ceil(next.remaining / clock.rate) + " 秒后" : clockTime(next.at)) + " → " + next.signature}</b>
         </div>
       )}
-      {!last && (dualBeat ? <div className={styles.pair}>
+      {(!last || live) && (dualBeat ? <div className={styles.pair}>
         {[true, false].map(left => <div key={String(left)} className={styles.handCard}>
           <div className={styles.handVisual}><HandShapeDiagram curl={beating.curl} left={left} tilt={tilt}
             spread={beating.spread} highlight={beating.focus} /></div>
@@ -201,6 +208,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
               {expressionResult.cue} · {gradeText[expressionResult.grade]}
             </b> : <b>{swapHands ? "右手" : "左手"} · {intensity}</b>}
             <span>{expressionNote}</span>
+            {live && next && <meter min={0} max={1} value={level ?? 0} aria-label="左手控制的音量" />}
           </div>
         </div>
       </div>)}

@@ -145,3 +145,26 @@
 @container (max-width: 390px) {
   .metrics { font-size: 12px; gap: 4px; }
 }
+.live .body { margin-block: 8px 12px; }
+.live .dial { width: 96px; }
+.live .dial strong { font-size: 36px; }
+.live .metrics { margin-bottom: 0; gap: 3px 10px; }
+.live .breakdown { margin: 6px 0 3px; }
+.live .breakdown b { color: #bce6ff; }
+.live .breakdown:nth-of-type(4) b { color: #dfbdff; }
+.live p { font-size: 13px; padding-top: 8px; }
+.beats { display: flex; gap: 1px; height: 9px; margin: 6px 0 8px; }
+.beats i { flex: 1; background: #ffffff38; border-radius: 1px; }
+.beats i[data-hit=true] { background: #89d7f4; }
+.beats i[data-hit=false] { background: #ff9981; }
+.results { display: flex; justify-content: space-between; flex-wrap: wrap; color: #d6d8e6; font-size: 13px; margin-bottom: 10px; }
+.switches { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 6px 0; color: #89d7f4; }
+.switches [data-hit=false] { color: #ff9981; }
+@container (max-width: 390px) {
+  .live .body { flex-direction: row; gap: 10px; }
+  .live .dial { width: 70px; }
+  .live .dial strong { font-size: 25px; }
+  .live .streak { text-align: left; font-size: 12px; }
+  .live .streak strong { font-size: 16px; }
+  .results { font-size: 11px; }
+}

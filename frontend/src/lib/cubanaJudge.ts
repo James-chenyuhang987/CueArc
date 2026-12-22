@@ -1,0 +1,237 @@
+import { cubanaTimeline as timeline, crescendo } from "./cubana";
+import type { Grade, JudgingFrame, Verdict } from "./conductJudge";
+import { meterPosition } from "./meter";
+
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return (sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2;
+};
+
+type Palm = { x: number; y: number; spread: number };
+type Level = { height: number; open: number; volume: number };
+
+// 四个大拍，每拍分四段。只保留挑战区的力度特征，摄像头图像不参与存储。
+export class CubanaDynamics {
+  private samples: Level[][] = Array.from({ length: 16 }, () => []);
+  private target = .8;
+  private volume = .8;
+  private last = -Infinity;
+  private updated = -Infinity;
+
+  sample(seconds: number, palm: Palm, bothVisible: boolean) {
+    if (![seconds, palm.x, palm.y, palm.spread].every(Number.isFinite) || seconds <= this.last) return;
+    const height = clamp((palm.y - .22) / .42);
+    const open = .7 * clamp(palm.spread) + .3 * clamp((.49 - palm.x) / .32);
+    const volume = .72 * height + .28 * open;
+    this.last = seconds;
+    this.target = .38 + .62 * volume;
+    const u = (seconds - crescendo.start) / (crescendo.end - crescendo.start);
+    if (bothVisible && u >= 0 && u < 1) this.samples[Math.floor(u * this.samples.length)].push({ height, open, volume });
+  }
+
+  gain(seconds: number) {
+    const missing = seconds - this.last > .38;
+    const dt = Number.isFinite(this.updated) ? Math.max(0, seconds - this.updated) : .05;
+    this.updated = seconds;
+    this.volume += ((missing ? .8 : this.target) - this.volume) * (1 - Math.exp(-dt / (missing ? .55 : .14)));
+    return this.volume;
+  }
+
+  result(seconds: number) {
+    const points = this.samples.flatMap((bin, index) => bin.length >= 2 ? [{
+      index, height: median(bin.map(s => s.height)), open: median(bin.map(s => s.open)),
+      volume: median(bin.map(s => s.volume)),
+    }] : []);
+    const coverage = points.length;
+    if (seconds < crescendo.end) return { coverage, score: null, advice: "尚未完成渐强" };
+    if (coverage < 12 || points[0].index > 1 || points[coverage - 1].index < 14) {
+      return { coverage, score: null, advice: "渐强追踪不足，请让双手保持入镜" };
+    }
+    const first = points[0], end = points[coverage - 1];
+    const lift = clamp((end.height - first.height - .04) / .32);
+    const spread = clamp((end.open - first.open - .025) / .22);
+    const range = end.volume - first.volume;
+    // 对照由弱至中强的目标曲线。按实际时间衡量进展，扣除回落与集中在一瞬间的跳变。
+    let progress = 0, reverse = 0, deviation = 0;
+    for (let i = 1; i < coverage; i++) {
+      const p = points[i], prev = points[i - 1];
+      const step = p.volume - prev.volume;
+      progress += clamp((step - .004) / Math.max(.02, range / 15));
+      reverse += Math.max(0, -step - .014);
+      const u = (p.index - first.index) / (end.index - first.index);
+      deviation += Math.abs(p.volume - first.volume - u * Math.max(.32, range));
+    }
+    const continuity = clamp(progress / 9) * clamp(1 - reverse / .24);
+    const fit = clamp(1 - deviation / ((coverage - 1) * .16));
+    const amplitude = .7 * lift + .3 * spread;
+    const score = Math.round(100 * amplitude * (.2 + .5 * continuity + .3 * fit * continuity));
+    const advice = lift < .4 ? "先放低左掌，再向上托起" : continuity < .65 ? "把抬掌分散到四个大拍"
+      : spread < .55 ? "抬掌时逐渐向外展开" : fit < .55 ? "保持均匀的上升速度" : "左掌持续抬高并展开";
+    return { coverage, score, advice, lift, spread, continuity, fit };
+  }
+}
+
+const { pulses, spans } = timeline;
+const isTwo = (i: number) => spans[pulses[i].span].meter === 2;
+const windowMs = (i: number) => isTwo(i) ? 270 : 220;
+type Evidence = {
+  serial: number; offset: number | null; hit: boolean;
+  direction: "向外带" | "向内收" | "正确" | null;
+};
+type Frame = { seconds: number; x: number; epoch: number };
+
+// 固定谱速。只由摄像头检测到的真实落腕进入配对，播放时钟只负责关闭已过去的窗口。
+export class CubanaJudge {
+  readonly tempoRatio = 1;
+  readonly left = new CubanaDynamics();
+  private path: Frame[] = [];
+  private epoch = 0;
+  private lastStroke = -Infinity;
+  private accentAt = -Infinity;
+
+  // 右手落点带出随后的拨弦和沙槌，左手独立控制整团。保持谱速和等长八分音符。
+  rhythmGain(seconds: number) {
+    const elapsed = Math.max(0, seconds - this.accentAt);
+    return .76 + .24 * Math.exp(-elapsed / .55);
+  }
+  private next = 0;
+  private extras: number[] = [];
+  private log: Evidence[] = [];
+  private counts = { perfect: 0, hit: 0, miss: 0 };
+  private reasons = { "偏早": 0, "偏晚": 0, "漏拍": 0, "向内收": 0, "向外带": 0 };
+  private recent: Grade[] = [];
+  private best = 0;
+  private combo = 0;
+
+  pause() { this.epoch++; this.combo = 0; }
+
+  private near(at: number, radius: number) {
+    return this.path.filter(p => Math.abs(p.seconds - at) <= radius);
+  }
+
+  private direction(i: number, at: number): Evidence["direction"] {
+    const pulse = pulses[i];
+    if (pulse.inBar === 1) return null;
+    // 两拍检查外侧回弹后向中线落手。三拍检查相邻实际落点的横向走向。
+    const two = isTwo(i);
+    const previous = this.log[this.log.length - 1];
+    const ref = !two && previous?.serial === i - 1 && previous.offset != null
+      ? pulses[i - 1].at + previous.offset / 1000 : at - pulse.length * (two ? .5 : 1);
+    const a = this.near(ref, .09), b = this.near(at, .07);
+    if (!a.length || !b.length || a[0].epoch !== b[b.length - 1].epoch) return null;
+    const dx = median(b.map(p => p.x)) - median(a.map(p => p.x));
+    const outward = !two && pulse.inBar === 2;
+    return (outward ? dx : -dx) >= .021 ? "正确" : outward ? "向外带" : "向内收";
+  }
+
+  private record(i: number, offset: number | null): Verdict {
+    const pulse = pulses[i], span = spans[pulse.span];
+    const distance = Math.abs(offset ?? Infinity);
+    const hit = distance <= windowMs(i);
+    const direction = hit ? this.direction(i, pulse.at + offset! / 1000) : null;
+    const correction = direction === "向外带" || direction === "向内收" ? direction : null;
+    const clear = pulse.inBar === 1 || direction === "正确";
+    const grade: Grade = !hit ? "miss" : distance <= 105 && clear ? "perfect" : "hit";
+    const hint = offset == null ? "漏拍" : distance <= 105 && !correction ? "正拍"
+      : (hit && correction) || (offset < 0 ? "偏早" : "偏晚");
+    this.log.push({ serial: i, offset, hit, direction });
+    this.counts[grade]++;
+    if (hint !== "正拍") this.reasons[hint]++;
+    this.combo = hit ? this.combo + 1 : 0;
+    this.best = Math.max(this.best, this.combo);
+    this.recent = [...this.recent.slice(-5), grade];
+    return { serial: i, signature: span.timeSignature, inBar: pulse.inBar, unit: span.meter === 2 ? "大拍" : "拍",
+      grade, hint, offsetMs: offset, counts: { ...this.counts }, reasons: { ...this.reasons },
+      best: this.best, combo: this.combo, recent: this.recent, previousMisses: [] };
+  }
+
+  private closeBefore(limit: number) {
+    const results: Verdict[] = [];
+    while (this.next < limit) {
+      const i = this.next++, at = pulses[i].at;
+      const samples = this.near(at, .23);
+      if (samples.length >= 4 && samples[0].seconds <= at && samples[samples.length - 1].seconds >= at + .09
+        && samples[0].epoch === samples[samples.length - 1].epoch) results.push(this.record(i, null));
+      else this.combo = 0;
+    }
+    return results;
+  }
+
+  sample(frame: JudgingFrame, stroke?: JudgingFrame) {
+    if (frame.x == null || !Number.isFinite(frame.x) || !Number.isFinite(frame.seconds)) return [];
+    const latest = this.path[this.path.length - 1];
+    if (latest && frame.seconds <= latest.seconds) return [];
+    if (latest && frame.seconds - latest.seconds > .35) this.pause();
+    this.path.push({ seconds: frame.seconds, x: frame.x, epoch: this.epoch });
+    const results: Verdict[] = [];
+    if (stroke && stroke.t > this.lastStroke && frame.t >= stroke.t && frame.t - stroke.t <= 450
+      && stroke.seconds >= -windowMs(0)/1000 && stroke.seconds < timeline.duration) {
+      // 单帧、跨遮挡拼接的转折或无对应右手轨迹的事件都不作为有效落拍。
+      const around = this.near(stroke.seconds, .25).filter(p => p.epoch === this.epoch);
+      if (around.length < 3 || around[0].seconds >= stroke.seconds || frame.seconds <= stroke.seconds) return [];
+      this.lastStroke = stroke.t;
+      let i = meterPosition(timeline, stroke.seconds).serial;
+      if (pulses[i+1] && stroke.seconds - pulses[i].at > pulses[i+1].at - stroke.seconds) i++;
+      const offset = Math.round((stroke.seconds - pulses[i].at)*1000);
+      if (i < this.next) this.extras.push(i);
+      else {
+        results.push(...this.closeBefore(i));
+        const verdict = this.record(i, offset);
+        if (verdict.grade !== "miss") this.accentAt = frame.seconds;
+        results.push(verdict);
+        this.next = i + 1;
+      }
+    }
+    // 给落点检测器保留回弹确认时间。失去跟踪的拍不补记为漏拍。
+    while (this.next < pulses.length && frame.seconds > pulses[this.next].at + windowMs(this.next)/1000 + .45) {
+      results.push(...this.closeBefore(this.next + 1));
+    }
+    return results;
+  }
+
+  finish(seconds: number) {
+    const due = pulses.filter((p, i) => p.at + windowMs(i)/1000 + .24 <= seconds).length;
+    this.closeBefore(due);
+    const total = this.log.length, expected = this.next;
+    const hits = this.log.filter(b => b.hit);
+    const offsets = this.log.flatMap(b => b.offset == null ? [] : [b.offset]);
+    const typical = offsets.length ? Math.round(median(offsets.map(Math.abs))) : null;
+    const pattern = this.log.filter(b => pulses[b.serial].inBar > 1);
+    const correct = pattern.filter(b => b.direction === "正确").length;
+    const observed = pattern.filter(b => b.direction != null).length;
+    const timing = hits.reduce((sum, b) => sum + 1 - .42 * clamp((Math.abs(b.offset!) - 85) / (windowMs(b.serial) - 85)), 0);
+    // 换拍必须在新小节打全两拍或三拍，落点、横向走向和拍数都要吻合。
+    const changes = spans.slice(1).flatMap(span => {
+      if (span.start + span.barSeconds > seconds + 1e-6) return [];
+      const beats = this.log.filter(b => spans[pulses[b.serial].span] === span && pulses[b.serial].beat < span.meter);
+      if (beats.length !== span.meter) return [];
+      return [{ bar: Math.round(span.start / span.barSeconds) + 1,
+        ok: !this.extras.some(i => beats.some(b => b.serial === i)) && beats.every(b => b.hit && (pulses[b.serial].inBar === 1 || b.direction === "正确")) }];
+    });
+    const switched = changes.filter(c => c.ok).length;
+    const left = this.left.result(seconds);
+    const eligible = pattern.filter(b => b.hit).length;
+    const enough = total >= 8 && total >= expected * .8 && observed >= eligible * .65;
+    const rhythm = timing / Math.max(1, total);
+    const shape = correct / Math.max(1, pattern.length);
+    const precision = total / Math.max(1, total + this.extras.length);
+    const points = (70*rhythm + 20*shape + (changes.length ? 10*switched/changes.length : 0))
+      / (changes.length ? 1 : .9) * precision;
+    const right = enough ? Math.round(points) : null;
+    const score = right == null || left.score == null ? null : Math.min(right === 100 && left.score === 100 ? 100 : 99, Math.round(.9*right + .1*left.score));
+    const advice = expected < 8 ? "请先完成三个小节，再看右手成绩。"
+      : !enough ? "右手追踪不足，请让整段挥拍轨迹留在画面中。"
+      : this.reasons.漏拍 > total*.15 ? "落手后轻轻回弹，别漏掉弱拍。"
+      : this.extras.length > total*.08 ? "每拍只落一次，回弹时放松手腕。"
+      : observed - correct > pattern.length*.2 ? "两拍向外回中，三拍第二拍向外、第三拍回中。"
+      : typical != null && typical > 105 ? (median(offsets) > 80 ? "落点偏晚，提前提腕。" : median(offsets) < -80 ? "落点偏早，留足回弹时间。" : "落点时早时晚，保持均匀的八分音符。")
+      : changes.length > switched ? "留意换拍前最后一挥，下一小节从第一拍开始。"
+      : `右手连续命中最长 ${this.best} 拍。`;
+    return { score, right, left, total, expected, complete: expected === pulses.length,
+      hits: hits.length, typical, extra: this.extras.length, omitted: this.reasons.漏拍, correct, pattern: pattern.length,
+      switched, changes, advice, log: this.log };
+  }
+}
+export type LiveReport = ReturnType<CubanaJudge["finish"]>;
