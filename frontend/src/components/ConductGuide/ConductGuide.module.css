@@ -13,6 +13,9 @@
   pointer-events: none;
 }
 
+.release { display: grid; gap: 6px; padding: 16px 0 8px; text-align: center; color: var(--ink-72); font-size: 12px; }
+.release strong { font-size: 24px; color: var(--accent); }
+.beatReadout small { white-space: nowrap; }
 .head, .patternRow, .handCard, .change { display: flex; align-items: center; }
 .head { gap: 8px; }
 .kicker { color: var(--accent); font: 11px var(--font-mono); letter-spacing: .08em; white-space: nowrap; }

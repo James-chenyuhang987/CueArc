@@ -198,6 +198,12 @@ export class HandTracker {
         signal.throwIfAborted();
       }
       this.landmarker = landmarker;
+      // 首次推理可能同步编译 GPU 着色器。先用当前帧预热，不分发动作，
+      // 让启动完成后的预备拍和第一小节都有完整的绘制时间。
+      if (video.readyState >= 2) {
+        try { landmarker.detectForVideo(video, performance.now()); }
+        catch { /* 和实时帧一样，允许摄像头下一帧恢复。 */ }
+      }
     } catch (e) {
       signal.throwIfAborted();
       console.warn("手部识别初始化失败", e);

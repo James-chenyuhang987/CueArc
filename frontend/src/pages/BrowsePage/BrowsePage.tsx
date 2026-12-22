@@ -35,12 +35,14 @@ function MeterPulse({ project, playing }: { project: Project; playing: boolean }
   }, [timeline, playing]);
   const pulse = timeline.pulses[index] ?? timeline.pulses[0];
   const span = timeline.spans[pulse.span];
+  const guide = project.score_guide;
+  const rest = playing && guide && (index < guide.count_in_beats ? "预备" : index > guide.last_beat ? "余音" : null);
   return <div className={styles.meter} aria-label="项目节拍" data-meter={span.timeSignature}>
     <span>{project.bpm} BPM</span><b>{span.timeSignature}</b>
-    <div>{span.groups.map((_, i) => (
+    {rest ? <span>{rest}</span> : <div>{span.groups.map((_, i) => (
       <i key={i} data-accent={i === 0 ? "strong" : i === 2 && span.groups.length === 4 ? "secondary" : "weak"}
         aria-current={playing && pulse.gradeable && i + 1 === pulse.inBar ? "step" : undefined} />
-    ))}</div>
+    ))}</div>}
   </div>;
 }
 

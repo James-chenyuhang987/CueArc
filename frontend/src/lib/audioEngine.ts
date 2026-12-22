@@ -121,7 +121,7 @@ export class AudioEngine {
    * 失败一次就放弃的代价不是「少一条轨」而是**整页卡死**：波形永远停在呼吸动画、
    * 指挥启动时那一条抛出来会让整个 `start()` 挂掉。
    */
-  async loadTrack(id: string, url: string, pan = 0, signal?: AbortSignal, keepPreview = false): Promise<AudioBuffer> {
+  async loadTrack(id: string, url: string, pan = 0, signal?: AbortSignal, keepPreview = false, silenceBefore = 0): Promise<AudioBuffer> {
     if (!this.ctx || !this.mixGain) throw new Error("AudioEngine 未初始化");
     const ctx = this.ctx;
 
@@ -151,6 +151,12 @@ export class AudioEngine {
     // 离开试听页后才解码完的旧版本，不能覆盖新页面已装入的音轨。
     if (signal?.aborted) throw new DOMException("音轨加载已取消", "AbortError");
 
+    if (silenceBefore > 0) {
+      const end = Math.floor(silenceBefore * buffer.sampleRate);
+      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        buffer.getChannelData(channel).fill(0, 0, end);
+      }
+    }
     const previous = this.tracks.get(id);
     const gain = this.ctx.createGain();
     const panner = this.ctx.createStereoPanner();
@@ -216,13 +222,13 @@ export class AudioEngine {
   }
 
   /** 试听循环播放。现场指挥只演奏一遍，等最后一个声部实际播完再结算。 */
-  playAll(only?: Set<string>, once?: { duration: number; onFinished: () => void }): void {
+  playAll(only?: Set<string>, once?: { duration: number; leadIn?: number; onFinished: () => void }): void {
     if (!this.ctx || !this.mixGain) return;
     if (this.isPlaying) this.stop();
     const tracks = [...this.tracks.values()].filter(t => !only || only.has(t.id));
     if (!tracks.length) return;
     this.mixGain.gain.value = ensembleGain(tracks.map(track => track.peak));
-    const startTime = this.ctx.currentTime + 0.05;
+    const startTime = this.ctx.currentTime + 0.05 + (once?.leadIn ?? 0);
     let remaining = tracks.length;
     for (const track of tracks) {
       const source = this._start(track, startTime, 0, once?.duration);

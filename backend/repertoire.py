@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import json
 import logging
@@ -67,7 +68,7 @@ class RepertoireItem:
     source_url: str
     """按**总谱顺序**给的声部表。轨 0 通常是控制轨，不在这里出现。"""
     tracks: dict[int, midi_in.TrackSpec]
-    """考试用的数拍小节数；体验模式不数拍，给 0。"""
+    """预备小节数。考试播放鼓点，指挥台只显示预备动作。"""
     count_in_bars: int = 0
 
 
@@ -259,6 +260,53 @@ def build_score(item: RepertoireItem) -> tuple[dict, list[dict], dict]:
     blueprint, parts = _with_count_in(blueprint, parts, item.count_in_bars)
     meta["count_in_bars"] = item.count_in_bars
     return blueprint, parts, meta
+
+
+@lru_cache(maxsize=len(ITEMS))
+def score_guide(item_id: str, pid: str) -> dict:
+    """按实际渲染的谱面划分预备、正曲和余音。缓存随选段版本失效。"""
+    item = ITEMS[item_id]
+    bp, parts, _ = build_score(item)
+    beats = bp["beats_per_bar"]
+    # 以最后一次起音所在的拍为准。终止和弦后的休止仍属于小节，但不需要再落手。
+    last = max((bar - 1) * beats + math.floor(beat - 1)
+               for part in parts if part["instrument_id"] != "count-in"
+               for bar, beat, *_ in part["notes"])
+    return {
+        "id": item_id, "bpm": round(bp["bpm"]),
+        "time_signature": f"{beats}/{bp['beat_unit']}",
+        "duration": bp["exact_duration"],
+        "count_in_beats": bp["count_in_bars"] * beats,
+        "last_beat": last,
+    }
+
+
+def project_guide(project: dict) -> Optional[dict]:
+    """兼容已经生成的选段。修改了谱面或替换了声部的项目继续用项目自身的指导。"""
+    ref = project.get("repertoire")
+    if not isinstance(ref, dict) or not isinstance(ref.get("id"), str):
+        return None
+    item = ITEMS.get(ref["id"])
+    if not item or project.get("meter_changes"):
+        return None
+    try:
+        pid = piece_id(item)
+        if pid != ref.get("piece_id"):
+            return None
+        guide = score_guide(item.id, pid)
+    except (OSError, ValueError):
+        logger.warning("内置曲谱不可用，保留原项目指导", exc_info=True)
+        return None
+    if (project.get("bpm") != guide["bpm"] or project.get("time_signature") != guide["time_signature"]
+            or project.get("total_duration", project.get("segment_duration")) != guide["duration"]):
+        return None
+    for inst in project.get("instruments", []):
+        for take in inst.get("takes", []):
+            if take["take_id"] == inst.get("current_take_id") and (
+                take.get("task_type_used") != "repertoire" or take["params"].get("repertoire_id") != item.id
+            ):
+                return None
+    return dict(guide)
 
 
 # ---------------- 渲染与缓存 ----------------
@@ -496,8 +544,11 @@ def listing() -> list[dict]:
     out = []
     for item in ITEMS.values():
         pid = piece_id(item)
+        guide = score_guide(item.id, pid)
         out.append({
             "id": item.id,
+            "bpm": guide["bpm"],
+            "time_signature": guide["time_signature"],
             "title": item.title,
             "composer": item.composer,
             "blurb": item.blurb,
@@ -505,7 +556,7 @@ def listing() -> list[dict]:
             "source_url": item.source_url,
             "piece_id": pid,
             "ready": is_ready(pid),
-            "duration_sec": duration_sec(item),
+            "duration_sec": round(guide["duration"], 1),
             "track_count": len(item.tracks),
             # 造过项目就把 id 给出去。卡片据此说「打开」而不是「点开即可指挥」——
             # 用户得知道这一下是秒开还是要等半分钟

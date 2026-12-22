@@ -271,6 +271,7 @@ export function FilePage() {
                     <p className={styles.cardDesc}>{item.blurb}</p>
                     <div className={styles.cardChips}>
                       <span className="mono-chip">{item.composer}</span>
+                      <span className="mono-chip">{item.time_signature} · {item.bpm} BPM</span>
                       <span className="mono-chip">
                         {Math.round(item.duration_sec)} 秒 · {item.track_count} 个声部
                       </span>

@@ -15,6 +15,7 @@ import { CONDUCT_MODES } from "../../lib/conductMode";
 import { api, type ConductRoom, type LanShareStatus, type NetworkInfo, type TunnelStatus } from "../../lib/api";
 import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
 import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
+import { scoreSections } from "../../lib/repertoireGuide";
 import { createMeterTimeline, matchesTempo } from "../../lib/meter";
 import { useAppStore } from "../../state/store";
 import { staticSite } from "../../lib/site";
@@ -40,10 +41,12 @@ export function OutputPage() {
   const concert = useAppStore((s) => staticSite && s.activePage === "concert");
   const project = useAppStore((s) => concert ? webPerformance : s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
-  const { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
+  const { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
     hands, showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
+  const [inTwo, setInTwo] = useState(false);
   const timeline = useMemo(() => createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
-    project?.meter_changes, project ? totalDuration(project) : 16, "once"), [project]);
+    project?.meter_changes, project ? totalDuration(project) : 16, "once", project?.score_guide, inTwo), [project, inTwo]);
+  const sections = useMemo(() => scoreSections(timeline) ?? project?.formation?.sections, [timeline, project]);
 
   // 指挥方式现在是「设置」页的一项（见 lib/conductMode.ts），这一页只读它。
   const mode = useAppStore((s) => staticSite ? "camera" : s.conductMode);
@@ -259,9 +262,16 @@ export function OutputPage() {
             <div className={styles.stageTools}>
               {!running && concert && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
               {!running && !concert && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
-                <span>{meterSummary(project)}</span>
+                <span>{meterSummary(project)}{timeline.excerpt && ` · ${project.bpm} BPM`}</span>
                 <b>安排换拍</b>
               </button>}
+              {!running && timeline.excerpt && project.time_signature === "4/4" && (
+                <button type="button" className={styles.dualToggle} aria-pressed={inTwo}
+                  title="每小节只在第 1、3 拍落手，音乐速度不变"
+                  onClick={() => { dismissRecap(); setInTwo(!inTwo); }}>
+                  两拍一挥 · {project.bpm / 2} 挥/分
+                </button>
+              )}
               {mode === "camera" && <RegionSelector value={region} onChange={(next) => {
                 cameraRef.current?.setRegion(next);
                 setRegion(next);
@@ -300,6 +310,7 @@ export function OutputPage() {
               mode={mode}
               region={region}
               running={playing}
+              phase={phase}
               camera={playing ? cameraRef.current : null}
               swapHands={!dualBeat && swapHands}
               dualBeat={mode === "camera" && dualBeat}
@@ -317,7 +328,7 @@ export function OutputPage() {
               calibration={calibration}
               beatCount={beatCount}
               hint={hint}
-              sections={project.formation?.sections}
+              sections={sections}
             />
 
             <div className={styles.controls}>

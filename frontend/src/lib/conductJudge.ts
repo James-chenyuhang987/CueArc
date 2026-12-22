@@ -172,8 +172,9 @@ export class ConductJudge {
     this.settled = target.serial;
     this.recent = [...this.recent.slice(-5), grade];
     const previousMisses = this.pendingMisses.filter(miss => this.lastFrame - miss.t < 380);
-    const beat = { serial: target.serial, signature: target.info.timeSignature, inBar: target.inBar,
-      unit: target.info.grouping ? "大拍" : "拍" } as const;
+    const step = this.timeline.excerpt?.step ?? 1;
+    const beat = { serial: target.serial, signature: target.info.timeSignature, inBar: (target.inBar - 1) * step + 1,
+      unit: target.info.grouping && step === 1 ? "大拍" : "拍" } as const;
     this.pendingMisses = offsetMs === null
       ? [...previousMisses, { ...beat, t: this.lastFrame }]
       : [];
@@ -229,7 +230,7 @@ export class ConductJudge {
 
   /** 只在有清晰反向横移时把完美降一档。小幅动作和单纯的落腕仍可正常命中。 */
   private directionHint(target: ReturnType<typeof targetAt>, stroke: JudgingFrame) {
-    if (!this.camera || !target.beat || target.info.meter === 1) return "";
+    if (!this.camera || !target.beat || target.serial === this.timeline.excerpt?.first || target.info.meter === 1) return "";
     const previous = targetAt(this.timeline, target.serial - 1);
     const delta = previous.length / stroke.rate * 350;
     const before = this.path.find(p => p.t >= stroke.t - delta);
@@ -254,8 +255,12 @@ export class ConductJudge {
     const valid = stroke && stroke.t > this.lastGesture && frame.t >= stroke.t && frame.t - stroke.t <= 450;
     let target = valid ? closest(this.timeline, stroke.seconds) : null;
     // 最后一挥的回弹可能落入下一轮首拍的提前窗口。单次演奏到曲末为止。
-    const limit = this.timeline.looping ? Infinity : this.timeline.pulses.length;
-    if (target && target.serial >= limit) target = null;
+    // 按落点所属的谱面拍判断，允许收拍后才确认的最后一次动作。预备和余音
+    // 仍保留完整的动画网格，但既不计分、补判漏拍，也不参与跟随变速。
+    const { excerpt } = this.timeline;
+    const limit = excerpt ? excerpt.last + 1 : this.timeline.looping ? Infinity : this.timeline.pulses.length;
+    if (target && (target.serial >= limit || target.serial < (excerpt?.first ?? 0)
+      || (excerpt && stroke && stroke.seconds >= excerpt.release))) target = null;
     if (target && stroke && target.serial > 0 && stroke.seconds < target.at
       && !targetAt(this.timeline, target.serial - 1).gradeable
       && (target.at - stroke.seconds) * 1000 / stroke.rate > windows(target.length, stroke.rate).hit + EPS_MS) {
@@ -282,7 +287,7 @@ export class ConductJudge {
     if (!target || !stroke || !target.gradeable || target.serial <= this.settled) return results;
     const offset = (stroke.seconds - target.at) * 1000 / stroke.rate;
     const window = windows(target.length, stroke.rate);
-    if (stroke.seconds < 0 && offset < -window.hit - EPS_MS) return results;
+    if (stroke.seconds < (this.timeline.excerpt?.start ?? 0) && offset < -window.hit - EPS_MS) return results;
     this.lastGesture = stroke.t;
     this.followTempo(target, stroke);
     this.omissions = 0;

@@ -21,7 +21,8 @@ export interface Take {
   noise_reduced?: boolean;
   created_at: string;
   audio_file: string;
-  task_type_used: "text2music" | "lego" | "repaint" | "score" | "demo";
+  task_type_used: "text2music" | "lego" | "repaint" | "score" | "demo" | "repertoire";
+  silence_before?: number;
   params: Record<string, unknown>;
   url: string;
 }
@@ -283,7 +284,19 @@ export interface PracticeSpec {
  * 和 `PracticeSpec` 的区别是**曲子不由参数决定**：那边是「同一份 spec 渲染出同一首」，
  * 这边是「同一个文件截同一段」。所以前端只拿得到一个 id，曲子长什么样是后端的事。
  */
+export interface ScoreGuide {
+  id: string;
+  bpm: number;
+  time_signature: string;
+  duration: number;
+  /** 从音频起点数的四分音符，首拍编号为零。 */
+  count_in_beats: number;
+  last_beat: number;
+}
+
 export interface RepertoireItem {
+  bpm: number;
+  time_signature: string;
   id: string;
   title: string;
   composer: string;
@@ -359,6 +372,7 @@ export interface Instrument {
 }
 
 export interface Project {
+  score_guide?: ScoreGuide;
   project_id: string;
   name: string;
   created_at: string;

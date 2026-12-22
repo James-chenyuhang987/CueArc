@@ -52,14 +52,15 @@ MASTER_GAIN = 0.32
 
 # ---------------- 公共处理 ----------------
 
-def _wrap_and_trim(samples: list[float], n: int) -> list[float]:
+def _wrap_and_trim(samples: list[float], n: int, blueprint: dict) -> list[float]:
     """把超出 n 的尾巴叠回开头，再裁到恰好 n 个采样。
 
     这是「循环无缝」的全部实现。`AudioEngine._start` 里 `source.loop = true`，
     不做这一步的话每绕一圈都会在接缝处听到最后一个和弦被硬切 —— 现有的
     ACE-Step / 天琴两条生成路径至今都有这个毛病，符号模式下顺手解决。
     """
-    if len(samples) > n:
+    # 内置 MIDI 有单独的余音小节，不能把余音混回第一拍或预备段。
+    if len(samples) > n and blueprint.get("created_by") != "midi_in":
         for i in range(len(samples) - n):
             samples[i] += samples[n + i]
     if len(samples) < n:
@@ -123,7 +124,7 @@ class FluidSynthRenderer(ScoreRenderer):
         if sr != SR:
             raise RuntimeError(f"fluidsynth 输出采样率是 {sr}，期望 {SR}")
 
-        samples = _wrap_and_trim(samples, n)
+        samples = _wrap_and_trim(samples, n, blueprint)
         return to_wav_bytes(samples, SR, normalize=False)
 
 
@@ -161,7 +162,7 @@ class SF2Renderer(ScoreRenderer):
                 vel=ev["velocity"], dur=ev["dur"], gain=MASTER_GAIN,
             )
 
-        return to_wav_bytes(_wrap_and_trim(buf, n), SR, normalize=False)
+        return to_wav_bytes(_wrap_and_trim(buf, n, blueprint), SR, normalize=False)
 
 
 # ---------------- 纯 Python 合成 ----------------
@@ -251,7 +252,7 @@ class PySynthRenderer(ScoreRenderer):
             else:
                 self._tone(buf, start, ev["dur"], ev["pitch"], amp, timbre)
 
-        return to_wav_bytes(_wrap_and_trim(buf, n), SR, normalize=False)
+        return to_wav_bytes(_wrap_and_trim(buf, n, blueprint), SR, normalize=False)
 
     def _tone(self, buf: list[float], start: int, dur: float, pitch: int,
               amp: float, timbre: dict) -> None:

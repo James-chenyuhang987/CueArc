@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { canvasFont } from "../../lib/canvasFont";
 import type { Meter } from "../../lib/teaching/patterns";
 import { guidePointAt, LESSON_PATTERNS, lessonPointAt } from "../../lib/teaching/wristPatterns";
@@ -37,6 +37,8 @@ interface Props {
   landingMeter?: Meter;
   /** 现场连续拍号。即使换拍前后都是第一拍，也各自闪一次。 */
   pulseId?: number;
+  /** 快板分组时标注原谱拍号，如 1、3。 */
+  beatStep?: number;
 }
 
 /** 拍点闪光的持续时间。比 CameraPreview 的 160ms 长一点，示范要看得清。 */
@@ -61,10 +63,15 @@ function withAlpha(hex: string, alpha: number): string {
 
 export function BeatPatternDemo({
   meter, bpm, playing, onBeat, height = 300, beat: extBeat, compact = false, synchronized = false, mirrored = false, paired = false,
-  landingMeter, pulseId,
+  landingMeter, pulseId, beatStep = 1,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef(0);
+  const syncedDraw = useRef<((ts: number) => void) | null>(null);
+  // 与文字和进度条同帧绘制，避免第二个动画循环始终晚一帧。
+  useLayoutEffect(() => {
+    if (synchronized) syncedDraw.current?.(performance.now());
+  });
   /** 小节内的连续拍数（可为小数）。暂停时保留，继续播放从原处走。 */
   const beatRef = useRef(0);
   const lastTsRef = useRef(0);
@@ -122,12 +129,15 @@ export function BeatPatternDemo({
       if (canvas.height !== height) canvas.height = height;
     };
     resize();
-    const ro = new ResizeObserver(resize);
+    const ro = new ResizeObserver(() => {
+      resize();
+      syncedDraw.current?.(performance.now());
+    });
     ro.observe(canvas);
 
     const draw = (ts: number) => {
       const colors = readColors();
-      rafRef.current = requestAnimationFrame(draw);
+      if (!synchronized) rafRef.current = requestAnimationFrame(draw);
       if (!w || !h) return;
 
       const dt = lastTsRef.current ? Math.min(ts - lastTsRef.current, 100) : 0;
@@ -262,7 +272,7 @@ export function BeatPatternDemo({
         ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        const label = isOneBeat ? (compact ? "1" : "拍点") : String(i + 1);
+        const label = isOneBeat ? (compact ? "1" : "拍点") : String(i * beatStep + 1);
         ctx.font = canvasFont(compact ? 10 : 12, isCurrent ? 600 : 400);
         ctx.fillStyle = isCurrent ? colors.accent : withAlpha(colors.ink, 0.52);
         const tw = ctx.measureText(label).width;
@@ -317,14 +327,18 @@ export function BeatPatternDemo({
       ctx.fillStyle = colors.ink;
       ctx.fill();
     };
-    rafRef.current = requestAnimationFrame(draw);
+    if (synchronized) {
+      syncedDraw.current = draw;
+      draw(performance.now());
+    } else rafRef.current = requestAnimationFrame(draw);
 
     return () => {
+      syncedDraw.current = null;
       cancelAnimationFrame(rafRef.current);
       lastTsRef.current = 0;
       ro.disconnect();
     };
-  }, [meter, bpm, playing, compact, synchronized, paired]);
+  }, [meter, bpm, playing, compact, synchronized, paired, beatStep]);
 
   return (
     <canvas

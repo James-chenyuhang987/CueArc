@@ -49,6 +49,7 @@ interface Props {
   mode: ConductMode;
   region: RecognitionRegion;
   running: boolean;
+  phase: "prepare" | "play" | "release";
   /** 摄像头模式的意图源；没开摄像头时传 null，预览会显示占位文字。 */
   camera: CameraIntentSource | null;
   swapHands: boolean;
@@ -123,7 +124,7 @@ function JudgeCard({ verdict, show, bpm, ready, hand }: {
 }
 
 export function ConductStage({
-  mode, region, running, camera, swapHands, dualBeat, hands, roleActivation, dynamics,
+  mode, region, running, phase, camera, swapHands, dualBeat, hands, roleActivation, dynamics,
   tempo, baseBpm, timeline, beatCount, hint, sections, calibration, verdict, showVerdict, tracking, expressionResult, onCloseRecap,
 }: Props) {
   const level = (role: InstrumentRole) => roleActivation[role] * dynamics;
@@ -131,6 +132,7 @@ export function ConductStage({
   const left = camera?.conductingLeft ?? swapHands;
   const required = camera?.requiresBeatHand ? left ? "左手" : "右手" : "手掌";
   const target = region === "left" ? "左半屏" : region === "right" ? "右半屏" : "画面";
+  const prompt = phase === "release" ? "收拍 · 等余音结束" : phase === "prepare" ? "预备 · 不计分" : null;
   const ready = !tracking
     ? mode === "camera" ? `请将${required}移入${target}` : "等待手机动作"
     : verdict ? "跟随光点继续" : "落手回弹起拍";
@@ -193,13 +195,13 @@ export function ConductStage({
               <div className={styles.pairTempo}>{bpm} BPM</div>
               {sides.map(side => {
                 const state = hands[side];
-                const prompt = !tracking || !state.tracked ? "请移入" + target
+                const handPrompt = !tracking || !state.tracked ? "请移入" + target
                   : state.verdict ? "跟随光点" : "落手回弹";
                 return <JudgeCard key={side} hand={side === "left" ? "左手" : "右手"} bpm={bpm}
-                  show={tracking && state.visible} verdict={state.verdict} ready={prompt} />;
+                  show={tracking && state.visible} verdict={state.verdict} ready={prompt ?? handPrompt} />;
               })}
             </div>
-          ) : <JudgeCard bpm={bpm} show={tracking && showVerdict} verdict={verdict} ready={ready} />)}
+          ) : <JudgeCard bpm={bpm} show={tracking && showVerdict} verdict={verdict} ready={prompt ?? ready} />)}
         </div>
       </div>
 

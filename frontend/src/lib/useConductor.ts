@@ -6,6 +6,7 @@ import { VOLUME_GAMMA } from "./gestureConstants";
 import type { IntentSource } from "./intentSource";
 import { currentTake } from "./projectFlow";
 import { ConductJudge, ExpressionJudge, expressionPhase, TRACK_GAP_MS, type ExpressionResult, type Verdict } from "./conductJudge";
+import { scorePhase, scoreSections } from "./repertoireGuide";
 import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
@@ -36,6 +37,7 @@ export function useConductor() {
   });
   const [dynamics, setDynamics] = useState(0);
   /** 相对项目基准速度的倍率。指挥台把它乘回 bpm 显示成「你现在打的速度」。 */
+  const [phase, setPhase] = useState<ReturnType<typeof scorePhase>>("play");
   const [tempo, setTempo] = useState(1);
   /**
    * 用户打完的拍数，每确认一个拍点 +1。
@@ -132,7 +134,7 @@ export function useConductor() {
       const take = currentTake(inst);
       if (!take || !matchesTempo(project, take)) continue;
       try {
-        await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0, controller.signal);
+        await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0, controller.signal, false, take.silence_before);
       } catch (e) {
         if (cancelled()) return;
         failed.push(inst.display_name || inst.library_key);
@@ -183,9 +185,11 @@ export function useConductor() {
       stop("disconnected");
       return;
     }
+    const sections = scoreSections(timeline) ?? project.formation?.sections ?? [];
+    setPhase(scorePhase(timeline, -Infinity));
     setStatus("waiting");
     sharedAudioEngine.playAll(undefined, {
-      duration: timeline.duration,
+      duration: timeline.duration, leadIn: timeline.excerpt?.leadIn,
       onFinished: () => { if (!cancelled()) stop("finished"); },
     });
 
@@ -207,7 +211,6 @@ export function useConductor() {
       setShowVerdict(false);
       // 离开识别区时没有后续 onIntent。马上撤掉临时追拍的变速，保留已经建立的速度。
       sharedAudioEngine.setPlaybackRate(tempoRatio());
-      setTempo(tempoRatio());
       expression.reset();
       setExpressionResult(null);
     };
@@ -235,7 +238,11 @@ export function useConductor() {
         dual.expire(now);
         if (dual.feedback !== before) setHands(dual.feedback);
       }
-      const nextSpan = meterPosition(timeline, point(now).seconds).span;
+      // BPM 与光点共用听到的播放位置，包含变速斜坡和设备输出延迟。
+      const heard = point(now);
+      setTempo(heard.rate);
+      setPhase(scorePhase(timeline, heard.seconds));
+      const nextSpan = meterPosition(timeline, heard.seconds).span;
       if (nextSpan !== span) {
         if (nextSpan.pulseBpm !== span.pulseBpm) source.setBaseBpm(nextSpan.pulseBpm);
         span = nextSpan;
@@ -282,8 +289,10 @@ export function useConductor() {
         side === "left" ? 1 - sample.beat.x : sample.beat.x);
       // 偶发漏检时保留来路，超过跟踪窗口后 ExpressionJudge 自动重置。
       if (!sample.bothVisible || !sample.expr || document.hidden || cancelled()) return;
-      const { seconds, loop } = meterPosition(timeline, point(sample.t).seconds);
-      const section = sectionPosition(project.formation?.sections ?? [], seconds);
+      const heard = point(sample.t);
+      if (scorePhase(timeline, heard.seconds) !== "play") { expression.reset(); return; }
+      const { seconds, loop } = meterPosition(timeline, heard.seconds);
+      const section = sectionPosition(sections, seconds);
       if (section?.direction !== "rise" && section?.direction !== "fall") { expression.reset(); return; }
       const key = expressionPhase(loop, section.index, section.direction);
       const result = expression.sample(sample.t, sample.expr.y, key, section.direction === "rise");
@@ -302,7 +311,6 @@ export function useConductor() {
       setStatus("active");
       setRoleActivation(params.roles);
       setDynamics(params.dynamics);
-      setTempo(params.tempo);
       applyToAudio(project, params);
     });
   };
@@ -334,6 +342,6 @@ export function useConductor() {
     setHands(emptyFeedback());
     if (status === "finished") setStatus("idle");
   };
-  return { status, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, calibration,
+  return { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, calibration,
     verdict, hands, showVerdict, expressionResult, start, stop, dismissRecap };
 }

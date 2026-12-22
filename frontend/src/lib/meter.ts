@@ -1,4 +1,4 @@
-import type { MeterChange, Project, Take } from "./api";
+import type { MeterChange, Project, ScoreGuide, Take } from "./api";
 import type { Meter } from "./teaching/patterns";
 
 /** BPM 始终是四分音符速度。大拍的分组须与 backend/meter.py 一致。 */
@@ -69,12 +69,27 @@ const EPS = 1e-8;
 
 /** 只在换拍点及循环起点重置。段落表单独控制表情手，不能重置小节。 */
 export function createMeterTimeline(bpm: number, signature: string, changes: MeterChange[] | undefined, total: number,
-  playback: "loop" | "once" = "loop") {
+  playback: "loop" | "once" = "loop", guide?: ScoreGuide, inTwo = false) {
   const duration = total > 0 && Number.isFinite(total) ? total : 16;
   const plan = meterPlan(signature, changes, duration);
   const spans = plan.map(({ at, time_signature }, i) => ({
     ...meterInfo(time_signature, bpm), start: at, end: plan[i + 1]?.at ?? duration,
   }));
+  const score = playback === "once" && plan.length === 1 && guide?.time_signature === signature
+    && guide.bpm === bpm && guide.duration === duration ? guide : undefined;
+  // 快板按两大拍指挥时，谱面、播放速度与小节长度都不变。
+  const step = score && signature === "4/4" && inTwo ? 2 : 1;
+  if (step === 2) {
+    Object.assign(spans[0], { meter: 2, groups: [2, 2], grouping: "2+2", pulseBpm: bpm / 2 });
+  }
+  const excerpt = score && {
+    id: score.id, step,
+    first: score.count_in_beats / step,
+    last: Math.floor(score.last_beat / step),
+    start: score.count_in_beats * 60 / bpm,
+    release: (score.last_beat + 1) * 60 / bpm,
+    leadIn: score.count_in_beats ? 0 : spans[0].barSeconds,
+  };
   const pulses: MeterPulse[] = [];
   for (const [span, section] of spans.entries()) {
     const { start, end, groups, barSeconds, unitSeconds } = section;
@@ -92,7 +107,7 @@ export function createMeterTimeline(bpm: number, signature: string, changes: Met
       }
     }
   }
-  return { spans, pulses, duration, looping: playback === "loop" };
+  return { spans, pulses, duration, excerpt, looping: playback === "loop" };
 }
 
 export type MeterTimeline = ReturnType<typeof createMeterTimeline>;

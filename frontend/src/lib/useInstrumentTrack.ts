@@ -6,7 +6,7 @@ import type { Take } from "./api";
 /** 把某个乐器当前 take 加载进共享的 AudioEngine，并算出波形峰值。 */
 export function useInstrumentTrack(trackId: string, take: Take | null, pan: number) {
   const [attempt, setAttempt] = useState(0);
-  const source = take ? JSON.stringify([trackId, take.take_id, take.url, pan, attempt]) : null;
+  const source = take ? JSON.stringify([trackId, take.take_id, take.url, take.silence_before, pan, attempt]) : null;
   const [result, setResult] = useState<{ source: string; peaks: Float32Array | null; error: string } | null>(null);
 
   // 切乐器、切版本或离开时才卸载。同一版的降噪切换要等新文件解码完再交叉淡化。
@@ -25,7 +25,7 @@ export function useInstrumentTrack(trackId: string, take: Take | null, pan: numb
     (async () => {
       await sharedAudioEngine.init();
       if (signal.aborted) return;
-      const buffer = await sharedAudioEngine.loadTrack(trackId, take.url, pan, signal, true);
+      const buffer = await sharedAudioEngine.loadTrack(trackId, take.url, pan, signal, true, take.silence_before);
       if (signal.aborted) return;
       setResult({ source, peaks: computePeaks(buffer, 200), error: "" });
     })().catch((err) => {

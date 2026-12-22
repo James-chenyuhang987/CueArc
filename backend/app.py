@@ -657,8 +657,15 @@ def _content_disposition(filename: str) -> str:
 def _serialize_project(project: dict) -> dict:
     """给每个 take 补一个可直接播放的 url 字段，前端不用自己拼路径。"""
     out = json.loads(json.dumps({k: v for k, v in project.items() if k != "previous_blueprints"}))
+    guide = repertoirelib.project_guide(project)
+    if guide:
+        out["score_guide"] = guide
     for inst in out.get("instruments", []):
         for take in inst.get("takes", []):
+            if (guide and guide["count_in_beats"] and take["task_type_used"] == "repertoire"
+                    and take["params"].get("repertoire_id") == guide["id"]):
+                # 老版循环渲染可能把尾音叠入预备段。只修正试听与指挥，不改写已有文件。
+                take["silence_before"] = guide["count_in_beats"] * 60 / guide["bpm"]
             take["url"] = _take_url(out["project_id"], inst["id"], projectlib.playback_file(take))
     return out
 
