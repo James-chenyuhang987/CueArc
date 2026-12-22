@@ -15,6 +15,7 @@ import { downloadScore } from "../../lib/webMidi";
 import { api, type FormationWarning, type Project, type ProjectScore } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { sharedAudioEngine } from "../../lib/audioEngine";
+import { useProjectDraft } from "../../lib/modelDownload";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
 import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
@@ -396,6 +397,15 @@ export function GeneratePage() {
             <span className={status.ready || status.loading ? styles.backendName : styles.backendWarn}>
               {status.state === "idle" ? "正在启动模型…" : status.message}
             </span>
+            {status.local && !status.loading && !status.ready && <>
+              <Button disabled={generating} onClick={async () => { if (await settingsReady()) setActivePage("models"); }}>模型下载</Button>
+              <Button disabled={generating} onClick={async () => {
+                if (await settingsReady()) {
+                  useProjectDraft.setState({ mode: "score" });
+                  setActivePage("file");
+                }
+              }}>新建标准项目</Button>
+            </>}
             {(!health || (!status.ready && !status.loading)) && (
               <button className={styles.trackRetry} type="button"
                 onClick={() => void refreshHealth(status.retry ? "acestep" : undefined)}>

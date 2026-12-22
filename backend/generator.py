@@ -14,6 +14,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -81,6 +82,7 @@ class ACEStepGenerator:
     """ACE-Step 原生任务队列 API 的薄封装：submit -> poll -> download。"""
 
     def __init__(self, api_url: Optional[str] = None):
+        self.loaded_model = ""
         self.api_url = (api_url or ACESTEP_API_URL).rstrip("/")
         # 本机音乐与参考音轨不经系统的 HTTP 代理。
         try:
@@ -115,7 +117,7 @@ class ACEStepGenerator:
                       bpm: Optional[int] = None, key: Optional[str] = None,
                       time_signature: Optional[str] = None, duration: Optional[float] = None,
                       seed: int = -1, batch_size: int = 1,
-                      inference_steps: int = ACESTEP_INFERENCE_STEPS, guidance_scale: float = 7.0,
+                      inference_steps: Optional[int] = None, guidance_scale: float = 7.0,
                       src_audio_path: Optional[str] = None,
                       reference_audio_path: Optional[str] = None,
                       instruction: Optional[str] = None,
@@ -127,6 +129,10 @@ class ACEStepGenerator:
         # 本机 ACE-Step 只把空白、[inst] 或单独的 [Instrumental] 当成纯器乐。
         # 乐器名留在 prompt / track_name。歌词栏多一行 [Violin Solo] 就会失效。
         instrumental = (lyrics or "").strip().lower() in ("", "[inst]", "[instrumental]")
+        # 安装后无需重启 CueArc。使用最近一次服务检查返回的型号，保留手动步数。
+        if inference_steps is None:
+            inference_steps = (8 if "turbo" in self.loaded_model.lower() and not os.getenv("ACESTEP_INFERENCE_STEPS")
+                               else ACESTEP_INFERENCE_STEPS)
         payload = {
             "task_type": task_type,
             "prompt": prompt,
@@ -299,6 +305,7 @@ class ACEStepGenerator:
             data = body.get("data") if isinstance(body, dict) else None
             if (isinstance(data, dict) and body.get("code", 200) == 200
                     and data.get("status") == "ok" and data.get("service") == "ACE-Step API"):
+                self.loaded_model = str(data.get("loaded_model") or "")
                 return data
         except (httpx.HTTPError, httpx.InvalidURL, ValueError):
             pass

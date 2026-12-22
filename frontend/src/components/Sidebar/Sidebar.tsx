@@ -3,6 +3,7 @@ import { findLesson, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teachin
 import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
 import { PAGE_SECTION, SECTION_HOME, useAppStore, type PageId, type Section } from "../../state/store";
 import {
+  DownloadIcon,
   ExamIcon,
   LessonIcon,
   PerformIcon,
@@ -13,6 +14,7 @@ import {
 import { ExperienceTutorial } from "../ExperienceTutorial/ExperienceTutorial";
 import { Logo } from "../Logo";
 import { appVersion, buildRevision, staticSite } from "../../lib/site";
+import { useModelMonitor } from "../../lib/modelDownload";
 import styles from "./Sidebar.module.css";
 
 type Icon = (props: { size?: number }) => JSX.Element;
@@ -38,12 +40,14 @@ const PAGES: Record<Exclude<Section, "global">, Item[]> = {
 
 /** 不属于任何一级的工具页，固定在底部，切一级时不动。 */
 const GLOBAL: Item[] = [
+  { id: "models", label: "模型下载", icon: DownloadIcon },
   { id: "train", label: "训练", icon: TrainIcon },
   { id: "settings", label: "设置", icon: SettingsIcon },
 ];
 
 export function Sidebar() {
   const activePage = useAppStore((s) => s.activePage);
+  const progress = useModelMonitor(activePage);
   const navSection = useAppStore((s) => s.navSection);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const activeLessonId = useAppStore((s) => s.activeLessonId);
@@ -78,6 +82,7 @@ export function Sidebar() {
       >
         <item.icon />
         <span className={styles.itemLabel}>{item.label}</span>
+        {item.id === "models" && progress && <small className={styles.progress}>{progress}</small>}
       </button>
     );
   };

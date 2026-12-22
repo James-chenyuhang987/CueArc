@@ -334,7 +334,7 @@ export function FormationPage() {
 
         {/* ---- AI 加速器（可选）---- */}
         {!staticSite && <details className={styles.ai}>
-          <summary>用 AI 生成构型</summary>
+          <summary>用语言模型生成构型（可选）</summary>
           <div className={styles.card}>
             {!llmReady && (
               <button type="button" className={styles.link} onClick={() => setActivePage("settings")}>

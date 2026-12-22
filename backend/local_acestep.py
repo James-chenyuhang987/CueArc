@@ -5,10 +5,14 @@ import asyncio
 import logging
 import os
 from pathlib import Path
-import platform
 import socket
 import sys
 import time
+
+if __package__:
+    from . import ace_install
+else:
+    import ace_install
 
 logger = logging.getLogger(__name__)
 START_TIMEOUT = 180
@@ -37,7 +41,7 @@ def _required_files_for(root: Path) -> tuple[str, ...]:
     model = _selected_model_name(root)
     return (
         f"{model}/config.json", f"{model}/model.safetensors",
-        f"{model}/silence_latent.pt", *REQUIRED_FILES[2:],
+        f"{model}/silence_latent.pt", *REQUIRED_FILES[3:],
     )
 
 
@@ -50,29 +54,50 @@ def _port_busy() -> bool:
 
 class LocalACEStep:
     def __init__(self, api_url: str, backend: str):
+        self.platform = ace_install.target_platform()
         self.enabled = (
             backend.strip().lower() == "local"
             and api_url.rstrip("/").lower() in ("http://127.0.0.1:8001", "http://localhost:8001")
-            and sys.platform == "darwin" and platform.machine() == "arm64"
+            and self.platform is not None
             and os.getenv("CUEARC_ACESTEP_AUTOSTART", "1").lower() not in ("0", "false", "off")
         )
         root = os.getenv("CUEARC_ACESTEP_DIR") or "~/.local/share/cuearc/ACE-Step-1.5"
         self.root = Path(os.path.expanduser(root)).absolute()
-        self.log = Path.home() / "Library/Logs/CueArc/acestep-managed.log"
+        self.installer = ace_install.ModelInstaller(self.root)
+        self.log = (Path.home() / "Library/Logs/CueArc/acestep-managed.log" if self.platform == "mac"
+                    else self.root.parent / "acestep-managed.log")
         self._process: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
         self._started_at: float | None = None
         self._failed = False
 
+    def _active_root(self):
+        return self.installer.root if ace_install.complete(self.installer.root) else self.root
+
+    def install_info(self):
+        root = self._active_root()
+        installed = self._installation() == "idle"
+        info = self.installer.status()
+        return {**info, "installed": installed, "enabled": self.enabled,
+                "model": self._model(root) if installed else None}
+
+    def _model(self, root):
+        return "acestep-v15-turbo" if root == self.installer.root else _selected_model_name(root)
+
     def _installation(self) -> str:
-        if not self.enabled or not self.root.is_dir():
+        root = self._active_root()
+        if not self.enabled or not root.is_dir():
             return "manual"
-        binary = self.root / ".venv/bin/acestep-api"
-        if not (SCRIPT.is_file() and binary.is_file() and os.access(binary, os.X_OK)):
+        if root == self.installer.root:
+            return "idle"
+        binary = root / ".venv/bin/acestep-api" if self.platform == "mac" else ace_install.interpreter(root)
+        if not (binary.is_file() and os.access(binary, os.X_OK)):
+            return "incomplete"
+        if self.platform == "mac" and not SCRIPT.is_file():
             return "incomplete"
         try:
-            for name in _required_files_for(self.root):
-                file = self.root / "checkpoints" / name
+            for name in _required_files_for(root):
+                file = root / "checkpoints" / name
                 if not file.is_file() or file.stat().st_size == 0:
                     return "incomplete"
         except OSError:
@@ -123,24 +148,35 @@ class LocalACEStep:
             return "starting"
 
     async def _spawn(self) -> None:
-        import fcntl  # 仅在 Apple 芯片 Mac 上调用
-
+        root = self._active_root()
+        model = self._model(root)
         self.log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(self.log, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fd = os.open(self.log, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "wb") as log:
-            # 初始化期间 8001 尚未监听。子进程通过标准输出持有锁，防止多窗口重复加载模型。
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return
-            os.fchmod(fd, 0o600)
+            env = ace_install._clean_env()
+            env.update(CUEARC_ACESTEP_DIR=str(root), CUEARC_ACESTEP_MODEL=model,
+                       HF_HUB_OFFLINE="1", ACESTEP_CONFIG_PATH=model)
+            if "CUEARC_ACESTEP_INIT_LLM" in os.environ:
+                env["CUEARC_ACESTEP_INIT_LLM"] = os.environ["CUEARC_ACESTEP_INIT_LLM"]
+            if self.platform != "windows":
+                import fcntl
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return
+                os.fchmod(fd, 0o600)
             log.truncate(0)
-            env = {key: os.environ[key] for key in ("HOME", "USER", "LANG", "TMPDIR", "PATH")
-                   if key in os.environ}
-            env.update(CUEARC_ACESTEP_DIR=str(self.root), HF_HUB_OFFLINE="1")
+            if self.platform == "mac":
+                args = ["/bin/bash", str(SCRIPT)]
+            else:
+                env.update(ACESTEP_DEVICE="auto", ACESTEP_INIT_LLM=env.get("CUEARC_ACESTEP_INIT_LLM", "false"),
+                           ACESTEP_NO_INIT="false", ACESTEP_USE_FLASH_ATTENTION="false", PYTHONUTF8="1")
+                args = [str(ace_install.interpreter(root)), "-m", "acestep.api_server",
+                        "--host", "127.0.0.1", "--port", "8001"]
             self._process = await asyncio.create_subprocess_exec(
-                "/bin/bash", str(SCRIPT), env=env, stdin=asyncio.subprocess.DEVNULL,
-                stdout=log, stderr=asyncio.subprocess.STDOUT, start_new_session=True,
+                *args, cwd=root, env=env, stdin=asyncio.subprocess.DEVNULL,
+                stdout=log, stderr=asyncio.subprocess.STDOUT, start_new_session=self.platform != "windows",
+                creationflags=0x08000000 if self.platform == "windows" else 0,
             )
 
     async def _stop_child(self) -> None:
@@ -158,6 +194,7 @@ class LocalACEStep:
         self._process = None
 
     async def stop(self) -> None:
+        await self.installer.pause()
         async with self._lock:
             await self._stop_child()
             self._started_at = None

@@ -13,6 +13,7 @@ import { FormationPage } from "./pages/FormationPage/FormationPage";
 import { GeneratePage } from "./pages/GeneratePage/GeneratePage";
 import { BrowsePage } from "./pages/BrowsePage/BrowsePage";
 import { OutputPage } from "./pages/OutputPage/OutputPage";
+import { ModelsPage } from "./pages/ModelsPage/ModelsPage";
 import { TrainPage } from "./pages/TrainPage/TrainPage";
 import { SettingsPage } from "./pages/SettingsPage/SettingsPage";
 import { RemotePage } from "./pages/RemotePage/RemotePage";
@@ -33,6 +34,7 @@ const PAGES = {
   browse: BrowsePage,
   output: OutputPage,
   concert: OutputPage,
+  models: ModelsPage,
   train: TrainPage,
   settings: SettingsPage,
 };

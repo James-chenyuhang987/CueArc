@@ -5,7 +5,7 @@ import { HandShapeDiagram } from "../HandShapePractice/HandShapeDiagram";
 import styles from "./TutorialDemo.module.css";
 
 const descriptions: Record<ProjectStep, string> = {
-  file: "输入曲名「晨光」，选择中乐曲 48 秒，选写谱演奏，点击创建项目。",
+  file: "输入曲名「晨光」，选择中乐曲 48 秒，选标准模式，点击创建项目。",
   formation: "选择室内乐，四段铺满 48 秒。向上拖动主题段的力度，再点击应用到生成页。",
   generate: "依次选择小提琴和大提琴，各点一次生成，波形随之出现。",
   browse: "先单独试听小提琴，再点播放全部，两条音轨同步前进。",
@@ -42,9 +42,9 @@ function FileDemo() {
       <text x="50" y="52" className={styles.lastChar}>光</text>
       <path d="M36 39v16" className={styles.caret} />
       <rect x="22" y="76" width="92" height="28" rx="6" className={styles.tab} />
-      <text x="68" y="95" textAnchor="middle" className={styles.label}>{staticSite ? "浏览器" : "分轨生成"}</text>
+      <text x="68" y="95" textAnchor="middle" className={styles.label}>{staticSite ? "浏览器" : "本地 AI 模式"}</text>
       <rect x="122" y="76" width="98" height="28" rx="6" className={styles.selectedMode} />
-      <text x="171" y="95" textAnchor="middle" className={styles.label}>写谱演奏</text>
+      <text x="171" y="95" textAnchor="middle" className={styles.label}>标准模式</text>
       <Action x={229} y={115} width={93} label="创建项目" />
       <Cursor motion={styles.fileCursor} />
     </>

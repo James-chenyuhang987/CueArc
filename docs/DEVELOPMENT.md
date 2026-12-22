@@ -29,8 +29,8 @@ npm --prefix frontend run dev
 
 | 使用场景 | 设置方法 | 数据流向 |
 | --- | --- | --- |
-| 本地写谱演奏 | 新建项目时选「写谱演奏」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
-| 本地音频生成 | 安装 [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5)，新建项目选「分轨生成」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
+| 本地写谱演奏 | 新建项目默认「标准模式」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
+| 本地音频生成 | 在「模型下载」安装 ACE-Step，新建项目选「本地 AI 模式」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
 | 语言模型 | 在「设置 → 生成 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
 | 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。优先用 ffmpeg 转码，也可用支持 MP3 的 libsndfile。天琴模式不支持局部重绘。 |
 
@@ -42,9 +42,16 @@ npm --prefix frontend run dev
 
 ### 本地 ACE-Step
 
-模型、权重和运行环境需单独安装。Apple 芯片 Mac 默认从 `~/.local/share/cuearc/ACE-Step-1.5` 读取 `.venv/bin/acestep-api`，并检查 `checkpoints` 中的 Turbo 或 Base、VAE 和 Qwen3 Embedding 文件。启动器会优先选择 `acestep-v15-turbo`，缺少 Turbo 时自动回退到 `acestep-v15-base`。安装在其他位置时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 根目录。
+桌面版和本机源码版在 Apple 芯片 Mac、Windows x64 和 Linux x64 上提供自动安装。Intel Mac 可以使用标准模式。自动安装需要网络，实际推理受显存、内存与驱动影响。网页版只展示桌面版入口。
 
-使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 ACE-Step。默认优先使用 Turbo，缺少 Turbo 时使用 Base，也可以在「设置」中提前启动。Apple 芯片 Mac 检测到 20 GB 以上统一内存和已安装的 5Hz LM 时，会同时初始化 `acestep-5Hz-lm-1.7B` 或 `acestep-5Hz-lm-0.6B`。可以设置 `CUEARC_ACESTEP_INIT_LLM=false` 关闭，或者设置为 `true` 强制开启。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。使用其他系统或自定义地址时，请自行启动音乐服务。
+- 左栏「模型下载」读取 `GET /api/acestep/install`。仅当本机用户明确确认后，`POST /api/acestep/install` 才会启动安装。`POST /api/acestep/install/pause` 暂停任务，已下载的模型数据留在本地。再次确认后会校验并续传。
+- [ACE-Step 源码](https://github.com/ACE-Music/ACE-Step-1.5)、[模型文件](https://huggingface.co/ACE-Music/Ace-Step1.5) 和 uv 的版本、长度与校验值见 [ace_assets.py](../backend/ace_assets.py)。模型约 10.1 GB，包含 Turbo、VAE、文本编码器和 5Hz LM。安装器使用 uv 准备 Python 3.11 和锁定的依赖。运行环境需要额外空间，按页面估算预留。
+- 自动安装位置为 `~/.local/share/cuearc/cuearc-ace-1.5-turbo/engine`，安装日志在上一级目录的 `setup.log`。安装器只复用校验通过的文件，不修改已有 ACE-Step 目录。若指定了 `CUEARC_ACESTEP_DIR`，自动安装目录与指定目录并列。
+- 检测到已运行的服务时直接使用。默认按服务报告的型号给 Turbo 使用 8 步，Base 使用 64 步。设置 `ACESTEP_INFERENCE_STEPS` 可覆盖。
+
+已有的 Apple 芯片 Mac 安装默认从 `~/.local/share/cuearc/ACE-Step-1.5` 读取 `.venv/bin/acestep-api`，并检查 `checkpoints` 中的 Turbo 或 Base、VAE 和 Qwen3 Embedding 文件。启动器会优先选择 `acestep-v15-turbo`，缺少 Turbo 时自动回退到 `acestep-v15-base`。安装在其他位置时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 根目录。
+
+使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 ACE-Step。默认优先使用 Turbo，缺少 Turbo 时使用 Base，也可以在「设置」中提前启动。Apple 芯片 Mac 检测到 20 GB 以上统一内存和已安装的 5Hz LM 时，会同时初始化 `acestep-5Hz-lm-1.7B` 或 `acestep-5Hz-lm-0.6B`。可以设置 `CUEARC_ACESTEP_INIT_LLM=false` 关闭，或者设置为 `true` 强制开启。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。Windows 和 Linux 使用安装目录中的 Python 启动模型。自定义服务地址或关闭自动启动后，请自行管理模型服务。
 
 `GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
 
@@ -105,7 +112,7 @@ ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \
 
 ### 写谱和音源
 
-- `SCORE_COMPOSER` 可设为 `auto`、`algorithmic`、`llm` 或 `remote`。默认在已配置语言模型时使用它，未配置时使用本地规则。远程作曲服务使用 [POST /compose_part](SYMBOLIC_COMPOSER_API.md)。
+- `SCORE_COMPOSER` 可设为 `auto`、`algorithmic`、`llm` 或 `remote`。默认使用本地规则。选「自动」后优先使用已配置的语言模型，未配置时使用本地规则。远程作曲服务使用 [POST /compose_part](SYMBOLIC_COMPOSER_API.md)。
 - `SCORE_RENDERER` 可设为 `auto`、`sf2`、`fluidsynth` 或 `builtin`。默认优先使用[随附音源](../backend/soundfonts/README.md)。自带播放器需未压缩的 SF2 文件。
 - 界面中保存的偏好优先于环境变量。源码版默认写入 `output/score_prefs.json`。语言模型配置保存在 `.secrets/llm.json`，密钥以明文保存在本机，勿上传或粘贴到反馈中。
 

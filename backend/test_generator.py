@@ -274,6 +274,25 @@ class ACEStepTests(unittest.IsolatedAsyncioTestCase):
             self.gen = generator.ACEStepGenerator("http://ace.local")
         self.addAsyncCleanup(self.gen.close)
 
+    async def test_turbo_detected_after_install_and_manual_steps_preserved(self):
+        received = []
+
+        def handle(request):
+            if request.url.path == "/health":
+                return httpx.Response(200, json={"data": {
+                    "service": "ACE-Step API", "status": "ok", "models_initialized": True,
+                    "loaded_model": "acestep-v15-turbo",
+                }})
+            received.append(json.loads(request.content)["inference_steps"])
+            return httpx.Response(200, json={"data": {"task_id": "sample"}})
+
+        await self.setup_server(handle)
+        with patch.dict(generator.os.environ, {"ACESTEP_INFERENCE_STEPS": ""}):
+            self.assertTrue(await self.gen.ping())
+            await self.gen.submit("text2music")
+            await self.gen.submit("text2music", inference_steps=12)
+        self.assertEqual(received, [8, 12])
+
     async def test_take_from_native_queue(self):
         audio = io.BytesIO()
         sf.write(audio, np.full((80000, 2), 0.25), 8000, format="WAV", subtype="FLOAT")

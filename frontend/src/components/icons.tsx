@@ -106,3 +106,11 @@ export function CloseIcon({ size = 12 }: IconProps) {
     </svg>
   );
 }
+
+export function DownloadIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" {...base}>
+      <path d="M10 2.5v10m-4-4 4 4 4-4M3 12v3.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V12" />
+    </svg>
+  );
+}

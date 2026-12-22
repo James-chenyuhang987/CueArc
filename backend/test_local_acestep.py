@@ -32,7 +32,7 @@ class LocalACEStepTests(unittest.IsolatedAsyncioTestCase):
             file.write_bytes(b"test")
 
     def make_manager(self, url="http://localhost:8001", backend="local"):
-        with patch.object(ace.sys, "platform", "darwin"), patch.object(ace.platform, "machine", return_value="arm64"):
+        with patch.object(ace.sys, "platform", "darwin"), patch.object(ace.ace_install.platform, "machine", return_value="arm64"):
             manager = ace.LocalACEStep(url, backend)
         manager.log = self.root / "logs/acestep.log"
         return manager
@@ -124,3 +124,12 @@ class LocalACEStepTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(child.returncode)
             await owner.stop()
             self.assertIsNotNone(child.returncode)
+
+    async def test_turbo_install_needs_no_base_files(self):
+        old = self.root / "checkpoints/acestep-v15-base"
+        old.rename(old.with_name("acestep-v15-turbo"))
+        with patch.dict(os.environ, {"CUEARC_ACESTEP_MODEL": "auto"}):
+            self.assertTrue(self.manager.install_info()["installed"])
+            self.assertEqual(self.manager.install_info()["model"], "acestep-v15-turbo")
+            self.assertEqual(await self.manager.state({}), "idle")
+            self.spawn.assert_not_awaited()

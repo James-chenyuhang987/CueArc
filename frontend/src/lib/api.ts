@@ -398,7 +398,24 @@ export interface BackendCapabilities {
   note: string;
 }
 
+export interface InstallInfo {
+  phase: "idle" | "preparing" | "runtime" | "weights" | "checking" | "paused" | "done" | "error";
+  running: boolean;
+  current: string;
+  error: string;
+  total: number;
+  downloaded: number;
+  available: number | null;
+  required: number;
+  partial: boolean;
+  platform: "mac" | "windows" | "linux" | null;
+  installed: boolean;
+  enabled: boolean;
+  model: string | null;
+}
+
 export interface HealthInfo {
+  acestep_model?: string | null;
   backend: string;
   acestep_api_url: string;
   acestep_reachable: boolean;
@@ -502,6 +519,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => req<HealthInfo>("/api/health", { cache: "no-store" }),
+  modelStatus: () => req<InstallInfo>("/api/acestep/install", { cache: "no-store" }),
+  installModel: () => req<InstallInfo>("/api/acestep/install", {
+    method: "POST", body: JSON.stringify({ confirmed: true }),
+  }),
+  pauseModel: () => req<InstallInfo>("/api/acestep/install/pause", { method: "POST" }),
   prepareAceStep: () => req<HealthInfo>("/api/acestep/start", { method: "POST" }),
   networkInfo: () => req<NetworkInfo>("/api/network-info"),
 

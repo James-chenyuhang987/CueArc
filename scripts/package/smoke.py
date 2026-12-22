@@ -83,6 +83,9 @@ def test_server(executable: Path, data: Path, *, automatic: bool = False) -> Non
             raise ValueError("The application did not serve the built homepage")
         if json.loads(fetch("api/projects"))["projects"]:
             raise ValueError("Unexpected projects in a fresh package")
+        model = json.loads(fetch("api/acestep/install"))
+        if model["running"] or model["enabled"]:
+            raise ValueError("Unexpected model setup on a custom service address")
         if json.loads(fetch("api/health"))["score"]["renderer"] != "sf2":
             raise ValueError("Missing default SoundFont")
         for path, mime in [

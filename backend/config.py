@@ -61,8 +61,9 @@ ALLOW_SYNTH_FALLBACK = os.environ.get("ALLOW_SYNTH_FALLBACK", "1") not in ("0", 
 # ---- M7：符号乐谱生成模式（generation_mode = "score"）----
 # 作曲器：llm = BYOK 大模型写谱；remote = 外部符号音乐模型服务；
 #         algorithmic = 纯规则，不依赖任何外部服务；
-#         auto（默认）= 有 LLM 配置就用 llm，否则退到 algorithmic。
-SCORE_COMPOSER = os.environ.get("SCORE_COMPOSER", "auto")
+#         auto= 有 LLM 配置就用 llm，否则退到 algorithmic。
+# 标准模式默认用本地规则。保留用户在设置中主动选择的作曲器。
+SCORE_COMPOSER = os.environ.get("SCORE_COMPOSER", "algorithmic")
 SYMBOLIC_COMPOSER_URL = os.environ.get("SYMBOLIC_COMPOSER_URL", "")
 
 # 渲染器：fluidsynth = 外部 fluidsynth + SoundFont；builtin = 纯 Python 合成；

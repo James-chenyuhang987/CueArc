@@ -192,3 +192,12 @@
   .field input { min-width: 0; width: 100%; }
   .cardFooter { flex-wrap: wrap; gap: 8px; }
 }
+
+.modeLabel { display: flex; align-items: center; justify-content: space-between; }
+.modeLabel small { color: var(--ink-65); font-size: 12px; font-weight: 400; }
+.modeActive .modeLabel small { color: var(--accent); }
+.modeActive { background: rgba(var(--accent-rgb), .09); }
+.modeHint { color: var(--ink-68); }
+.modeNote { margin: 0; color: var(--ink-65); }
+.setup { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup button { flex: 1; padding-inline: 8px; }

@@ -24,6 +24,11 @@ page.on("response", res => {
 try {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await text("v" + version).waitFor();
+  await button("模型下载").click();
+  await text("桌面版可用").waitFor();
+  assert.equal(await button("下载并安装").count(), 0);
+  await button("用标准模式创作 →").click();
+  await text("标准模式 · 浏览器写谱").waitFor();
   await button("创作与指挥").click();
   assert.equal(await page.locator("dialog nav button").count(), 5);
   await page.keyboard.press("Escape");

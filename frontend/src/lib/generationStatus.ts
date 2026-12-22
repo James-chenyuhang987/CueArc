@@ -5,12 +5,12 @@ const messages = {
   starting: "正在加载模型，通常需要几十秒…",
   ready: "已就绪",
   busy: "端口 8001 已占用，无法连接 ACE-Step",
-  incomplete: "ACE-Step 安装不完整，请检查 Base 模型和运行环境",
+  incomplete: "ACE-Step 组件不完整，可在「模型下载」中安装",
   failed: "ACE-Step 启动失败，请重试",
   timeout: "模型加载超时，请重试",
   unreachable: "ACE-Step 暂时没有响应",
   uninitialized: "ACE-Step 已连接，模型尚未加载",
-  manual: "请先启动 ACE-Step 音乐服务",
+  manual: "未连接 ACE-Step，可在「模型下载」中检查",
 };
 
 export function generationStatus(health: HealthInfo | null) {

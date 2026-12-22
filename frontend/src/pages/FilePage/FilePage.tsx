@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Button } from "../../components/Button/Button";
 import { DurationPicker } from "../../components/DurationPicker/DurationPicker";
-import { durationOptions, durationLabel, totalDuration } from "../../lib/duration";
+import { durationLabel, totalDuration } from "../../lib/duration";
 import { projectApi } from "../../lib/projectApi";
 import { staticSite, downloadsUrl } from "../../lib/site";
 import { deleteWebProject } from "../../lib/webProjects";
 import { api, type GenerationMode, type Project, type RenderProgress, type RepertoireItem } from "../../lib/api";
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
+import { emptyDraft, useProjectDraft, useModelDownload } from "../../lib/modelDownload";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { resumeStep } from "../../lib/projectFlow";
 import { pendingWrites } from "../../lib/projectWrites";
@@ -21,21 +22,10 @@ const DEFAULT_KEY = "D major";
 const DEFAULT_BPM = 92;
 const DEFAULT_TIME_SIGNATURE = "4/4";
 
-/**
- * 生成方式是**建项目时就定死的**，之后不能改 —— 三种模式的产物结构不一样
- * （模式二有 master + stems，模式三有乐谱），中途换等于把已生成的东西全作废。
- */
+// 两种方式保存的乐谱、音轨结构不同，已有作品继续使用创建时的模式。
 const MODES: { id: GenerationMode; label: string; hint: string }[] = [
-  {
-    id: "multitrack",
-    label: "分轨生成",
-    hint: "为每件乐器生成一条独立音轨。",
-  },
-  {
-    id: "score",
-    label: "写谱演奏",
-    hint: "先写各声部的乐谱，再演奏成音轨，可导出 MIDI。",
-  },
+  { id: "score", label: "标准模式", hint: "内置写谱与演奏，可导出 MIDI。" },
+  { id: "multitrack", label: "本地 AI 模式", hint: "用 ACE-Step 为每件乐器生成音轨。" },
 ];
 
 export function FilePage() {
@@ -53,11 +43,16 @@ export function FilePage() {
   const [importing, setImporting] = useState("");
   const [importProgress, setImportProgress] = useState<RenderProgress | null>(null);
 
-  const [name, setName] = useState("");
-  const [seconds, setSeconds] = useState<number>(durationOptions[0].seconds);
+  const { name, seconds, mode } = useProjectDraft();
+  const info = useModelDownload(s => s.info);
   const [durationValid, setDurationValid] = useState(true);
-  const [mode, setMode] = useState<GenerationMode>(staticSite ? "score" : "multitrack");
   const { health, status } = useGenerationHealth();
+  const local = !health || status.local;
+  const canCreateAI = !local || status.ready || status.state === "idle" || status.state === "starting";
+  const needsSetup = mode === "multitrack" && !canCreateAI;
+  const modelLabel = !local ? health?.capabilities?.display_name : status.ready ? "已就绪" :
+    info?.running ? "安装中" : info?.installed ? "已安装" : !info || !health ? "检测中" :
+    info.enabled ? "需安装" : "未连接";
 
   const loadProjects = async () => {
     setLoading(true);
@@ -147,7 +142,7 @@ export function FilePage() {
   };
 
   const handleCreate = async () => {
-    if (creating || importing || !durationValid) return;
+    if (creating || importing || !durationValid || needsSetup) return;
     setCreating(true);
     try {
       const project = await projectApi.createProject({
@@ -159,6 +154,7 @@ export function FilePage() {
         total_duration: seconds,
         generation_mode: mode,
       });
+      useProjectDraft.setState(emptyDraft);
       openProject(project);
     } catch (e) {
       console.error(e);
@@ -177,16 +173,16 @@ export function FilePage() {
 
           <div className={styles.field}>
             <span className="field-label">项目名称</span>
-            <input id="tutorial-file" aria-label="项目名称" value={name} onChange={(e) => setName(e.target.value)} placeholder="例如《林间清晨》" />
+            <input id="tutorial-file" aria-label="项目名称" value={name} disabled={creating} onChange={e => useProjectDraft.setState({ name: e.target.value })} placeholder="例如《林间清晨》" />
           </div>
 
-          <DurationPicker seconds={seconds} onChange={setSeconds} onValidityChange={setDurationValid}
+          <DurationPicker seconds={seconds} onChange={seconds => useProjectDraft.setState({ seconds })} onValidityChange={setDurationValid}
             disabled={creating || !!importing} />
 
           {/* 生成方式建完就锁死，所以放在这里而不是「生成」页 */}
           <div className={styles.field}>
             {staticSite ? <>
-              <span className="field-label">写谱演奏 · 浏览器生成</span>
+              <span className="field-label">标准模式 · 浏览器写谱</span>
               <span className={styles.modeHint}>作品自动保存在当前浏览器。使用 ACE-Step 或 AI 编曲，请<a href={downloadsUrl} target="_blank" rel="noreferrer">下载桌面版 ↗</a></span>
             </> : <>
             <span className="field-label">生成方式（创建后固定）</span>
@@ -197,16 +193,21 @@ export function FilePage() {
                   type="button"
                   className={`${styles.mode} ${mode === m.id ? styles.modeActive : ""}`}
                   aria-pressed={mode === m.id}
-                  onClick={() => setMode(m.id)}
+                  disabled={creating}
+                  onClick={() => useProjectDraft.setState({ mode: m.id })}
                 >
-                  <span className={styles.modeLabel}>{m.label}</span>
-                  <span className={styles.modeHint}>{m.hint}</span>
+                  <span className={styles.modeLabel}>
+                    {m.id === "multitrack" && !local ? "云端生成" : m.label}
+                    <small>{m.id === "score" ? "无需下载" : modelLabel}</small>
+                  </span>
+                  <span className={styles.modeHint}>{m.id === "multitrack" && !local ? "通过已配置的云端服务生成音轨。" : m.hint}</span>
                 </button>
               ))}
             </div>
-            {mode === "multitrack" && health?.generation_backend === "local" && !health.generation_backend_ready && (
+            {mode === "multitrack" && local && !status.ready && (
               <p className={styles.modeNote} role="status">
-                {status.message}{!status.loading && "。也可选择「写谱演奏」。"}
+                {info?.running ? "安装期间也可以使用标准模式。" :
+                  info?.enabled && !info.installed && health ? "需先安装 ACE-Step，曲名和时长会保留。" : status.message}
               </p>
             )}
             {mode === "score" && health?.score && (
@@ -217,9 +218,14 @@ export function FilePage() {
             </>}
           </div>
 
-          <Button variant="primary" disabled={creating || !!importing || !durationValid} onClick={handleCreate}>
+          {needsSetup ? <div className={styles.setup}>
+            <Button variant="primary" onClick={() => setActivePage("models")}>
+              {info?.running ? "查看下载进度" : info?.installed ? "检查模型" : "前往模型下载"}
+            </Button>
+            <Button onClick={() => useProjectDraft.setState({ mode: "score" })}>用标准模式</Button>
+          </div> : <Button variant="primary" disabled={creating || !!importing || !durationValid} onClick={handleCreate}>
             {creating ? "创建中…" : "创建项目"}
-          </Button>
+          </Button>}
         </div>
 
         <section id="tutorial-library" tabIndex={-1} aria-label="内置曲目和已有项目">

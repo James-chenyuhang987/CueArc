@@ -28,7 +28,7 @@ try:
     from . import project as projectlib
     from . import project_gen
     from .generation_backend import get_backend, backend_capabilities
-    from .local_acestep import LocalACEStep
+    from .local_acestep import LocalACEStep, ace_install
     from . import composer as composerlib
     from . import render as renderlib
     from . import score_gen
@@ -53,7 +53,7 @@ except Exception:
     import project as projectlib
     import project_gen
     from generation_backend import get_backend, backend_capabilities
-    from local_acestep import LocalACEStep
+    from local_acestep import LocalACEStep, ace_install
     import composer as composerlib
     import render as renderlib
     import score_gen
@@ -190,6 +190,36 @@ async def health():
     return await _health()
 
 
+@app.get("/api/acestep/install")
+async def installation_status():
+    return local_acestep.install_info()
+
+
+class InstallRequest(BaseModel, extra="forbid"):
+    confirmed: bool = Field(default=False, strict=True)
+
+
+@app.post("/api/acestep/install")
+async def install_acestep(req: InstallRequest):
+    if not req.confirmed:
+        raise HTTPException(400, "请先确认下载和所需空间。")
+    info = local_acestep.install_info()
+    if not info["enabled"]:
+        raise HTTPException(409, "当前系统或服务配置不支持自动安装。")
+    if not info["installed"]:
+        try:
+            local_acestep.installer.start()
+        except ace_install.InstallError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return local_acestep.install_info()
+
+
+@app.post("/api/acestep/install/pause")
+async def pause_acestep_install():
+    await local_acestep.installer.pause()
+    return local_acestep.install_info()
+
+
 @app.post("/api/acestep/start")
 async def prepare_acestep():
     """只按服务端的本机配置启动。页面不传程序、安装目录或服务地址。"""
@@ -222,6 +252,7 @@ async def _health(*, start: bool = False):
         "acestep_reachable": bool(ace_status),
         "synth_fallback_enabled": ALLOW_SYNTH_FALLBACK,
         "acestep_state": ace_state,
+        "acestep_model": ace_status.get("loaded_model"),
         "generation_backend": GENERATION_BACKEND.strip().lower(),
         "generation_backend_ready": active_ok,
         "capabilities": backend_capabilities(model=ace_status.get("loaded_model")),

@@ -7,24 +7,7 @@ source scripts/launcher-macos.sh
 python=".venv/bin/python"
 backend_pid=""
 
-# 让 CueArc 后端和按需启动的 ACE-Step 使用同一主模型。Turbo 对独奏音色的
-# 音区约束更稳定，缺少 Turbo 时自动沿用 Base。也同步选择匹配的推理步数。
-acestep_root="${CUEARC_ACESTEP_DIR:-$HOME/.local/share/cuearc/ACE-Step-1.5}"
-if [[ "${CUEARC_ACESTEP_MODEL:-auto}" == "auto" ]]; then
-  if [[ -s "$acestep_root/checkpoints/acestep-v15-turbo/model.safetensors" ]]; then
-    export CUEARC_ACESTEP_MODEL=acestep-v15-turbo
-  else
-    export CUEARC_ACESTEP_MODEL=acestep-v15-base
-  fi
-fi
-if [[ -z "${ACESTEP_INFERENCE_STEPS:-}" ]]; then
-  if [[ "$CUEARC_ACESTEP_MODEL" == "acestep-v15-turbo" ]]; then
-    export ACESTEP_INFERENCE_STEPS=8
-  else
-    export ACESTEP_INFERENCE_STEPS=64
-  fi
-fi
-
+# 本机模型由后端按需检测，安装完成后可直接使用。推理步数跟随实际加载的型号。
 fail() {
   printf '\n%s\n' "$1" >&2
   exit 1

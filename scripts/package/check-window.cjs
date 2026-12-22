@@ -14,7 +14,25 @@ async function main() {
     if (!(await page.locator('body').innerText()).includes(require('../../frontend/package.json').version)) {
       throw new Error('The packaged app is not serving the current frontend version');
     }
-    if (mode === '--close') await page.close();
+    if (mode === '--close') {
+      await page.close();
+    } else {
+      const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
+      await button('模型下载').click();
+      await button('用标准模式创作 →').click();
+      if ((await button(/^标准模式/).getAttribute('aria-pressed')) !== 'true') {
+        throw new Error('Fresh projects must default to standard mode');
+      }
+      await page.getByLabel('项目名称').fill('练习曲');
+      await button(/^中乐曲/).click();
+      await button(/^本地 AI 模式/).click();
+      await button('前往模型下载').click();
+      await button('用标准模式创作 →').click();
+      if (await page.getByLabel('项目名称').inputValue() !== '练习曲' ||
+          await page.getByLabel('乐曲总时长（秒）').inputValue() !== '48') {
+        throw new Error('Opening model downloads lost the new project draft');
+      }
+    }
   } finally {
     await browser.close();
   }

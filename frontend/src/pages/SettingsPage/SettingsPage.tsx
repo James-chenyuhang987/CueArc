@@ -157,6 +157,7 @@ export function SettingsPage() {
 
 function DesktopSettings() {
   const { health, refreshHealth, status } = useGenerationHealth();
+  const setActivePage = useAppStore(s => s.setActivePage);
   const loraPath = useAppStore((s) => s.loraPath);
   const setLoraPath = useAppStore((s) => s.setLoraPath);
   const bumpLlmConfig = useAppStore((s) => s.bumpLlmConfig);
@@ -387,7 +388,7 @@ function DesktopSettings() {
           </Card>
 
           {score && (
-            <Card title="作曲器" note="选择「写谱演奏」使用的作曲方式。">
+            <Card title="作曲器" note="选择标准模式使用的作曲方式。">
               <div className={styles.optionList}>
                 {([
                   { id: "auto", label: "自动", hint: "优先使用已配置的语言模型，其次使用本地规则。" },
@@ -459,7 +460,7 @@ function DesktopSettings() {
           )}
 
           {score && (
-            <Card title="音源" note="选择「写谱演奏」生成音轨时使用的音色。">
+            <Card title="音源" note="选择标准模式使用的音色。">
               <div className={styles.optionList}>
                 {([
                   { id: "auto", label: "自动", hint: "优先使用乐器采样，缺少采样时使用内置合成。" },
@@ -579,6 +580,7 @@ function DesktopSettings() {
             )}
 
             <div className={styles.cardFoot}>
+              {status.local && <Button onClick={() => setActivePage("models")}>模型下载</Button>}
               {(status.state === "idle" || status.retry) && (
                 <Button onClick={() => void refreshHealth("acestep")}>
                   {status.retry ? "重新启动" : "启动 ACE-Step"}
