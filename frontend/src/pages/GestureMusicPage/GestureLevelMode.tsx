@@ -12,7 +12,7 @@ import {
   type ConductingLevel, type GameMeter, type LevelAction, type LevelMode,
 } from "../../lib/gestureMusic/levelChart";
 import { LevelAudio } from "../../lib/gestureMusic/levelAudio";
-import { GAME_POINTS, LevelJudgment, levelProgress, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
+import { levelScoring, LevelJudgment, levelProgress, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
 import { OrchestraScene } from "../../components/OrchestraScene/OrchestraScene";
 import { Button } from "../../components/Button/Button";
 import { LevelMotionDemo } from "./LevelMotionDemo";
@@ -105,7 +105,8 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
   const next = level.actions[level.actions.indexOf(active) + 1];
   const { hits, combo, bestCombo, points: score, stars } = levelProgress(level, results);
   const total = level.actions.length;
-  const maxScore = total * GAME_POINTS.standard;
+  const scoring = levelScoring(level);
+  const maxScore = total * scoring.standard;
   function resetDisplay() {
     trail.current?.clear();
     setHands(NO_HANDS);
@@ -468,11 +469,11 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
 
             {last && state === "playing" && beat - last.action.at < 1.3 &&
               <div className={styles.hitStamp} key={last.action.id} data-grade={last.grade} aria-hidden="true">
-                {grades[last.grade]}{last.grade !== "miss" && ` +${GAME_POINTS[last.grade]}`}
+                {grades[last.grade]}{last.grade !== "miss" && ` +${scoring[last.grade]}`}
               </div>}
           </div>
           <div className={styles.stageFoot}>
-            {preview ? <span className={styles.objective}>{total} {mode === "rehearsal" ? "个动作" : "小节"} · 满分 {maxScore}</span> : (
+            {preview ? <span className={styles.objective}>{total} {mode === "rehearsal" ? "个动作" : "小节"} · 满分 {maxScore}{mode === "concert" && ` · ${Math.round(maxScore * scoring.stars[0])} 分获一星`}</span> : (
               <div className={styles.bar} aria-label="曲目进度" role="progressbar"
                 aria-valuemin={0} aria-valuemax={endBeat} aria-valuenow={Math.max(0, Math.min(position, endBeat))}>
                 <span style={{ width: Math.max(0, Math.min(100, position / endBeat * 100)) + "%" }} />
@@ -536,7 +537,7 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
           </div>
 
           {preview ? <div className={styles.rules}>
-            <strong>{steps.length > 1 ? "动作预览" : "摄像头计分"}</strong><span>{grades.standard} +{GAME_POINTS.standard}　{grades.close} +{GAME_POINTS.close}</span>
+            <strong>{steps.length > 1 ? "动作预览" : "摄像头计分"}</strong><span>{grades.standard} +{scoring.standard}　{grades.close} +{scoring.close}</span>
           </div> : <div className={styles.summary}>
             <div><span>得分</span><strong>{score}</strong></div>
             <div><span>命中数</span><strong>{hits}/{total}</strong></div>

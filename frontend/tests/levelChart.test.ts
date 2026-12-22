@@ -366,3 +366,53 @@ test("the first game is a short single-hand round, with one score per completed 
     assert.deepEqual(levelProgress(level, results), { points: 300, hits: 3, combo: 2, bestCombo: 2, stars: 2 });
   }
 });
+
+test("曲目挑战中普通命中得 80 分，四次普通命中能拿一星", () => {
+  const level = createLevel("concert", 2);
+  const partial = levelProgress(level, {
+    "bar-1": "miss", "bar-2": "close", "bar-3": "close", "bar-4": "close",
+    "bar-5": "miss", "bar-6": "miss", "bar-7": "miss", "bar-8": "close",
+  });
+  assert.deepEqual(partial, { points: 320, hits: 4, combo: 1, bestCombo: 3, stars: 1 });
+  const score = (grades: LevelGrade[]) =>
+    levelProgress(level, Object.fromEntries(grades.map((grade, i) => [level.actions[i].id, grade])));
+  assert.equal(score(["standard", "standard", "standard"]).stars, 0);
+  assert.equal(score(["standard", "standard", "close", "close", "close", "close"]).stars, 2);
+  assert.equal(score(Array(8).fill("standard")).stars, 3);
+  assert.equal(levelProgress(createLevel("rehearsal", 4), { "bar-1": "close" }).points, 70);
+});
+
+test("119 BPM 的曲目挑战接受小幅回弹、轻微延迟和短暂掉帧，完整八小节逐一计分", () => {
+  const level = createLevel("concert", 2);
+  for (const fps of [12, 15, 24, 30]) for (const move of ["small", "shallow", "dropped", "late", "steady"]) {
+    const judge = new LevelJudgment(level, 119);
+    const updates: LevelUpdate[] = [];
+    const lag = (move === "late" ? .22 : .09) * 119 / 60;
+    for (let beat = -.7; beat < 17; beat += 119 / 60 / fps) {
+      const p = lessonPointAt(2, beat - lag);
+      const right = {
+        x: .4 + p.x * (move === "small" ? .076 : .28) + .003 * Math.sin(beat * 19),
+        y: .4 + p.y * (move === "small" || move === "shallow" ? .07 : .28) + .002 * Math.cos(beat * 17),
+      };
+      const hidden = move === "dropped" && beat % 2 > .55 && beat % 2 < .78;
+      updates.push(...judge.update(input(hidden ? {} : { right }, beat), beat), ...judge.expire(beat));
+    }
+    assert.deepEqual(updates.map(u => u.action.id), level.actions.map(a => a.id));
+    assert.ok(updates.every(u => u.grade !== "miss"), fps + " " + move);
+    if (move === "steady") assert.ok(updates.every(u => u.grade === "standard"), String(fps));
+  }
+});
+
+test("曲目挑战仍拒绝微抖、半圈、反向、错误拍型、画圈和漏掉整拍", () => {
+  const level = createLevel("concert", 2);
+  const action = level.actions[0];
+  for (const path of [
+    (b: number) => ({ x: .5 + .006 * Math.sin(b * 17), y: .5 + .005 * Math.cos(b * 19) }),
+    (b: number) => lessonPointAt(2, Math.min(b, 1)),
+    (b: number) => lessonPointAt(2, -b),
+    (b: number) => lessonPointAt(3, b * 1.5),
+    (b: number) => lessonPointAt(4, b * 2),
+    (b: number) => ({ x: .5 + .3 * Math.sin(b * Math.PI), y: .5 + .3 * Math.cos(b * Math.PI) }),
+    (b: number) => b > .45 && b < 1.45 ? null : lessonPointAt(2, b),
+  ]) assert.equal(trial(level, action, path).grade, "miss");
+});

@@ -13,15 +13,21 @@ const PHASES = [0, -0.1, 0.1, -0.22, 0.22, -0.30, 0.30];
 // At quicker tempos a 200 ms reaction plus frame sampling can exceed half a beat.
 // Only complete patterns can use this extra time, and only for partial credit.
 const LATE_PHASES = [.38, .46, .54, .62, .70];
-export const GAME_POINTS = { standard: 100, close: 70, miss: 0 } as const;
+const regular = { standard: 100, close: 70, miss: 0, stars: [.50, .70, .90] } as const;
+const concert = { standard: 100, close: 80, miss: 0, stars: [.40, .65, .90] } as const;
+
+export function levelScoring(level: ConductingLevel) {
+  return level.id === "concert" ? concert : regular;
+}
 
 /** Score chart actions in order, even if a delayed frame resolved two at once. */
 export function levelProgress(level: ConductingLevel, results: LevelResults) {
+  const scoring = levelScoring(level);
   let combo = 0, bestCombo = 0, points = 0, hits = 0;
   for (const action of level.actions) {
     const grade = results[action.id];
     if (!grade) continue;
-    points += GAME_POINTS[grade];
+    points += scoring[grade];
     if (grade === "miss") combo = 0;
     else {
       hits++;
@@ -29,8 +35,8 @@ export function levelProgress(level: ConductingLevel, results: LevelResults) {
       bestCombo = Math.max(bestCombo, combo);
     }
   }
-  const ratio = points / (level.actions.length * GAME_POINTS.standard);
-  const stars = ratio >= .90 ? 3 : ratio >= .70 ? 2 : ratio >= .50 ? 1 : 0;
+  const ratio = points / (level.actions.length * scoring.standard);
+  const stars = scoring.stars.filter(minimum => ratio >= minimum).length;
   return { points, hits, combo, bestCombo, stars };
 }
 
@@ -52,7 +58,7 @@ const TEMPLATES = METERS.flatMap(meter => recognitionPatterns(meter).map(pattern
   meter, points: template(pattern),
 })));
 
-function traceAt(samples: Sample[], from: number, to: number): Point[] | null {
+function traceAt(samples: Sample[], from: number, to: number, maxGap: number): Point[] | null {
   const first = samples[0], last = samples[samples.length - 1];
   if (first.beat > from + 0.13 || last.beat < to - 0.08) return null;
   const points: Point[] = [];
@@ -61,32 +67,36 @@ function traceAt(samples: Sample[], from: number, to: number): Point[] | null {
     const beat = from + (to - from) * i / TRACE_SAMPLES;
     while (j < samples.length - 1 && samples[j].beat < beat) j++;
     const a = samples[j - 1], b = samples[j];
-    if (b.beat - a.beat > 0.40) return null;
+    if (b.beat - a.beat > maxGap) return null;
     const phase = Math.max(0, Math.min(1, (beat - a.beat) / (b.beat - a.beat)));
     points.push({ x: a.x + (b.x - a.x) * phase, y: a.y + (b.y - a.y) * phase });
   }
   return points;
 }
 
-function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter, phases: readonly number[]): LevelGrade | null {
-  if (samples.length < 10) return null;
+function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter, phases: readonly number[],
+  relaxed: boolean, maxGap: number): LevelGrade | null {
+  if (samples.length < (relaxed ? 8 : 10)) return null;
   // Compare meters across the same set of phase offsets. A shifted approximation
   // must never beat a clearer performance of a different meter at another offset.
   let targetError = Infinity, otherError = Infinity, precise = false;
   for (const shift of phases) {
-    const points = traceAt(samples, action.from + shift, action.at + shift);
+    const points = traceAt(samples, action.from + shift, action.at + shift, maxGap);
     if (!points) continue;
     const width = Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x));
     const height = Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y));
     const ends = Math.hypot(points[0].x - points[TRACE_SAMPLES].x, points[0].y - points[TRACE_SAMPLES].y);
     const span = Math.hypot(width, height);
-    if (width < .026 || height < .034 || span < .055 || ends > span * .62) continue;
+    // 进行曲每小节约一秒，允许胸前的小幅左右摆动和较浅的回弹。
+    if (relaxed) {
+      if (width < .020 || height < .018 || span < .038 || ends > span * .76) continue;
+    } else if (width < .026 || height < .034 || span < .055 || ends > span * .62) continue;
     const normalized = normalize(points);
     // A bar ends with the return downstroke. Reject an abandoned loop or
     // an ellipse even if stretching it to the bounding box resembles a three.
     const finish = normalized[TRACE_SAMPLES];
     const peak = Math.max(...normalized.slice(-1 - TRACE_SAMPLES / meter).map(p => p.y));
-    if (peak - finish.y < .39 || finish.y > .53) continue;
+    if (peak - finish.y < (relaxed ? .30 : .39) || finish.y > (relaxed ? .63 : .53)) continue;
     const radial = normalized.reduce((sum, p) =>
       sum + Math.abs(Math.hypot(p.x - .5, p.y - .5) - .5), 0) / normalized.length;
     if (radial < .037) continue;
@@ -96,9 +106,11 @@ function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter, 
     }));
     const best = Math.min(...ranked.filter(entry => entry.meter === meter).map(entry => entry.error));
     const other = Math.min(...ranked.filter(entry => entry.meter !== meter).map(entry => entry.error));
-    if (shift <= .30 || best < .20) targetError = Math.min(targetError, best);
+    if (shift <= .30 || best < (relaxed ? .25 : .20)) targetError = Math.min(targetError, best);
     otherError = Math.min(otherError, other);
-    if (best < .15 && Math.abs(shift) <= .10 && ends <= span * .52 && width >= .033 && height >= .045) {
+    if (relaxed) {
+      if (best < .19 && Math.abs(shift) <= .22 && ends <= span * .60 && width >= .028 && height >= .028) precise = true;
+    } else if (best < .15 && Math.abs(shift) <= .10 && ends <= span * .52 && width >= .033 && height >= .045) {
       precise = true;
     }
   }
@@ -149,10 +161,13 @@ export class LevelJudgment {
   private readonly resuming = new Set<string>();
   private readonly phases: readonly number[];
   private readonly patternGrace: number;
+  private readonly maxGap: number;
   private state: LevelResults = {};
   dynamics: { kind: "crescendo" | "diminuendo"; progress: number } | null = null;
 
   constructor(private readonly level: ConductingLevel, bpm = 60) {
+    // 快板中偶尔漏一两帧，仍保留相邻两侧的动作。最多跨过半拍。
+    this.maxGap = level.id === "concert" ? Math.min(.5, Math.max(.40, bpm * 250 / 60000)) : .40;
     const maxShift = bpm * 340 / 60000;
     this.phases = [...PHASES, ...LATE_PHASES.filter(shift => shift <= maxShift)];
     this.patternGrace = this.phases[this.phases.length - 1] + .06;
@@ -178,7 +193,7 @@ export class LevelJudgment {
 
   update(frame: HandFrame, beat: number): LevelUpdate[] {
     if (!Number.isFinite(beat) || beat <= this.lastBeat) return [];
-    if (beat - this.lastBeat > 0.42) this.history.clear();
+    if (beat - this.lastBeat > Math.max(.42, this.maxGap) + 1e-8) this.history.clear();
     this.lastBeat = beat;
     this.dynamics = null;
     const results: LevelUpdate[] = [];
@@ -187,7 +202,7 @@ export class LevelJudgment {
       const hand = frame[action.hand];
       const samples = this.history.get(action.id) ?? [];
       if (!hand || !Number.isFinite(hand.x) || !Number.isFinite(hand.y)) {
-        if (samples.length && beat - samples[samples.length - 1].beat > 0.30) this.history.delete(action.id);
+        if (samples.length && beat - samples[samples.length - 1].beat > (this.level.id === "concert" ? this.maxGap : .30)) this.history.delete(action.id);
         continue;
       }
       const point = { x: 1 - hand.x, y: 1 - hand.y, beat };
@@ -202,11 +217,13 @@ export class LevelJudgment {
       this.history.set(action.id, samples);
       let grade: LevelGrade | null;
       switch (action.kind) {
-        case "pattern":
-          grade = beat >= action.at - 0.12 ? patternGrade(samples, action, this.level.meter, this.phases) : null;
-          // An early partial trace can look "close" even on an exact two-beat loop.
-          if (grade === "close" && beat < action.at) grade = null;
+        case "pattern": {
+          const relaxed = this.level.id === "concert";
+          grade = beat >= action.at - .12 ? patternGrade(samples, action, this.level.meter, this.phases, relaxed, this.maxGap + 1e-8) : null;
+          // 等到最晚的完美轨迹也有机会完成，再锁定普通命中。完美可以直接反馈。
+          if (grade === "close" && beat < action.at + (relaxed ? .14 : 0)) grade = null;
           break;
+        }
         case "crescendo":
         case "diminuendo": {
           const rising = action.kind === "crescendo";
