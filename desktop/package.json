@@ -1,6 +1,6 @@
 {
   "name": "cuearc-desktop",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "拍弧 CueArc · Your conducting studio",
   "author": "James Chen",
@@ -18,7 +18,7 @@
     "productName": "CueArc",
     "copyright": "Copyright © 2026 James Chen",
     "directories": { "output": "../dist-pkg", "buildResources": "build" },
-    "files": ["main.cjs", "startup.html", "package.json"],
+    "files": ["main.cjs", "service.cjs", "startup.html", "package.json"],
     "extraResources": [{ "from": "../dist-pkg/payload", "to": "cuearc" }],
     "icon": "build/icon.png",
     "mac": {

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -38,10 +39,10 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def test_server(executable: Path, data: Path) -> None:
-    port = free_port()
+def test_server(executable: Path, data: Path, *, automatic: bool = False) -> None:
+    port = None if automatic else free_port()
     debug_port = free_port()
-    env = dict(os.environ, PORT=str(port), CUEARC_DATA_DIR=str(data),
+    env = dict(os.environ, PORT="" if automatic else str(port), CUEARC_DATA_DIR=str(data),
                ACESTEP_API_URL="http://127.0.0.1:1")
     http = build_opener(ProxyHandler({}))
 
@@ -58,6 +59,18 @@ def test_server(executable: Path, data: Path) -> None:
         while True:
             if process.poll() is not None:
                 raise RuntimeError(f"Server exited with code {process.returncode}")
+            if port is None:
+                log = data / "backend.log"
+                match = log.is_file() and re.search(
+                    r"Uvicorn running on http://127\.0\.0\.1:(\d+)", log.read_text(encoding="utf-8", errors="replace"))
+                if not match:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("No automatic port reported by the packaged backend")
+                    time.sleep(0.2)
+                    continue
+                port = int(match[1])
+                if port in (3000, 3001, 3002):
+                    raise ValueError(f"Desktop selected a busy or reserved port: {port}")
             try:
                 page = fetch("", "text/html")
                 break
@@ -198,6 +211,12 @@ def main(artifact: str) -> None:
                 raise ValueError("FluidSynth did not render the sample note")
         try:
             test_server(executable, folder / "User Data")
+            # A fixed free port alone cannot catch failures in the default startup path.
+            with socket.socket() as busy:
+                if is_closed(3000):
+                    busy.bind(("127.0.0.1", 3000))
+                    busy.listen()
+                test_server(executable, folder / "Automatic Port", automatic=True)
         finally:
             if WINDOWS:
                 uninstaller = executable.parent / "Uninstall CueArc.exe"

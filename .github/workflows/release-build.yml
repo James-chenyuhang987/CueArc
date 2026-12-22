@@ -65,6 +65,9 @@ jobs:
       - run: npm --prefix frontend ci
       - run: npm --prefix desktop ci
 
+      - name: Check desktop startup and port conflicts
+        run: node --test desktop/service.test.cjs
+
       - name: Check frontend and gesture tests
         shell: bash
         run: |

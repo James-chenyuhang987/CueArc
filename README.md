@@ -2,7 +2,7 @@
 
 **用摄像头学指挥，亲手带领一支乐团。** 跟着光点练拍型，示意木管和铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
 
-**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [v1.3.0 发布说明](https://github.com/James-chenyuhang987/CueArc/releases/tag/v1.3.0)
+**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [v1.3.1 发布说明](https://github.com/James-chenyuhang987/CueArc/releases/tag/v1.3.1)
 
 [指挥教学](https://james-chenyuhang987.github.io/CueArc/?page=teach) · [创作乐曲](https://james-chenyuhang987.github.io/CueArc/?page=file) · [指挥关卡](https://james-chenyuhang987.github.io/CueArc/?page=gesture-music) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
 
@@ -54,6 +54,8 @@
 | Windows 10 / 11 · 64 位 | [Windows 安装程序 (.exe)](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest/download/CueArc-Windows-x64-Setup.exe) | 双击安装，完成后从桌面 CueArc 图标或开始菜单启动。 |
 
 Mac 需使用 macOS 14 或更新版本。安装包包含独立桌面窗口、本地服务和音源，无需另外安装浏览器、Python 或 Node.js。通过应用菜单「文件 → 打开作品与配置目录」可备份作品及个人配置。旧 ZIP 版升级方法和首次开启系统提示的处理方式见下载中心。
+
+桌面版会自动避开 Docker 等程序占用的端口。若之前在 `config.env` 中固定了 `PORT`，可以在该行开头加 `#` 恢复自动选择，保留其余设置。
 
 [下载中心与校验方法](https://github.com/James-chenyuhang987/CueArc-Releases) · [主仓库发布记录](https://github.com/James-chenyuhang987/CueArc/releases)
 

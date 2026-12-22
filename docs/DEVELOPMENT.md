@@ -23,7 +23,7 @@ npm --prefix frontend run dev
 
 ### macOS 双击启动
 
-默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 留给手机分享。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，桌面版从「文件 → 打开作品与配置目录」打开数据目录，在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和插件开关。
+默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 留给手机分享。桌面安装版会检查实际连接和绑定结果，再核对本次启动标识。常用端口全部占用时由系统分配临时端口。启动日志 `backend.log` 在应用数据目录中。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，桌面版从「文件 → 打开作品与配置目录」打开数据目录，在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和插件开关。
 
 ## 音乐与模型
 
@@ -125,6 +125,7 @@ ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \
 ```bash
 .venv/bin/python -m unittest discover -s backend -p 'test_*.py'
 npm --prefix frontend run typecheck
+node --test desktop/service.test.cjs
 frontend/node_modules/.bin/esbuild frontend/tests/*.test.ts --bundle --platform=node --outdir=build/tests --out-extension:.js=.cjs
 node --test build/tests/*.test.cjs
 npm --prefix frontend run build
@@ -176,7 +177,7 @@ bash scripts/package/assemble.sh
 npm --prefix desktop run package
 ```
 
-发布前同步更新前端版本与 `docs/releases/<标签>.md`。两个平台都通过启动检查后，工作流一起发布两个 ZIP 和 `SHA256SUMS.txt`。独立的 [CueArc-Releases 下载仓库](https://github.com/James-chenyuhang987/CueArc-Releases) 从主仓库同名 Release 取回文件，校验后再发布。
+发布前同步更新前端版本与 `docs/releases/<标签>.md`。打包测试分别验证指定端口、默认端口被占用时的自动启动，以及再次打开和退出。全部通过后，工作流发布两个架构的 macOS DMG 与 ZIP、Windows 安装程序和 `SHA256SUMS.txt`。独立的 [CueArc-Releases 下载仓库](https://github.com/James-chenyuhang987/CueArc-Releases) 从主仓库同名 Release 取回文件，校验后再发布。
 
 源码版的项目、练习缓存、模型权重、本地证书和密钥目录均由 [Git 忽略规则](../.gitignore) 排除。备份作品请使用应用内的「文件 → 导出」。
 
