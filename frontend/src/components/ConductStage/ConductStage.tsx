@@ -13,6 +13,7 @@ import styles from "./ConductStage.module.css";
 import { ConductGuide } from "../ConductGuide/ConductGuide";
 import { ConductRecap } from "./ConductRecap";
 import type { FormationSection } from "../../lib/api";
+import type { CrescendoResult } from "../../lib/triana";
 import type { MeterTimeline } from "../../lib/meter";
 
 /**
@@ -72,6 +73,8 @@ interface Props {
   /** 画面中央该说的一句话。调用方按状态给（它才知道手机接没接进来）。 */
   hint: string;
   sections?: FormationSection[];
+  crescendo?: CrescendoResult | null;
+  leftVisible?: boolean;
 
 }
 
@@ -125,7 +128,7 @@ function JudgeCard({ verdict, show, bpm, ready, hand }: {
 
 export function ConductStage({
   mode, region, running, phase, camera, swapHands, dualBeat, hands, roleActivation, dynamics,
-  tempo, baseBpm, timeline, beatCount, hint, sections, calibration, verdict, showVerdict, tracking, expressionResult, onCloseRecap,
+  tempo, baseBpm, timeline, beatCount, crescendo, leftVisible, hint, sections, calibration, verdict, showVerdict, tracking, expressionResult, onCloseRecap,
 }: Props) {
   const level = (role: InstrumentRole) => roleActivation[role] * dynamics;
   const bpm = Math.round(baseBpm * tempo);
@@ -186,8 +189,8 @@ export function ConductStage({
             </div>
           )}
 
-          {onCloseRecap ? <ConductRecap stats={verdict} hands={hands} dualBeat={dualBeat} camera={mode === "camera"} onClose={onCloseRecap} /> :
-            <ConductGuide timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
+          {onCloseRecap ? <ConductRecap crescendo={crescendo} stats={verdict} hands={hands} dualBeat={dualBeat} camera={mode === "camera"} onClose={onCloseRecap} /> :
+            <ConductGuide leftVisible={leftVisible} level={dynamics} timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
               swapHands={left} dualBeat={dualBeat} calibration={calibration} />}
 
           {running && (dualBeat ? (

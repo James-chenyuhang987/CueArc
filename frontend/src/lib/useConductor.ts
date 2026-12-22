@@ -10,6 +10,7 @@ import { scorePhase, scoreSections } from "./repertoireGuide";
 import { sectionPosition } from "./formation";
 import { matchesTempo, meterPosition, type MeterTimeline } from "./meter";
 import { getLatencyMs } from "./teaching/latency";
+import { seatPan, TrianaDynamics, type CrescendoResult } from "./triana";
 import { DualJudge, emptyFeedback } from "./dualJudge";
 
 type Stopped = "idle" | "finished" | "disconnected";
@@ -38,6 +39,9 @@ export function useConductor() {
   const [dynamics, setDynamics] = useState(0);
   /** 相对项目基准速度的倍率。指挥台把它乘回 bpm 显示成「你现在打的速度」。 */
   const [phase, setPhase] = useState<ReturnType<typeof scorePhase>>("play");
+  const [crescendo, setCrescendo] = useState<CrescendoResult | null>(null);
+  const [leftVisible, setLeftVisible] = useState(false);
+  const [pulseBpm, setPulseBpm] = useState(0);
   const [tempo, setTempo] = useState(1);
   /**
    * 用户打完的拍数，每确认一个拍点 +1。
@@ -105,6 +109,10 @@ export function useConductor() {
     const runId = ++runIdRef.current;
     const cancelled = () => runIdRef.current !== runId;
 
+    const live = timeline.excerpt?.id === "triana" ? new TrianaDynamics() : null;
+    setCrescendo(null);
+    setLeftVisible(false);
+    setPulseBpm(timeline.spans[0].pulseBpm);
     setVerdict(null);
     setHands(emptyFeedback());
     setShowVerdict(false);
@@ -134,7 +142,8 @@ export function useConductor() {
       const take = currentTake(inst);
       if (!take || !matchesTempo(project, take)) continue;
       try {
-        await sharedAudioEngine.loadTrack(inst.id, take.url, ROLE_PAN[inst.role] ?? 0, controller.signal, false, take.silence_before);
+        const pan = live ? seatPan.get(inst.id) : ROLE_PAN[inst.role];
+        await sharedAudioEngine.loadTrack(inst.id, take.url, pan ?? 0, controller.signal, false, take.silence_before);
       } catch (e) {
         if (cancelled()) return;
         failed.push(inst.display_name || inst.library_key);
@@ -145,6 +154,10 @@ export function useConductor() {
     }
     tracksRef.current = null;
     setFailedTracks(failed);
+    if (live && failed.length) {
+      setStatus("error");
+      throw new Error("内置音轨未完整载入，请重试。" + failed.join("、"));
+    }
     if (sharedAudioEngine.trackIds().length === 0) {
       if (!failed.length) {
         setStatus("error");
@@ -226,6 +239,13 @@ export function useConductor() {
       pause();
       setStatus("waiting");
     });
+    let scored = false;
+    let leftSeen = -Infinity;
+    // 在解码后的单声道分轨上取最近 80 ms 的电平，避免把同一个总音量画四次。
+    const stems = live ? project.instruments.map(({ id, role }) => {
+      const buffer = sharedAudioEngine.getBuffer(id)!;
+      return { id, role, samples: buffer.getChannelData(0), rate: buffer.sampleRate };
+    }) : [];
     const monitor = () => {
       if (cancelled()) return;
       if (source.disconnected) {
@@ -246,6 +266,29 @@ export function useConductor() {
       if (nextSpan !== span) {
         if (nextSpan.pulseBpm !== span.pulseBpm) source.setBaseBpm(nextSpan.pulseBpm);
         span = nextSpan;
+        setPulseBpm(span.pulseBpm);
+      }
+      if (live) {
+        const gain = live.gain(heard.seconds);
+        setLeftVisible(now - leftSeen < TRACK_GAP_MS);
+        setDynamics(gain);
+        // 按谱固定速度和声部平衡，左掌控制整团。掉帧时仍让增益平滑过渡。
+        const levels = { melody: 0, harmony: 0, bass: 0, rhythm: 0 };
+        for (const { id, role, samples, rate } of stems) {
+          sharedAudioEngine.setTrackVolume(id, gain);
+          const end = Math.min(samples.length, Math.floor(heard.seconds * rate));
+          let peak = 0;
+          for (let i = Math.max(0, end - Math.round(.08 * rate)); i < end; i += 8) {
+            peak = Math.max(peak, Math.abs(samples[i]));
+          }
+          levels[role] = Math.max(levels[role], Math.min(1, Math.sqrt(peak / .28)));
+        }
+        setRoleActivation(levels);
+        const result = !scored && live.result(heard.seconds);
+        if (result) {
+          setCrescendo(result);
+          scored = true;
+        }
       }
       if (now - lastData > TRACK_GAP_MS) {
         if (!trackingLost) pause();
@@ -282,13 +325,17 @@ export function useConductor() {
         if (before !== dual.feedback) setHands(dual.feedback);
         return;
       }
-      if (!sample.beat) { pause(); return; }
+      if (live && sample.expr && !document.hidden) {
+        leftSeen = sample.t;
+        live.sample(point(sample.t).seconds, { ...sample.expr, spread: sample.exprSpread ?? 0 }, sample.bothVisible);
+      }
+      if (!sample.beat) { if (!live) pause(); return; }
       if (side && side !== sample.beatSide) pause();
       side = sample.beatSide ?? null;
       observe(sample.t, sample.ictus ? sample.ictusAt ?? sample.t : null,
         side === "left" ? 1 - sample.beat.x : sample.beat.x);
       // 偶发漏检时保留来路，超过跟踪窗口后 ExpressionJudge 自动重置。
-      if (!sample.bothVisible || !sample.expr || document.hidden || cancelled()) return;
+      if (live || !sample.bothVisible || !sample.expr || document.hidden || cancelled()) return;
       const heard = point(sample.t);
       if (scorePhase(timeline, heard.seconds) !== "play") { expression.reset(); return; }
       const { seconds, loop } = meterPosition(timeline, heard.seconds);
@@ -306,9 +353,10 @@ export function useConductor() {
       // 摄像头只在 onSample 结算，不能让同一次挥手再被脉冲上升沿计一次。
       if (!source.onSample) observe(lastData, intent.beatPulse > previousPulse ? lastData : null);
       previousPulse = intent.beatPulse;
+      setStatus("active");
+      if (live) return;
       const params = mixIntent(intent);
       params.tempo = tempoRatio();
-      setStatus("active");
       setRoleActivation(params.roles);
       setDynamics(params.dynamics);
       applyToAudio(project, params);
@@ -343,5 +391,5 @@ export function useConductor() {
     if (status === "finished") setStatus("idle");
   };
   return { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, calibration,
-    verdict, hands, showVerdict, expressionResult, start, stop, dismissRecap };
+    verdict, hands, showVerdict, expressionResult, start, stop, dismissRecap, crescendo, leftVisible, pulseBpm };
 }

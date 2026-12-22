@@ -133,7 +133,8 @@ export class AudioEngine {
         const resp = await fetch(url, { signal, cache: attempt ? "reload" : "default" });
         if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
         const buf = await resp.arrayBuffer();
-        if (!looksLikeWav(buf)) throw new Error(describeNotAudio(buf, resp));
+        const flac = buf.byteLength >= 4 && new DataView(buf).getUint32(0) === 0x664c6143; // fLaC
+        if (!flac && !looksLikeWav(buf)) throw new Error(describeNotAudio(buf, resp));
         raw = buf;
       } catch (e) {
         if (signal?.aborted) throw e;

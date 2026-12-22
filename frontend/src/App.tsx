@@ -35,6 +35,7 @@ const PAGES = {
   generate: GeneratePage,
   browse: BrowsePage,
   output: OutputPage,
+  live: OutputPage,
   concert: OutputPage,
   models: ModelsPage,
   train: TrainPage,

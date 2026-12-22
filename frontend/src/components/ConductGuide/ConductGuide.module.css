@@ -138,3 +138,6 @@
   .guide[data-dual=true] .beatReadout { order: -1; width: 100%; display: flex; align-items: center; justify-content: center; }
   .pair { gap: 2px; }
 }
+.change meter { flex: 1; min-width: 12px; width: 0; height: 12px; }
+.change meter::-webkit-meter-bar { background: #87769945; border: none; }
+.change meter::-webkit-meter-optimum-value { background: #ae78ee; }

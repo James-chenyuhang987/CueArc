@@ -46,6 +46,23 @@
   box-shadow: 0 0 18px #ca922931;
 }
 
+.launcher[data-live] {
+  --gold: #d6b7ff;
+  --glint: #f9eeff;
+  --glow: #c084ff;
+  --edge: linear-gradient(120deg, #8256c2, #e8caff 37%, #8053b6 72%, #c493ff);
+  margin-top: 0;
+  background: linear-gradient(112deg, var(--tint), var(--surface)) padding-box, var(--edge) border-box;
+  box-shadow: 0 2px 14px #ad78ff20;
+}
+.launcher[data-live]:is(:hover, [aria-current]) {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--gold) 22%, var(--surface)), var(--tint)) padding-box,
+    var(--edge) border-box;
+  box-shadow: 0 0 18px #ad78ff44;
+}
+:global([data-theme="light"]) .launcher[data-live] { --gold: #6d32a3; }
+.launcher[data-live] .rim rect { animation-delay: -2.8s; }
+
 .launcher:focus-visible,
 .dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
 
@@ -70,7 +87,7 @@
 .rim rect + rect {
   stroke-width: 2.2;
   stroke-dasharray: 1.6 98.4;
-  filter: drop-shadow(0 0 3px #ffc050);
+  filter: drop-shadow(0 0 3px var(--glow, #ffc050));
 }
 
 @keyframes orbit { to { stroke-dashoffset: -100; } }

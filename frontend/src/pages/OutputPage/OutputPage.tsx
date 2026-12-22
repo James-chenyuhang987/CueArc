@@ -18,7 +18,8 @@ import { durationLabel, meterSummary, totalDuration } from "../../lib/duration";
 import { scoreSections } from "../../lib/repertoireGuide";
 import { createMeterTimeline, matchesTempo } from "../../lib/meter";
 import { useAppStore } from "../../state/store";
-import { staticSite } from "../../lib/site";
+import { triana, trianaTimeline } from "../../lib/triana";
+import { assetUrl, staticSite } from "../../lib/site";
 import { webPerformance } from "../../lib/webPerformance";
 import styles from "./OutputPage.module.css";
 
@@ -38,19 +39,21 @@ type PairMethod = "lan" | "tunnel";
 
 export function OutputPage() {
   const stage = useRef<HTMLDivElement>(null);
+  const live = useAppStore(s => s.activePage === "live");
   const concert = useAppStore((s) => staticSite && s.activePage === "concert");
-  const project = useAppStore((s) => concert ? webPerformance : s.project);
+  const project = useAppStore((s) => live ? triana : concert ? webPerformance : s.project);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, phase, running, showRecap, failedTracks, roleActivation, dynamics, tempo, beatCount, verdict,
-    hands, showVerdict, expressionResult, calibration, start, stop, dismissRecap } = useConductor();
+    hands, showVerdict, expressionResult, calibration, crescendo, leftVisible, pulseBpm, start, stop, dismissRecap } = useConductor();
   const [inTwo, setInTwo] = useState(false);
-  const timeline = useMemo(() => createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
-    project?.meter_changes, project ? totalDuration(project) : 16, "once", project?.score_guide, inTwo), [project, inTwo]);
+  const timeline = useMemo(() => live ? trianaTimeline : createMeterTimeline(project?.bpm ?? 80, project?.time_signature ?? "4/4",
+    project?.meter_changes, project ? totalDuration(project) : 16, "once", project?.score_guide, inTwo), [project, inTwo, live]);
   const sections = useMemo(() => scoreSections(timeline) ?? project?.formation?.sections, [timeline, project]);
 
   // 指挥方式现在是「设置」页的一项（见 lib/conductMode.ts），这一页只读它。
-  const mode = useAppStore((s) => staticSite ? "camera" : s.conductMode);
+  const mode = useAppStore((s) => live || staticSite ? "camera" : s.conductMode);
   // 摄像头模式：交换双手职能（左撇子指挥）。教材明确说持棒手左右都可以。
+  const correctedLabels = useRef(false);
   const [swapHands, setSwapHands] = useState(false);
   const [dualBeat, setDualBeat] = useState(false);
   const [region, setRegion] = useState<RecognitionRegion>("full");
@@ -214,7 +217,8 @@ export function OutputPage() {
     setError(null);
     let source: IntentSource;
     if (mode === "camera") {
-      const cam = new CameraIntentSource({ swapHands, dualBeat, liveScoring: true });
+      const cam = new CameraIntentSource({ swapHands, dualBeat, liveScoring: true, fixedRoles: live });
+      if (live && correctedLabels.current) cam.correctLabels();
       cam.setRegion(region);
       cameraRef.current = cam;
       source = cam;
@@ -246,13 +250,13 @@ export function OutputPage() {
         : "请挥动手机打拍";
 
   return (
-    <div className={styles.page} data-performing={running || showRecap}>
-      <PageHeader
+    <div className={styles.page} data-live={live} data-performing={running || showRecap}>
+      {!live && <PageHeader
         eyebrow={project?.name || "CueArc"}
         title={concert ? "现场指挥" : "输出"}
         step={concert ? undefined : "output"}
         meta={<span className="mono-chip">{project && durationLabel(totalDuration(project))} · {loadedCount} 件乐器就绪</span>}
-      />
+      />}
 
       {!project ? (
         <div className={styles.emptyState}>在「文件」页新建或打开项目后，即可指挥已有音轨。</div>
@@ -260,8 +264,14 @@ export function OutputPage() {
         <div className={styles.body}>
           <div className={styles.performance} ref={stage}>
             <div className={styles.stageTools}>
+              {live && <div className={styles.piece}>
+                <span>图里纳《罗西奥的游行》Op. 9 · 第一乐章</span>
+                <h1>{project.name}</h1>
+                <em lang="es">{project.style_description}</em>
+              </div>}
+              {live && <span className={styles.pulse} title="换拍时八分音符等长">♪ = {project.bpm * 2} · {totalDuration(project)} 秒</span>}
               {!running && concert && <span className="mono-chip">{project.time_signature} · {project.bpm} BPM</span>}
-              {!running && !concert && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
+              {!running && !concert && !live && <button type="button" className={styles.meterLink} onClick={() => setActivePage("formation")}>
                 <span>{meterSummary(project)}{timeline.excerpt && ` · ${project.bpm} BPM`}</span>
                 <b>安排换拍</b>
               </button>}
@@ -276,7 +286,7 @@ export function OutputPage() {
                 cameraRef.current?.setRegion(next);
                 setRegion(next);
               }} />}
-              {mode === "camera" && <button type="button" className={styles.dualToggle} aria-pressed={dualBeat}
+              {mode === "camera" && !live && <button type="button" className={styles.dualToggle} aria-pressed={dualBeat}
                 title={dualBeat ? "切回单手打拍，另一手控制力度" : "左右手同步打拍，分别指导和计分"}
                 onClick={() => {
                   if (showRecap) dismissRecap();
@@ -291,7 +301,7 @@ export function OutputPage() {
                 </svg>
                 双手打拍
               </button>}
-              {mode === "camera" && !dualBeat && (
+              {mode === "camera" && !live && !dualBeat && (
                 <label className={styles.swapRow}>
                   <input
                     type="checkbox"
@@ -304,6 +314,12 @@ export function OutputPage() {
                   用左手打拍
                 </label>
               )}
+              {live && playing && <button type="button" className={styles.dualToggle}
+                title="右手应有蓝色轨迹，左手应为金色。颜色相反时点击校正。"
+                onClick={() => {
+                  correctedLabels.current = !correctedLabels.current;
+                  cameraRef.current?.correctLabels();
+                }}>校正左右手</button>}
               <StageFullscreenButton stage={stage} />
             </div>
             <ConductStage
@@ -318,7 +334,9 @@ export function OutputPage() {
               roleActivation={roleActivation}
               dynamics={dynamics}
               tempo={tempo}
-              baseBpm={project.bpm}
+              baseBpm={live && playing ? pulseBpm : project.bpm}
+              crescendo={live ? crescendo : undefined}
+              leftVisible={leftVisible}
               timeline={timeline}
               verdict={verdict}
               showVerdict={showVerdict}
@@ -351,7 +369,7 @@ export function OutputPage() {
                     {failedTracks.length === 1 ? failedTracks[0] : failedTracks.length + " 条音轨"}未载入
                   </span> : modeLabel + (mode === "stage" ? ` · ${remoteCount} 台手机` : "")}
                 <button type="button" className={styles.modeLink} onClick={() => setActivePage("settings")}>
-                  {staticSite ? "延迟校准" : "更换指挥方式"}
+                  {staticSite || live ? "延迟校准" : "更换指挥方式"}
                 </button>
               </span>
             </div>
@@ -375,7 +393,9 @@ export function OutputPage() {
                 </p>
               )}
               {!running && !showRecap && <p className={styles.modeHint}>
-                {dualBeat ? "左手跟金色光点，右手跟蓝色光点。两手同时落下回弹，分别计分。"
+                {live ? <>右手跟拍，左手抬高、展开。第 32–33 小节渐强占 10%。
+                  <a className={styles.modeLink} href={assetUrl("assets/triana/triana.mid")} download>下载 MIDI</a></>
+                  : dualBeat ? "左手跟金色光点，右手跟蓝色光点。两手同时落下回弹，分别计分。"
                   : "一手落下回弹打拍，另一手抬高渐强、放低渐弱。"}
               </p>}
             </div>

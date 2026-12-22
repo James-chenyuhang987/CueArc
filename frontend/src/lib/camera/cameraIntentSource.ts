@@ -35,6 +35,7 @@ export interface ConductSample {
   beatSide?: "left" | "right" | null;
   bothVisible?: boolean;
   expr: Point | null;
+  exprSpread?: number;
   /** 这一帧是否**确认**了一个拍点。 */
   ictus: boolean;
   /**
@@ -65,6 +66,7 @@ export class CameraIntentSource implements IntentSource {
   private lastBeatHandAt = -Infinity;
   private lastSampleAt = -Infinity;
   private readonly liveScoring: boolean;
+  readonly fixedRoles: boolean;
   private readonly liveHands?: TeachingHandTracker;
   private paired = false;
   private lastPairAt = -Infinity;
@@ -74,8 +76,9 @@ export class CameraIntentSource implements IntentSource {
   readonly teachingHands?: TeachingHands;
   private readonly hands?: TeachingHandTracker;
 
-  constructor(opts: { swapHands?: boolean; teachingHands?: TeachingHands; liveScoring?: boolean; dualBeat?: boolean } = {}) {
+  constructor(opts: { fixedRoles?: boolean; swapHands?: boolean; teachingHands?: TeachingHands; liveScoring?: boolean; dualBeat?: boolean } = {}) {
     this.teachingHands = opts.teachingHands;
+    this.fixedRoles = !!opts.fixedRoles;
     this.liveScoring = !!opts.liveScoring;
     if (opts.teachingHands) this.hands = new TeachingHandTracker(opts.teachingHands);
     else if (this.liveScoring) {
@@ -92,7 +95,7 @@ export class CameraIntentSource implements IntentSource {
   }
 
   private get strictHands(): boolean {
-    return this.teachingHands === "left" || this.teachingHands === "both";
+    return this.fixedRoles || this.teachingHands === "left" || this.teachingHands === "both";
   }
 
   get disconnected(): boolean {
@@ -157,6 +160,13 @@ export class CameraIntentSource implements IntentSource {
   swapCalibration(): void {
     if (!this.strictHands || this.calibration !== "ready") return;
     this.hands?.swapDirection();
+    this.resetMotion();
+  }
+
+  // 只纠正相机给出的左右标签，打拍的职责始终在实际右手。
+  correctLabels() {
+    if (!this.fixedRoles) return;
+    this.liveHands?.swapDirection();
     this.resetMotion();
   }
 
@@ -245,7 +255,7 @@ export class CameraIntentSource implements IntentSource {
     // 两个近乎重合的检测框无法可靠区分左右手。沿用短暂遮挡的处理，不给同一掌记两次。
     const first = calibrated.left ?? calibrated.right;
     const second = calibrated.duplicate ?? (calibrated.left ? calibrated.right : null);
-    if (this.duo && first && second
+    if ((this.duo || this.fixedRoles) && first && second
       && Math.hypot(first.x - second.x, first.y - second.y) < SEPARATE_PALMS) {
       calibrated = { t: raw.t, capturedAt: raw.capturedAt, left: null, right: null };
     }
@@ -287,7 +297,7 @@ export class CameraIntentSource implements IntentSource {
     // 一只手都没看到时不产出意图 —— 让 useConductor 的「无数据」检测接管，
     // 而不是喂一串空意图把音量悄悄压下去。
     // 双手跟练显式记录遮挡，评分可跳过缺失区间。
-    if (!this.strictHands && !side) return;
+    if (!side && (!this.strictHands || (this.fixedRoles && !frame.left))) return;
     // 有采样时间时扣除摄像头排队延迟，预览超时仍以收到帧的时间计算。
     const t = this.sampleTime(frame);
     const intent = this.model.read(t === frame.t ? frame : { ...frame, t });
@@ -301,11 +311,12 @@ export class CameraIntentSource implements IntentSource {
       const view = this.model.lastView;
       const ictusAt = ictus ? this.model.lastIctusAt : null;
       this.sampleListeners.forEach((cb) =>
-        cb({ t, intent, beat: view.beat, beatSide: side, expr: view.expr, bothVisible: !!(frame.left && frame.right), ictus, ictusAt }),
+        cb({ t, intent, beat: view.beat, beatSide: side, expr: view.expr, exprSpread: frame[secondary]?.spread,
+          bothVisible: !!(frame.left && frame.right), ictus, ictusAt }),
       );
     }
     // 现场由 onSample 计算音乐速度。同一帧回写音频，避免再落后一帧。
-    if (this.liveScoring) this.listeners.forEach((cb) => cb(intent));
+    if (this.liveScoring && (!this.fixedRoles || side)) this.listeners.forEach((cb) => cb(intent));
   };
 
   stop(): void {

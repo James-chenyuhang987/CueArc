@@ -12,9 +12,9 @@ import {
   TeachIcon,
   TrainIcon,
 } from "../icons";
-import { ExperienceTutorial } from "../ExperienceTutorial/ExperienceTutorial";
+import { ExperienceTutorial, LiveLauncher } from "../ExperienceTutorial/ExperienceTutorial";
 import { Logo } from "../Logo";
-import { appVersion, buildRevision, staticSite } from "../../lib/site";
+import { appVersion, buildRevision } from "../../lib/site";
 import { useModelMonitor } from "../../lib/modelDownload";
 import styles from "./Sidebar.module.css";
 
@@ -173,7 +173,7 @@ export function Sidebar() {
             ))}
             {navSection === "perform" && <>
               <ExperienceTutorial sidebar />
-              {staticSite && renderItem({ id: "concert", label: "现场指挥", icon: PerformIcon })}
+              <LiveLauncher />
             </>}
           </div>
         </>

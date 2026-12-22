@@ -53,7 +53,7 @@ export function HomePage() {
             </button>
             <ExperienceTutorial />
             {staticSite && <button type="button" className={styles.concert}
-              onClick={() => setActivePage("concert")}>现场指挥 · 3/4 拍</button>}
+              onClick={() => setActivePage("concert")}>八小节圆舞曲 · 3/4 拍</button>}
           </div>
         </div>
 

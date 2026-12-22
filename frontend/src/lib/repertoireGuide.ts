@@ -1,3 +1,4 @@
+import { trianaSections } from "./triana";
 import type { FormationSection, SectionShape } from "./api";
 import { meterPosition, type MeterTimeline } from "./meter";
 
@@ -18,6 +19,7 @@ const phrases: Record<string, Phrase[]> = {
 
 export function scoreSections(timeline: MeterTimeline): FormationSection[] | undefined {
   const { excerpt, spans: [span] } = timeline;
+  if (excerpt?.id === "triana") return trianaSections;
   if (!excerpt || !phrases[excerpt.id]) return;
   const at = ([bar, beat]: Phrase) => excerpt.start + (bar - 1) * span.barSeconds + (beat - 1) * span.unitSeconds;
   const list = phrases[excerpt.id];
@@ -45,7 +47,10 @@ export function guideFrame(timeline: MeterTimeline, seconds: number) {
   const serial = position.serial - (before ? position.span.meter : 0);
   const remaining = excerpt ? excerpt.first - serial : 0;
   const last = phase === "play" && serial === excerpt?.last;
-  const bar = excerpt && phase === "play" ? Math.floor((serial - excerpt.first) / position.span.meter) + 1 : 0;
+  // 图里纳每小节时长相同，但挥数随换拍改变。
+  const bar = !excerpt || phase !== "play" ? 0 : excerpt.id === "triana"
+    ? Math.floor((position.seconds + 1e-8) / position.span.barSeconds) + 1
+    : Math.floor((serial - excerpt.first) / position.span.meter) + 1;
   // 最后一挥需要小幅回弹才能确认腕部转折。停在回弹上行段，不再指向下一拍。
   const beat = last ? Math.min(position.beat, position.pulse.beat + .32) : position.beat;
   return { position, phase, remaining, last, bar, serial, beat };

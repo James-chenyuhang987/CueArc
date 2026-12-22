@@ -1,3 +1,4 @@
+import type { CrescendoResult } from "./triana";
 import { meterPosition, type MeterTimeline } from "./meter";
 import { lessonPointAt } from "./teaching/wristPatterns";
 import { liveConfirmationMs } from "./camera/ictusDetector";
@@ -36,6 +37,14 @@ export function performanceFeedback({ counts, reasons }: ConductStats) {
       : reasons[first] + " 次" + (first === "向内收" || first === "向外带" ? "方向相反" : first) + "。" + corrections[first];
   }
   return { total, score, advice };
+}
+
+export function liveScore({ counts }: ConductStats, crescendo: CrescendoResult | null) {
+  const { perfect, hit, miss } = counts;
+  const right = Math.round((perfect * 100 + hit * 85) / Math.max(1, perfect + hit + miss));
+  // 提前结束时不把还未演奏的渐强段当成失误。
+  const score = crescendo ? Math.round(.9 * right + .1 * crescendo.score) : right;
+  return { right, score };
 }
 
 export interface ExpressionResult {
@@ -152,6 +161,12 @@ export class ConductJudge {
 
   constructor(private timeline: MeterTimeline, private camera: boolean) {}
 
+  private tolerance(length: number, rate: number) {
+    if (this.timeline.excerpt?.id !== "triana") return windows(length, rate);
+    const ms = length * 1000 / rate;
+    return { perfect: Math.min(145, ms * .32), hit: Math.min(245, ms * .49) };
+  }
+
   pause() {
     this.next = null;
     this.path = [];
@@ -263,7 +278,7 @@ export class ConductJudge {
       || (excerpt && stroke && stroke.seconds >= excerpt.release))) target = null;
     if (target && stroke && target.serial > 0 && stroke.seconds < target.at
       && !targetAt(this.timeline, target.serial - 1).gradeable
-      && (target.at - stroke.seconds) * 1000 / stroke.rate > windows(target.length, stroke.rate).hit + EPS_MS) {
+      && (target.at - stroke.seconds) * 1000 / stroke.rate > this.tolerance(target.length, stroke.rate).hit + EPS_MS) {
       // 预备段内尚未到新拍的可命中窗口。不能抢先消耗下一拍。
       target = null;
     }
@@ -273,7 +288,7 @@ export class ConductJudge {
       const late = (frame.seconds - due.at) * 1000 / frame.rate;
       // 保留摄像头原有的 320 ms 容差。慢拍回弹更迟，至少等过检测器的回看窗口。
       const confirmation = Math.max(320, liveConfirmationMs(60000 / due.info.pulseBpm));
-      const deadline = windows(due.length, frame.rate).hit + (this.camera ? confirmation : 30);
+      const deadline = this.tolerance(due.length, frame.rate).hit + (this.camera ? confirmation : 30);
       if (target ? due.serial >= target.serial : late <= deadline) break;
       if (due.gradeable) {
         this.correction = 0;
@@ -286,10 +301,10 @@ export class ConductJudge {
 
     if (!target || !stroke || !target.gradeable || target.serial <= this.settled) return results;
     const offset = (stroke.seconds - target.at) * 1000 / stroke.rate;
-    const window = windows(target.length, stroke.rate);
+    const window = this.tolerance(target.length, stroke.rate);
     if (stroke.seconds < (this.timeline.excerpt?.start ?? 0) && offset < -window.hit - EPS_MS) return results;
     this.lastGesture = stroke.t;
-    this.followTempo(target, stroke);
+    if (excerpt?.id !== "triana") this.followTempo(target, stroke);
     this.omissions = 0;
     this.next = target.serial + 1;
     const direction = this.directionHint(target, stroke);

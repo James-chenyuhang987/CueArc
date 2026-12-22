@@ -128,3 +128,9 @@
   .pair h3 { font-size: 11px; }
   .pair p { font-size: 10px; line-height: 1.35; }
 }
+
+.breakdown {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between;
+  font-size: 13px; color: #bce6ff; margin-bottom: 9px;
+}
+.breakdown b:last-child { color: #e0c0ff; }

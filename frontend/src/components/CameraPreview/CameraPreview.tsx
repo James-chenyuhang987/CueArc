@@ -70,7 +70,7 @@ export function CameraPreview({
        切过去之后这块 canvas 会保持上一套主题的颜色直到下次重挂。 */
     const strict = source.teachingHands === "both" || source.teachingHands === "left";
     const leftOnly = source.teachingHands === "left";
-    const beatColors = source.teachingHands || dualBeat ? TRAIL_STYLES.comet : undefined;
+    const beatColors = source.fixedRoles || source.teachingHands || dualBeat ? TRAIL_STYLES.comet : undefined;
     const readColors = () => ({
       expr: cssVar("--expr", "#6fd6c4"),
     });
@@ -213,7 +213,7 @@ export function CameraPreview({
       if (dualBeat) {
         drawLeft(ctx, now, w, h, reduced, exprHand ? "left" : null, t,
           exprHand ? { x: 1 - exprHand.x, y: exprHand.y, t } : null, source.beatTime("left"));
-      } else if (strict) {
+      } else if (strict || source.fixedRoles) {
         if (exprHand && frame) {
           if (exprHand === raw?.left || exprHand === raw?.right) {
             pushTrail(exprTrail, { x: 1 - exprHand.x, y: exprHand.y, t: frame.t });

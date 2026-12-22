@@ -1,5 +1,14 @@
 # 曲目素材
 
+## 现场指挥 · 图里纳《罗西奥的游行》Op. 9
+
+第一乐章《特里亚纳的节庆》（Triana en fiesta）。按 [西布利音乐图书馆藏本](https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=15452) 的 [管弦乐总谱](https://ks15.imslp.org/files/imglnks/usimg/d/d9/IMSLP112933-SIBLEY1802.15886.c570-39087009477490score.pdf#page=3) 手工编写教学缩编。参考 Rouart, Lerolle & Cie 1913 年版印刷页 1–6，页首乐章名为 *Triana en fête*。六页分别从第 1、6、13、20、32、39 小节开始。
+
+- 选取正式起奏至第 44 小节第一拍，保留句尾余音，在下一句双簧管独奏前结束。为便于换拍练习，统一用四分音符每分钟 165 拍，第 18–19 小节的 Cédez 以弱奏和缩短收音处理。正式音频 48 秒，另在画面中预备一小节。
+- 按首页谱下注释保持八分音符等长。第 1–5 小节依次为 3/4、6/8、3/4、6/8、3/4，之后保持三拍。第 15 小节有短渐强示范，第 32–33 小节的 *cresc. molto* 是计分挑战，第 34 小节进入强奏。
+- [多轨 MIDI](../../frontend/public/assets/triana/triana.mid) 与 [14 条单声道 FLAC 分轨](../../frontend/public/assets/triana/) 同源。合并了同族加倍和部分内声部，简化装饰音、奏法和配器。使用项目自带的 FluidR3_GM 精简音源，中提琴、大管、低音提琴等使用库内替代音色，竖琴用拨弦合成。未取用演出录音或第三方 MIDI。
+- 在项目根目录用已安装后端依赖的 Python 运行 `python -m scripts.render_triana`，从[制谱脚本](../../scripts/render_triana.py)重新生成 MIDI、音频及[前端拍号和分轨信息](../../frontend/src/lib/triana.json)。日常指挥不需要运行脚本或联网。
+
 ## 管乐团曲目 ·《华盛顿邮报进行曲》
 
 约翰·菲利普·苏萨（John Philip Sousa）作于 1889 年。曲子是 6/8 拍，每小节挥两拍。可以一边听录音，一边看第 4 页开始的指挥总谱。[试听 MP3，2 分 38 秒](sousa-washington-post.mp3) · [总谱 PDF，19 页](sousa-washington-post-score.pdf)

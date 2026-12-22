@@ -52,6 +52,7 @@ export type PageId =
   | "generate"
   | "browse"
   | "output"
+  | "live"
   | "concert"
   | "models"
   | "train"
@@ -82,6 +83,7 @@ export const PAGE_SECTION: Record<PageId, Section> = {
   generate: "perform",
   browse: "perform",
   output: "perform",
+  live: "perform",
   concert: "perform",
   models: "global",
   train: "global",

@@ -10,7 +10,9 @@ import "./styles/global.css";
 applyTheme(readTheme());
 
 // 分享入口指向明确的页面，不附带本地作品或自动开启摄像头。
-if (staticSite) {
+if (new URLSearchParams(window.location.search).get("page") === "live") {
+  useAppStore.getState().setActivePage("live");
+} else if (staticSite) {
   const page = new URLSearchParams(window.location.search).get("page");
   if (page === "teach" || page === "teach-advanced" || page === "teach-exam" ||
       page === "file" || page === "concert" || page === "gesture-music") {

@@ -20,6 +20,32 @@ function MusicMark() {
   );
 }
 
+function LauncherContent({ live = false }: { live?: boolean }) {
+  return <>
+    <svg className={styles.rim} aria-hidden="true" width="100%" height="100%">
+      <rect width="100%" height="100%" rx="10" pathLength="100" />
+      <rect width="100%" height="100%" rx="10" pathLength="100" />
+    </svg>
+    {live ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M3 19 19 3M5 21l4-4M3 9a7 7 0 0 1 6-6M6 10a5 5 0 0 1 4-4M14 20a8 8 0 0 0 7-7M14 17a5 5 0 0 0 4-4"
+        stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg> : <MusicMark />}
+    <span>{live ? "现场指挥" : "创作与指挥"}</span>
+    <svg width="13" height="13" viewBox="0 0 14 14" className={styles.arrow} aria-hidden="true">
+      <path d="m5 2 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  </>;
+}
+
+export function LiveLauncher() {
+  const active = useAppStore(s => s.activePage === "live");
+  const setActivePage = useAppStore(s => s.setActivePage);
+  return <button type="button" className={styles.launcher} data-sidebar data-live
+    aria-current={active ? "page" : undefined} title="现场指挥" onClick={() => setActivePage("live")}>
+    <LauncherContent live />
+  </button>;
+}
+
 export function ExperienceTutorial({ sidebar = false }: { sidebar?: boolean }) {
   const [open, setOpen] = useState(false);
   const activePage = useAppStore((s) => s.activePage);
@@ -29,15 +55,7 @@ export function ExperienceTutorial({ sidebar = false }: { sidebar?: boolean }) {
       <button type="button" className={styles.launcher} data-sidebar={sidebar || undefined}
         aria-haspopup="dialog" aria-expanded={open} aria-current={current ? "true" : undefined}
         title="创作与指挥" onClick={() => setOpen(true)}>
-        <svg className={styles.rim} aria-hidden="true" width="100%" height="100%">
-          <rect width="100%" height="100%" rx="10" pathLength="100" />
-          <rect width="100%" height="100%" rx="10" pathLength="100" />
-        </svg>
-        <MusicMark />
-        <span>创作与指挥</span>
-        <svg width="13" height="13" viewBox="0 0 14 14" className={styles.arrow} aria-hidden="true">
-          <path d="m5 2 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        </svg>
+        <LauncherContent />
       </button>
       {open && createPortal(
         <TutorialDialog initialStep={current?.id} onDismiss={() => setOpen(false)} />, document.body,

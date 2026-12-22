@@ -124,7 +124,8 @@ try {
   await button("双手打拍").click();
   assert.equal(await button("双手打拍").getAttribute("aria-pressed"), "true");
   await button("现场指挥").click();
-  await text("八小节圆舞曲").waitFor();
+  await text("特里亚纳的节庆").waitFor();
+  await button("开始指挥").waitFor();
   await button("手势作曲").click();
   await button("开始关卡").waitFor();
   await button("设置").click();
