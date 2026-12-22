@@ -11,6 +11,9 @@ import { BUILT_IN_PLUGINS, usePluginStore } from "../../lib/plugins";
 import { appVersion, buildRevision, downloadsUrl, staticSite } from "../../lib/site";
 import { THEMES } from "../../lib/theme";
 import { useAppStore } from "../../state/store";
+import { useDesktopUpdates } from "../../lib/desktopUpdates";
+import { useModelDownload } from "../../lib/modelDownload";
+import { hardwareText, qualitySummary } from "../../lib/quality";
 import styles from "./SettingsPage.module.css";
 
 /**
@@ -71,6 +74,61 @@ function serviceOrigin(address: string) {
   }
 }
 
+function DeviceSettings() {
+  const { state, message, failed, run } = useDesktopUpdates();
+  const updates = window.cuearcUpdates;
+  const health = useAppStore(s => s.health);
+  const info = useModelDownload(s => s.info);
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const [error, setError] = useState(false);
+  const quality = async (enabled: boolean) => {
+    setSaving(enabled);
+    setError(false);
+    try {
+      await api.setScorePrefs({ auto_quality: enabled });
+      await useAppStore.getState().refreshHealth();
+    } catch { setError(true); }
+    finally { setSaving(null); }
+  };
+  const busy = state?.phase === "checking" || state?.phase === "downloading";
+  const ready = state?.phase === "ready";
+  const pending = useAppStore(s => s.pendingInstruments.size > 0) || info?.running;
+  return <Section title="设备与更新">
+    <Card title="自动选择创作模式" note={info ? hardwareText(info) : "正在检测设备…"}>
+      <div className={styles.summary}>{health?.auto_quality === false ?
+        "新建项目默认使用标准模式。" : qualitySummary(info, health)}</div>
+      <div className={styles.cardFoot}>
+        <label className={styles.pluginToggle}>
+          <input type="checkbox" role="switch" aria-label="优先使用最高可用配置" checked={saving ?? (health?.auto_quality !== false)}
+            disabled={saving !== null || !health} onChange={e => void quality(e.target.checked)} />
+          优先使用最高可用配置
+        </label>
+        <Button onClick={() => useAppStore.getState().setActivePage("models")}>查看配置</Button>
+      </div>
+      {error && <p className={styles.errorNote}>设置未保存，请重试。</p>}
+    </Card>
+    {updates ? <Card title="自动更新" note="启动时和每 6 小时检查正式版，后台下载并在正常退出时安装。">
+      <div className={styles.summary} role="status">
+        {message}
+        {state?.phase === "current" && !!state.checked && <small>上次检查 {new Date(state.checked).toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit"})}</small>}
+        {(failed || state?.phase === "error") && <a href={downloadsUrl} target="_blank" rel="noreferrer">手动下载 ↗</a>}
+      </div>
+      <div className={styles.cardFoot}>
+        <label className={styles.pluginToggle}>
+          <input type="checkbox" role="switch" aria-label="自动更新" checked={state?.automatic ?? true}
+            disabled={!state} onChange={e => run(updates.toggle(e.target.checked))} />
+          {state?.automatic === false ? "已关闭" : "已开启"}
+        </label>
+        {ready ? <Button disabled={pending} variant="primary" onClick={() => run(updates.restart())}>
+          {pending ? "任务进行中" : "更新并重启"}</Button> :
+          <Button disabled={busy} onClick={() => run(updates.check())}>{state?.automatic ? "检查更新" : "检查并下载"}</Button>}
+      </div>
+    </Card> : <Card title="版本更新" note="当前从本机源码启动。构建更新后会提示刷新，桌面应用可自动下载安装新版本。">
+      <a href={downloadsUrl} target="_blank" rel="noreferrer">查看桌面版 ↗</a>
+    </Card>}
+  </Section>;
+}
+
 export function SettingsPage() {
   const conductMode = useAppStore((s) => s.conductMode);
   const setConductMode = useAppStore((s) => s.setConductMode);
@@ -83,6 +141,7 @@ export function SettingsPage() {
     <div>
       <PageHeader eyebrow="CueArc" title="设置" meta={<span className="mono-chip">{staticSite ? "网页版" : "桌面版"} · {appVersion}{buildRevision && ` · ${buildRevision}`}</span>} />
       <div className={styles.body}>
+        {!staticSite && <DeviceSettings />}
         <Section title="外观">
           <Card title="主题">
             <div className={styles.optionList}>

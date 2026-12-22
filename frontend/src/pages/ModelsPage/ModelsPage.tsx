@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "../../components/Button/Button";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { DownloadIcon } from "../../components/icons";
+import { hardwareText, qualitySummary, lmSize } from "../../lib/quality";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { percent, useModelDownload, useProjectDraft } from "../../lib/modelDownload";
 import { downloadsUrl, staticSite } from "../../lib/site";
@@ -43,6 +44,8 @@ export function ModelsPage() {
   const { health, status, refreshHealth } = useGenerationHealth();
   const { info, busy, error, request } = useModelDownload();
   const [confirm, setConfirm] = useState(false);
+  const [full, setFull] = useState<boolean | null>(null);
+  const [boostConfirm, setBoostConfirm] = useState(false);
   const [checking, setChecking] = useState(false);
   const navigate = useAppStore(s => s.setActivePage);
   const backToProject = useAppStore(s => s.navHistory[s.navHistory.length - 1]?.page === "generate" && s.project?.generation_mode === "multitrack");
@@ -54,7 +57,8 @@ export function ModelsPage() {
   const refresh = async (start = false) => {
     setChecking(true);
     setConfirm(false);
-    try { await Promise.all([request("check"), refreshHealth(start ? "acestep" : undefined)]); }
+    setBoostConfirm(false);
+    try { await Promise.all([request("refresh"), refreshHealth(start ? "acestep" : undefined)]); }
     finally { setChecking(false); }
   };
   const ready = status.local && status.ready;
@@ -63,9 +67,16 @@ export function ModelsPage() {
   const model = (ready && health?.acestep_model) || info?.model;
   const variant = model ? model.replace(/^acestep-v15-/i, "").replace(/^./, c => c.toUpperCase()) : "Turbo";
   const lowSpace = !!info && info.available !== null && info.available < info.required;
-  const running = info?.running;
+  const boost = info?.boost;
+  const boostActive = info?.boost_job && info.running;
+  const showBoost = info?.installed && info.enabled && boost && info.device?.profile === "4B" && (boostActive || lmSize(health?.acestep_lm) !== "4B");
+  const running = info?.running && !boostActive;
   const pending = info?.partial && !installed;
   const enabled = info?.enabled;
+  const offerFull = !!info?.enabled && !installed && info.device?.profile === "4B" && !!info.boost_bytes;
+  const fitsFull = offerFull && info.available !== null && info.available >= info.required + (info.boost_bytes ?? 0);
+  const withBoost = offerFull && (running ? info.include_boost : fitsFull && (full ?? (health?.auto_quality !== false)));
+  const extra = withBoost ? info?.boost_bytes ?? 0 : 0;
   const loading = status.state === "starting";
   const label = staticSite ? "桌面版可用" : running ? "安装中" :
     ready ? "已就绪" : loading ? "启动中" : installed ? "已安装" : !info ? (error ? "检测失败" : "检测中") :
@@ -83,7 +94,7 @@ export function ModelsPage() {
     !enabled ? (!info.platform ? "这台电脑暂不支持自动安装，可以直接用标准模式。" :
       "当前使用外部服务或已关闭自动启动。可继续用标准模式。") :
     lowSpace ? "可用空间不足，释放空间后请重新检测。" :
-    confirm ? "将联网下载模型、Python 和依赖，并安装在本机用户目录。" :
+    confirm ? (withBoost ? "将联网安装 ACE-Step、4B 和运行环境，分两步下载。" : "将联网安装 ACE-Step 和运行环境。") :
     info.platform === "mac" ? "适用于 Apple 芯片 Mac。自动安装运行环境，支持断点续传。" :
       "建议使用 NVIDIA 显卡。自动安装运行环境，支持断点续传。";
 
@@ -120,26 +131,34 @@ export function ModelsPage() {
           </div>
         </div>
         <div className={styles.details}>
+          {!staticSite && info && <div className={styles.device}>
+            <strong>{hardwareText(info)}</strong><span>{qualitySummary(info, health)}</span>
+          </div>}
           {!staticSite && info && <dl>
             {installed ? <>
               <div><dt>音乐模型</dt><dd>{variant}</dd></div>
               <div><dt>运行环境</dt><dd>{info.installed ? "已安装" : "外部服务"}</dd></div>
               <div><dt>生成服务</dt><dd>{ready ? "已连接" : loading ? "启动中" : "未连接"}</dd></div>
             </> : <>
-              <div><dt>模型大小</dt><dd>{space(info.total)}</dd></div>
-              <div><dt>{pending ? "还需预留" : "建议预留"}</dt><dd>{space(info.required)}</dd></div>
+              <div><dt>模型大小</dt><dd>{space(info.total + extra)}</dd></div>
+              <div><dt>{pending ? "还需预留" : "建议预留"}</dt><dd>{space(info.required + extra)}</dd></div>
               <div><dt>可用空间</dt><dd className={lowSpace ? styles.warn : ""}>{space(info.available)}</dd></div>
             </>}
           </dl>}
+          {offerFull && !running && <label className={styles.include}>
+            <input type="checkbox" checked={!!withBoost} disabled={!fitsFull}
+              onChange={e => { setFull(e.target.checked); setConfirm(false); }} />
+            同时安装 4B 音乐语言模型 · {fitsFull ? "推荐" : "可用空间不足"}（额外 {space(info.boost_bytes ?? 0)}）
+          </label>}
           {info && !installed && (running || pending) && <div className={styles.transfer}>
-            <p><span>{running ? progress : info.error ? "下载中断" : "已暂停"}</span>
+            <p><span>{running ? (withBoost ? "1 / 2 · " : "") + progress : info.error ? "下载中断" : "已暂停"}</span>
               <span>{space(info.downloaded)} / {space(info.total)} · {percent(info)}%</span></p>
             <progress aria-label="模型文件下载进度" max={100} value={percent(info)} />
           </div>}
           <div className={styles.actions}>
             <div>
               <p>{hint}</p>
-              {!!(error || info?.error) && <p role="alert" className={styles.warn}>{error || info?.error}</p>}
+              {!!(error || info?.error) && !info?.boost_job && <p role="alert" className={styles.warn}>{error || info?.error}</p>}
             </div>
             {staticSite ? <a href={downloadsUrl} target="_blank" rel="noreferrer">下载桌面版 ↗</a> :
               running ? <Button disabled={busy} onClick={() => void request("pause")}>暂停安装</Button> :
@@ -153,13 +172,41 @@ export function ModelsPage() {
                 <Button variant="primary" disabled={checking || busy || !health} onClick={() => {
                   if (!confirm) return setConfirm(true);
                   setConfirm(false);
-                  void request("start");
+                  void request(withBoost ? "full" : "start");
                 }}>
                   <DownloadIcon size={17} />
                   {busy ? "正在处理…" : confirm ? "确认下载" : info?.error ? "重试安装" : pending ? "继续安装" : "下载并安装"}
                 </Button>
               </>}
           </div>
+          {showBoost && <div className={styles.boost}>
+            <div className={styles.actions}>
+              <div>
+                <strong>4B 音乐语言模型 <small>设备支持</small></strong>
+                <p>{boost.installed ? (lmSize(info.next_lm) !== "4B" ? "已安装，当前配置已关闭音乐语言模型。" :
+                  ready ? "已安装。下次启动本机模型时启用，正在运行的服务保持不变。" : "已安装，下次加载时自动使用。") :
+                  boost.conflict ? "发现其他版本的 4B 文件，已保留原目录。" :
+                  boostActive ? (info.include_boost ? "2 / 2 · 正在安装 4B 音乐语言模型。" : "正在安装，当前模型仍可使用。") :
+                  boost.available !== null && boost.available < boost.required ? "磁盘空间不足，需预留 " + space(boost.required) :
+                  boostConfirm ? "确认联网下载 " + space(boost.total) + "？下次启动本机模型时启用。" :
+                  "增强乐句编排 · 额外下载 " + space(boost.total) + " · 需预留 " + space(boost.required)}</p>
+                {info.boost_job && (error || info.error) && <p className={styles.warn} role="alert">{error || info.error}</p>}
+              </div>
+              {boostActive ? <Button disabled={busy} onClick={() => void request("pause")}>暂停安装</Button> :
+                !boost.installed && !boost.conflict && (boost.available === null || boost.available >= boost.required) && <>
+                  {boostConfirm && <Button disabled={busy} onClick={() => setBoostConfirm(false)}>取消</Button>}
+                  <Button disabled={busy} onClick={() => {
+                    if (!boostConfirm) return setBoostConfirm(true);
+                    setBoostConfirm(false);
+                    void request("boost");
+                  }}>{boostConfirm ? "确认下载 4B" : boost.partial ? "继续下载 4B" : "升级到 4B"}</Button>
+                </>}
+            </div>
+            {(boostActive || boost.partial) && <div className={styles.transfer}>
+              <p>{space(boost.downloaded)} / {space(boost.total)}</p>
+              <progress aria-label="4B 下载进度" max={boost.total} value={boost.downloaded} />
+            </div>}
+          </div>}
         </div>
       </section>
     </div>

@@ -21,6 +21,21 @@ APP_ROOT = (
     else Path(__file__).resolve().parent
 )
 
+# The desktop main process checks release digests, version, bundle ID and code signature first.
+# Swap on one volume, so a power loss cannot leave a gap at the application path.
+if sys.platform == "darwin" and getattr(sys, "frozen", False) and sys.argv[1:2] == ["--cuearc-swap"]:
+    import ctypes
+    active = APP_ROOT.parents[3]
+    candidate = Path(sys.argv[2]).resolve()
+    if (active.suffix != ".app" or candidate.name != "CueArc.app"
+            or not candidate.parent.name.startswith(".cuearc-update-")
+            or candidate.parent.parent != active.parent or not candidate.is_dir()):
+        raise SystemExit(2)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renamex_np(os.fsencode(candidate), os.fsencode(active), 2) != 0:
+        raise SystemExit(1)
+    raise SystemExit(0)
+
 # 先让 backend 包完成常规 import（含 /api /audio /project-audio 挂载等）
 from backend import app as backend_app  # noqa: E402
 

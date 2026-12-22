@@ -399,6 +399,13 @@ export interface BackendCapabilities {
 }
 
 export interface InstallInfo {
+  device?: { ram: number; gpu: string; vram: number; profile: "standard" | "turbo" | "1.7B" | "4B" };
+  next_lm?: string | null;
+  boost_bytes?: number;
+  include_boost?: boolean;
+  boost_job?: boolean;
+  boost?: { installed: boolean; partial: boolean; conflict: boolean; total: number; downloaded: number;
+    required: number; available: number | null } | null;
   phase: "idle" | "preparing" | "runtime" | "weights" | "checking" | "paused" | "done" | "error";
   running: boolean;
   current: string;
@@ -415,6 +422,8 @@ export interface InstallInfo {
 }
 
 export interface HealthInfo {
+  auto_quality?: boolean;
+  acestep_lm?: string | null;
   acestep_model?: string | null;
   backend: string;
   acestep_api_url: string;
@@ -519,9 +528,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => req<HealthInfo>("/api/health", { cache: "no-store" }),
-  modelStatus: () => req<InstallInfo>("/api/acestep/install", { cache: "no-store" }),
-  installModel: () => req<InstallInfo>("/api/acestep/install", {
-    method: "POST", body: JSON.stringify({ confirmed: true }),
+  modelStatus: (refresh = false) => req<InstallInfo>("/api/acestep/install" + (refresh ? "?refresh=true" : ""), { cache: "no-store" }),
+  installModel: (boost = false, include_boost = false) => req<InstallInfo>("/api/acestep/install", {
+    method: "POST", body: JSON.stringify({ confirmed: true, boost, include_boost }),
   }),
   pauseModel: () => req<InstallInfo>("/api/acestep/install/pause", { method: "POST" }),
   prepareAceStep: () => req<HealthInfo>("/api/acestep/start", { method: "POST" }),
@@ -613,7 +622,7 @@ export const api = {
 
   // ---- 写谱演奏模式：音源与作曲器 ----
   /** 选择在设置页做，落到后端的偏好文件；env 只作为默认值。 */
-  setScorePrefs: (body: { renderer?: string; composer?: string; symbolic_url?: string }) =>
+  setScorePrefs: (body: { auto_quality?: boolean; renderer?: string; composer?: string; symbolic_url?: string }) =>
     req<ScoreStatus>("/api/score/prefs", { method: "POST", body: JSON.stringify(body) }),
 
   /** 蓝图 + 各声部音符，喂「生成」页的钢琴卷帘。非 score 项目会返回 blueprint: null。 */

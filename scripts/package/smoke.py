@@ -42,6 +42,8 @@ def free_port() -> int:
 def test_server(executable: Path, data: Path, *, automatic: bool = False) -> None:
     port = None if automatic else free_port()
     debug_port = free_port()
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "updates.json").write_text('{"automatic":false}', encoding="utf-8")
     env = dict(os.environ, PORT="" if automatic else str(port), CUEARC_DATA_DIR=str(data),
                ACESTEP_API_URL="http://127.0.0.1:1")
     http = build_opener(ProxyHandler({}))
@@ -151,6 +153,9 @@ def mac_install(artifact: str, folder: Path) -> Path:
     finally:
         subprocess.run(["hdiutil", "detach", str(mount)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    # Update only the isolated DMG copy, then run the startup tests against the result.
+    subprocess.run(["node", str(ROOT / "scripts/package/check-mac-update.cjs"),
+                    str(archive), str(app)], check=True, timeout=240)
     return app / "Contents" / "MacOS" / "CueArc"
 
 

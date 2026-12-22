@@ -17,13 +17,15 @@ import zipfile
 import httpx
 
 if __package__:
-    from .ace_assets import REVISION, SOURCE, UV, WEIGHTS
+    from .ace_assets import REVISION, SOURCE, UV, WEIGHTS, LM4_REVISION, LM4_WEIGHTS
 else:
-    from ace_assets import REVISION, SOURCE, UV, WEIGHTS
+    from ace_assets import REVISION, SOURCE, UV, WEIGHTS, LM4_REVISION, LM4_WEIGHTS
 
 logger = logging.getLogger(__name__)
 HUB = f"https://huggingface.co/ACE-Music/Ace-Step1.5/resolve/{REVISION}/"
 TOTAL = sum(size for size, _ in WEIGHTS.values())
+LM4_HUB = f"https://huggingface.co/ACE-Music/acestep-5Hz-lm-4B/resolve/{LM4_REVISION}/"
+LM4_TOTAL = sum(size for size, _ in LM4_WEIGHTS.values())
 MARKER = ".cuearc-installed"
 
 
@@ -183,6 +185,19 @@ async def _run(args, cwd):
                 await proc.wait()
 
 
+def has_boost(root):
+    folder = root / "checkpoints/acestep-5Hz-lm-4B"
+    return all(_size(folder / name) == size for name, (size, _) in LM4_WEIGHTS.items())
+
+
+def _received(folder, manifest):
+    count = 0
+    for name, (size, _) in manifest.items():
+        file = folder / name
+        count += size if _size(file) == size else min(_size(file.with_name(file.name + ".part")), size)
+    return count
+
+
 class ModelInstaller:
     def __init__(self, original):
         self.original = original
@@ -190,6 +205,8 @@ class ModelInstaller:
         self.folder = original.parent / "cuearc-ace-1.5-turbo"
         self.root = self.folder / "engine"
         self.task = None
+        self.boost_root = None
+        self.include_boost = False
         self.phase = "idle"
         self.error = ""
         self.current = ""
@@ -199,10 +216,7 @@ class ModelInstaller:
         return self.task is not None and not self.task.done()
 
     def status(self):
-        done = 0
-        for name, (size, _) in WEIGHTS.items():
-            f = self.root / "checkpoints" / name
-            done += size if _size(f) == size else min(_size(f.with_name(f.name + ".part")), size)
+        done = _received(self.root / "checkpoints", WEIGHTS)
         base = next((p for p in self.folder.parents if p.is_dir()), Path.home())
         try:
             available = shutil.disk_usage(base).free
@@ -211,16 +225,36 @@ class ModelInstaller:
         extra = 5_000_000_000 if self.platform == "mac" else 16_000_000_000
         runtime_ready = interpreter(self.root).is_file() and (self.folder / ".runtime-ready").is_file()
         required = TOTAL - done + (500_000_000 if runtime_ready else extra)
+        if self.boost_root:
+            boost = self.boost_status(self.boost_root)
+            done, available, required = boost["downloaded"], boost["available"], boost["required"]
         return dict(phase=self.phase, running=self.running, error=self.error, current=self.current,
-                    total=TOTAL, downloaded=done, platform=self.platform, available=available,
+                    include_boost=self.include_boost, boost_job=bool(self.boost_root), total=LM4_TOTAL if self.boost_root else TOTAL, downloaded=done, platform=self.platform, available=available,
                     required=required, partial=bool(done or self.folder.is_dir()))
 
-    def start(self):
+    def boost_status(self, root):
+        folder = root / "checkpoints"
+        stage = folder / ".cuearc-4b-partial"
+        installed = has_boost(root)
+        received = LM4_TOTAL if installed else _received(stage, LM4_WEIGHTS)
+        try:
+            available = shutil.disk_usage(folder).free
+        except OSError:
+            available = None
+        return dict(installed=installed, partial=stage.is_dir(), total=LM4_TOTAL,
+                    downloaded=received, required=LM4_TOTAL - received + 500_000_000, available=available,
+                    conflict=not installed and (folder / "acestep-5Hz-lm-4B").exists())
+
+    def start(self, *, boost_root=None, include_boost=False):
         if self.running:
             return
         if not self.platform:
             raise InstallError("这台电脑不支持自动安装，请使用标准模式。")
+        self.boost_root = boost_root
+        self.include_boost = include_boost
         info = self.status()
+        if include_boost:
+            info["required"] += LM4_TOTAL
         if info["available"] is not None and info["available"] < info["required"]:
             raise InstallError("磁盘空间不足，请释放空间后重新检测。")
         self.phase, self.current, self.error = "preparing", "", ""
@@ -237,9 +271,14 @@ class ModelInstaller:
         try:
             self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             with _exclusive(self.folder / "install.lock"):
-                if not complete(self.root):
-                    async with httpx.AsyncClient(follow_redirects=True, timeout=60) as client:
+                async with httpx.AsyncClient(follow_redirects=True, timeout=60) as client:
+                    if self.boost_root:
+                        await self._boost(client, self.boost_root)
+                    elif not complete(self.root):
                         await self._install(client)
+                    if self.include_boost:
+                        self.boost_root = self.root
+                        await self._boost(client, self.root)
                 self.phase = "done"
         except asyncio.CancelledError:
             self.phase = "paused"
@@ -248,6 +287,20 @@ class ModelInstaller:
             self.phase = "error"
             logger.warning("ACE-Step installation interrupted (%s)", type(e).__name__)
             self.error = str(e) if isinstance(e, InstallError) else "安装未完成，请检查网络、文件权限和磁盘空间后重试。"
+
+    async def _boost(self, client, root):
+        # Stage beside the destination. A cancelled enhancement must never break the base model.
+        if has_boost(root):
+            return
+        folder = root / "checkpoints"
+        stage, final = folder / ".cuearc-4b-partial", folder / "acestep-5Hz-lm-4B"
+        if stage.is_symlink() or final.exists():
+            raise InstallError("已有其他版本的 4B 文件，已保留原目录。")
+        self.phase, self.current = "weights", "acestep-5Hz-lm-4B"
+        for name, (size, digest) in LM4_WEIGHTS.items():
+            await _download(client, LM4_HUB + name, stage / name, size, digest)
+        self.phase = "checking"
+        stage.rename(final)
 
     async def _install(self, client):
         self.phase = "runtime"

@@ -83,6 +83,7 @@ class ACEStepGenerator:
 
     def __init__(self, api_url: Optional[str] = None):
         self.loaded_model = ""
+        self.lm_ready = None
         self.api_url = (api_url or ACESTEP_API_URL).rstrip("/")
         # 本机音乐与参考音轨不经系统的 HTTP 代理。
         try:
@@ -133,12 +134,13 @@ class ACEStepGenerator:
         if inference_steps is None:
             inference_steps = (8 if "turbo" in self.loaded_model.lower() and not os.getenv("ACESTEP_INFERENCE_STEPS")
                                else ACESTEP_INFERENCE_STEPS)
+        use_lm = ACESTEP_USE_LM and self.lm_ready is not False
         payload = {
             "task_type": task_type,
             "prompt": prompt,
             "lyrics": _INSTRUMENTAL if instrumental else lyrics,
-            "thinking": ACESTEP_USE_LM,
-            "use_cot_caption": ACESTEP_USE_LM and not instrumental,
+            "thinking": use_lm,
+            "use_cot_caption": use_lm and not instrumental,
             "use_cot_language": False,
             "audio_format": "wav",
             # batch_size 原生默认是 2；这里显式覆盖为 1，是最直接的显存/算力节省点。
@@ -151,7 +153,7 @@ class ACEStepGenerator:
         if instrumental:
             # API 未指定演唱语言时默认英语。保留 5Hz LM 编曲，禁止改写器乐提示。
             payload["vocal_language"] = "unknown"
-            if ACESTEP_USE_LM:
+            if use_lm:
                 payload["lm_negative_prompt"] = _UNWANTED_SOUNDS
         if instruction:
             payload["instruction"] = instruction
@@ -306,6 +308,7 @@ class ACEStepGenerator:
             if (isinstance(data, dict) and body.get("code", 200) == 200
                     and data.get("status") == "ok" and data.get("service") == "ACE-Step API"):
                 self.loaded_model = str(data.get("loaded_model") or "")
+                self.lm_ready = data.get("llm_initialized")
                 return data
         except (httpx.HTTPError, httpx.InvalidURL, ValueError):
             pass

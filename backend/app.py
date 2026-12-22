@@ -191,12 +191,15 @@ async def health():
 
 
 @app.get("/api/acestep/install")
-async def installation_status():
+async def installation_status(refresh: bool = False):
+    await local_acestep.detect(refresh)
     return local_acestep.install_info()
 
 
 class InstallRequest(BaseModel, extra="forbid"):
     confirmed: bool = Field(default=False, strict=True)
+    boost: bool = Field(default=False, strict=True)
+    include_boost: bool = Field(default=False, strict=True)
 
 
 @app.post("/api/acestep/install")
@@ -206,11 +209,22 @@ async def install_acestep(req: InstallRequest):
     info = local_acestep.install_info()
     if not info["enabled"]:
         raise HTTPException(409, "当前系统或服务配置不支持自动安装。")
-    if not info["installed"]:
-        try:
+    try:
+        if req.include_boost:
+            device = await local_acestep.detect()
+            if device["profile"] != "4B" or info["installed"] or req.boost:
+                raise HTTPException(409, "配置已变化，请重新检测后选择安装内容。")
+            local_acestep.installer.start(include_boost=True)
+        elif req.boost:
+            device = await local_acestep.detect()
+            if device["profile"] != "4B" or not info["installed"]:
+                raise HTTPException(409, "请先检查设备并安装 ACE-Step 主模型。")
+            if not info["boost"]["installed"]:
+                local_acestep.installer.start(boost_root=local_acestep._active_root())
+        elif not info["installed"]:
             local_acestep.installer.start()
-        except ace_install.InstallError as exc:
-            raise HTTPException(409, str(exc)) from exc
+    except ace_install.InstallError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return local_acestep.install_info()
 
 
@@ -253,6 +267,8 @@ async def _health(*, start: bool = False):
         "synth_fallback_enabled": ALLOW_SYNTH_FALLBACK,
         "acestep_state": ace_state,
         "acestep_model": ace_status.get("loaded_model"),
+        "acestep_lm": ace_status.get("loaded_lm_model") if ace_status.get("llm_initialized") else None,
+        "auto_quality": cfg.load_score_prefs().get("auto_quality", True),
         "generation_backend": GENERATION_BACKEND.strip().lower(),
         "generation_backend_ready": active_ok,
         "capabilities": backend_capabilities(model=ace_status.get("loaded_model")),
@@ -727,6 +743,7 @@ async def agent_chat(req: AgentChatRequest):
 
 class ScorePrefsRequest(BaseModel):
     """「设置」页选的音源与作曲器。auto 表示按可用性自动挑。"""
+    auto_quality: Optional[bool] = None
     renderer: Optional[str] = None
     composer: Optional[str] = None
     """外部符号音乐模型服务地址。空字符串表示清除。"""
@@ -754,7 +771,7 @@ async def set_score_prefs(req: ScorePrefsRequest):
                 status_code=400,
                 detail="只能填本机或局域网地址（localhost / 127.x / 10.x / 192.168.x / *.local）。"
                        "确实要连公网服务的话，请用 SYMBOLIC_COMPOSER_URL 环境变量启动。")
-    cfg.save_score_prefs(renderer=req.renderer, composer=req.composer, symbolic_url=url)
+    cfg.save_score_prefs(renderer=req.renderer, composer=req.composer, symbolic_url=url, auto_quality=req.auto_quality)
     return {**renderlib.renderer_status(), **composerlib.composer_status()}
 
 

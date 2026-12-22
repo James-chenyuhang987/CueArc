@@ -93,7 +93,8 @@ SCORE_PREFS_PATH = Path(os.environ.get(
 def load_score_prefs() -> dict:
     import json
     try:
-        return json.loads(SCORE_PREFS_PATH.read_text(encoding="utf-8"))
+        prefs = json.loads(SCORE_PREFS_PATH.read_text(encoding="utf-8"))
+        return prefs if isinstance(prefs, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -104,6 +105,8 @@ def save_score_prefs(**fields) -> dict:
     for k in ("renderer", "composer"):
         if fields.get(k) is not None:
             prefs[k] = str(fields[k]).strip().lower()
+    if fields.get("auto_quality") is not None:
+        prefs["auto_quality"] = bool(fields["auto_quality"])
     if fields.get("symbolic_url") is not None:
         prefs["symbolic_url"] = str(fields["symbolic_url"]).strip().rstrip("/")
     SCORE_PREFS_PATH.parent.mkdir(parents=True, exist_ok=True)

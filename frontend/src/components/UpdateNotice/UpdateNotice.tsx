@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { assetUrl, staticSite } from "../../lib/site";
 import { Button } from "../Button/Button";
+import { useAppStore } from "../../state/store";
+import { useDesktopUpdates } from "../../lib/desktopUpdates";
 import styles from "./UpdateNotice.module.css";
 
 const intervalMs = 45_000;
@@ -26,10 +28,13 @@ async function readPublishedEntry(signal: AbortSignal) {
 }
 
 export function UpdateNotice() {
+  const { state, message } = useDesktopUpdates();
+  const page = useAppStore(s => s.activePage);
+  const [dismissed, setDismissed] = useState("");
   const [entry, setEntry] = useState<string | null>(null);
 
   useEffect(() => {
-    if (entry) return;
+    if (entry || window.cuearcUpdates) return;
     const loaded = buildId(document);
     if (!loaded) return;
 
@@ -60,6 +65,13 @@ export function UpdateNotice() {
     };
   }, [entry]);
 
+  if (state?.phase === "ready" && state.version !== dismissed && (page === "home" || page === "models")) {
+    return <aside className={styles.notice} aria-label="CueArc 更新">
+      <span role="status">{message}</span>
+      <Button onClick={() => useAppStore.getState().setActivePage("settings")}>查看更新</Button>
+      <Button onClick={() => setDismissed(state.version)}>稍后</Button>
+    </aside>;
+  }
   if (!entry) return null;
   return (
     <aside className={styles.notice} aria-label="CueArc 更新">

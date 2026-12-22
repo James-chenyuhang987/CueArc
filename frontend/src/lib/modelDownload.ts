@@ -6,10 +6,10 @@ import { staticSite } from "./site";
 import { useAppStore, type PageId } from "../state/store";
 
 // 仅在当前窗口保存未创建的草稿。去下载模型再回来，曲名和时长仍在。
-export const emptyDraft = { name: "", seconds: durationOptions[0].seconds as number, mode: "score" as GenerationMode };
+export const emptyDraft = { name: "", seconds: durationOptions[0].seconds as number, mode: null as GenerationMode | null };
 export const useProjectDraft = create(() => emptyDraft);
 
-type Action = "check" | "start" | "pause";
+type Action = "check" | "refresh" | "start" | "full" | "boost" | "pause";
 type Download = {
   info: InstallInfo | null;
   busy: boolean;
@@ -25,8 +25,8 @@ export const useModelDownload = create<Download>((set, get) => ({
     const id = ++sequence;
     if (action !== "check") set({ busy: true, error: "" });
     try {
-      const info = await (action === "start" ? api.installModel() :
-        action === "pause" ? api.pauseModel() : api.modelStatus());
+      const info = await (action === "start" || action === "boost" || action === "full" ? api.installModel(action === "boost", action === "full") :
+        action === "pause" ? api.pauseModel() : api.modelStatus(action === "refresh"));
       if (id !== sequence) return;
       const installed = info.installed && get().info?.installed === false;
       set({ info, busy: false, error: "" });
@@ -39,7 +39,7 @@ export const useModelDownload = create<Download>((set, get) => ({
 }));
 
 export function percent(info: InstallInfo) {
-  return Math.min(info.installed ? 100 : 99, Math.floor(100 * info.downloaded / info.total));
+  return Math.min(info.phase === "done" ? 100 : 99, Math.floor(100 * info.downloaded / info.total));
 }
 
 // 侧栏常驻，离开下载页也能看到进度。没有任务时只在打开、返回和手动检查时查询。

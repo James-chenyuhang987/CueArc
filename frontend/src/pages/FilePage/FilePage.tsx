@@ -10,6 +10,7 @@ import { api, type GenerationMode, type Project, type RenderProgress, type Reper
 import { composerNames, keyName, rendererNames } from "../../lib/musicLabels";
 import { RenderBar } from "../../components/RenderBar/RenderBar";
 import { emptyDraft, useProjectDraft, useModelDownload } from "../../lib/modelDownload";
+import { qualitySummary, suggestedMode } from "../../lib/quality";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { resumeStep } from "../../lib/projectFlow";
 import { pendingWrites } from "../../lib/projectWrites";
@@ -43,10 +44,11 @@ export function FilePage() {
   const [importing, setImporting] = useState("");
   const [importProgress, setImportProgress] = useState<RenderProgress | null>(null);
 
-  const { name, seconds, mode } = useProjectDraft();
+  const { name, seconds, mode: choice } = useProjectDraft();
   const info = useModelDownload(s => s.info);
   const [durationValid, setDurationValid] = useState(true);
   const { health, status } = useGenerationHealth();
+  const mode = choice ?? (staticSite ? "score" : suggestedMode(health, info));
   const local = !health || status.local;
   const canCreateAI = !local || status.ready || status.state === "idle" || status.state === "starting";
   const needsSetup = mode === "multitrack" && !canCreateAI;
@@ -210,6 +212,14 @@ export function FilePage() {
                   info?.enabled && !info.installed && health ? "需先安装 ACE-Step，曲名和时长会保留。" : status.message}
               </p>
             )}
+            {mode === "multitrack" && !choice && status.ready &&
+              <p className={styles.modeNote}>自动选择 · {qualitySummary(info, health)}</p>}
+            {mode === "score" && !choice && local && health?.auto_quality !== false && info?.enabled && !info.installed &&
+              info.device && info.device.profile !== "standard" && !status.ready && !info.running &&
+              (info.available === null || info.available >= info.required) &&
+              <button type="button" className={styles.upgrade} onClick={() => setActivePage("models")}>
+                这台电脑支持本地 AI · 查看配置 →
+              </button>}
             {mode === "score" && health?.score && (
               <p className={styles.modeNote}>
                 {composerNames[health.score.composer]} · {rendererNames[health.score.renderer]}

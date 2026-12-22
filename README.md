@@ -2,7 +2,7 @@
 
 **用摄像头学指挥，亲手带领一支乐团。** 跟着光点练拍型，示意木管和铜管依次进入，再用渐强、渐弱和收拍完成一段排练。
 
-**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [v1.3.1 发布说明](https://github.com/James-chenyuhang987/CueArc/releases/tag/v1.3.1)
+**[打开网页版](https://james-chenyuhang987.github.io/CueArc/)** · **[下载桌面版](https://github.com/James-chenyuhang987/CueArc-Releases/releases/latest)** · [最新发布说明](https://github.com/James-chenyuhang987/CueArc/releases/latest)
 
 [指挥教学](https://james-chenyuhang987.github.io/CueArc/?page=teach) · [创作乐曲](https://james-chenyuhang987.github.io/CueArc/?page=file) · [指挥关卡](https://james-chenyuhang987.github.io/CueArc/?page=gesture-music) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [使用指南](docs/USER_GUIDE.md) · [开发与配置](docs/DEVELOPMENT.md) · [曲目与总谱](assets/repertoire/README.md)
 
@@ -15,15 +15,17 @@
 | 版本 | 适合做什么 | 需要准备 |
 | --- | --- | --- |
 | 网页版 | 课程、考试、三种关卡、浏览器写谱、多轨试听、单手和双手指挥、WAV 与 MIDI 导出 | 使用现代浏览器，允许摄像头访问。作品保存在当前浏览器，无需密钥。 |
-| 桌面版 | 支持本机项目管理与导出、AI 编曲、ACE-Step 分轨生成、手机配对与指挥 | 下载对应系统的桌面安装包。标准模式开箱即用，v1.4.0 起可在「模型下载」安装 ACE-Step。 |
+| 桌面版 | 支持本机项目管理与导出、AI 编曲、ACE-Step 分轨生成、手机配对与指挥 | 下载对应系统的桌面安装包。标准模式开箱即用，v1.5.0 起支持自动选配置与客户端更新。 |
 
 ## 没有本地 AI 也能用吗？
 
-可以。新建项目默认选择**标准模式**。在「构型」里选配器模板，CueArc 会按乐谱演奏各个声部，可试听、导出 MIDI、用摄像头指挥。无需安装 ACE-Step、配置大语言模型或填写 API 密钥。教学与关卡也可独立使用。
+可以。没有本地 AI 时，新建项目会选择**标准模式**。在「构型」里选配器模板，CueArc 会按乐谱演奏各个声部，可试听、导出 MIDI、用摄像头指挥。无需安装 ACE-Step、配置大语言模型或填写 API 密钥。教学与关卡也可独立使用。
 
-桌面版 v1.4.0 的**本地 AI 模式**可以根据文字生成音轨。打开左栏「模型下载」，已有可用的 ACE-Step 会自动识别。没有安装时，先查看磁盘空间，点「下载并安装」并确认。模型约 10.1 GB，另需运行环境。下载可暂停，返回这里可继续。安装完毕后点「用本地 AI 创作」。Intel Mac 请使用标准模式。
+**本地 AI 模式**可以根据文字生成音轨。v1.5.0 起，新建项目会优先选择本机可用的 ACE-Step。手动选择优先，已有作品保持原样。想默认使用标准模式，可在「设置 → 设备与更新」关闭「优先使用最高可用配置」。
 
-[查看两种创作模式](docs/images/standard-mode.png) · [查看模型下载界面](docs/images/model-download.png) · [支持的平台和安装目录](docs/DEVELOPMENT.md#本地-ace-step)
+在左栏「模型下载」查看本机推荐。基础模型约 10.1 GB，设备和空间足够时会预选额外的 4B 音乐语言模型，合计约 18.5 GB，另需运行环境。确认后才会联网安装，支持暂停和续传。Intel Mac 可直接用标准模式。
+
+[查看两种创作模式](docs/images/standard-mode.png) · [查看模型下载界面](docs/images/model-download.png) · [设备与更新](docs/images/device-updates.png) · [支持的平台和安装目录](docs/DEVELOPMENT.md#本地-ace-step)
 
 ## 在浏览器创作一首 48 秒的乐曲
 
@@ -34,7 +36,7 @@
 
 **找回作品**　用相同浏览器打开「指挥体验」→「已有项目」。清除站点数据会删除作品。网页和桌面各自保存项目。网页版助手按内置课程回答，训练页可预览参数。需要自带模型、手机指挥或完整项目备份时使用桌面版。
 
-**查看版本**　左上角显示版本号。「设置」中可查看发布构建的提交编号。若页面提示有更新，完成当前演奏后点「刷新页面」。
+**查看版本**　左上角显示版本号。「设置」中可查看发布构建的提交编号。桌面应用从 v1.5.0 起默认在启动时和每 6 小时检查正式版，后台下载并校验，正常退出时安装。可在「设置 → 设备与更新」关闭自动更新或立即检查。旧版需先手动升级一次。网页和源码启动器在页面资源变化时提示刷新。
 
 ## 第一次可以怎么玩
 
@@ -86,7 +88,7 @@ bash "打开 CueArc.command"
 
 启动脚本会按需安装前端依赖、构建网页并打开[本机页面](http://127.0.0.1:3000/)。如果 3000 端口被占用，macOS 启动器会改用 3010 至 3019 中的空闲端口，实际地址见终端。保留终端窗口，按 **Control+C** 停止服务。想从桌面启动，可以在 Finder 中给原脚本制作替身并放到桌面。
 
-在 Apple 芯片 Mac 上[安装好 ACE-Step 1.5](docs/DEVELOPMENT.md#本地-ace-step) 后，进入「本地 AI 模式」的生成页会自动加载模型。启动器会优先使用本机已有的 Turbo 模型，缺少 Turbo 时自动回退到 Base。看到「已就绪」即可生成音轨。若检查到 20 GB 以上统一内存且本地有 5Hz LM，启动器会自动启用它来辅助编曲，启动时间会更长一些。低内存设备会继续使用主模型完成生成。
+在 Apple 芯片 Mac 上[安装好 ACE-Step 1.5](docs/DEVELOPMENT.md#本地-ace-step) 后，进入「本地 AI 模式」的生成页会自动加载模型。启动器会优先使用本机已有的 Turbo 模型，缺少 Turbo 时自动回退到 Base。看到「已就绪」即可生成音轨。若有兼容的 5Hz LM，CueArc 会按硬件和本机已有文件选择辅助编曲模型。已运行的服务会继续使用当前型号。
 
 在「创作与指挥 → 文件」先选短乐曲（16 秒）、中乐曲（48 秒）或长乐曲（2 或 3 分钟），再到「构型」安排全曲段落和配器。改时长会按比例移动分界，已有音轨会保留，切回原时长可继续试听。
 

@@ -29,7 +29,7 @@ npm --prefix frontend run dev
 
 | 使用场景 | 设置方法 | 数据流向 |
 | --- | --- | --- |
-| 本地写谱演奏 | 新建项目默认「标准模式」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
+| 本地写谱演奏 | 无可用本地 AI 时默认「标准模式」。在「设置 → 生成」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
 | 本地音频生成 | 在「模型下载」安装 ACE-Step，新建项目选「本地 AI 模式」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
 | 语言模型 | 在「设置 → 生成 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
 | 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。优先用 ffmpeg 转码，也可用支持 MP3 的 libsndfile。天琴模式不支持局部重绘。 |
@@ -46,14 +46,30 @@ npm --prefix frontend run dev
 
 - 左栏「模型下载」读取 `GET /api/acestep/install`。仅当本机用户明确确认后，`POST /api/acestep/install` 才会启动安装。`POST /api/acestep/install/pause` 暂停任务，已下载的模型数据留在本地。再次确认后会校验并续传。
 - [ACE-Step 源码](https://github.com/ACE-Music/ACE-Step-1.5)、[模型文件](https://huggingface.co/ACE-Music/Ace-Step1.5) 和 uv 的版本、长度与校验值见 [ace_assets.py](../backend/ace_assets.py)。模型约 10.1 GB，包含 Turbo、VAE、文本编码器和 5Hz LM。安装器使用 uv 准备 Python 3.11 和锁定的依赖。运行环境需要额外空间，按页面估算预留。
-- 自动安装位置为 `~/.local/share/cuearc/cuearc-ace-1.5-turbo/engine`，安装日志在上一级目录的 `setup.log`。安装器只复用校验通过的文件，不修改已有 ACE-Step 目录。若指定了 `CUEARC_ACESTEP_DIR`，自动安装目录与指定目录并列。
+- 自动安装位置为 `~/.local/share/cuearc/cuearc-ace-1.5-turbo/engine`，安装日志在上一级目录的 `setup.log`。基础安装器只复用校验通过的文件，独立于已有 ACE-Step 目录。若指定了 `CUEARC_ACESTEP_DIR`，自动安装目录与指定目录并列。
 - 检测到已运行的服务时直接使用。默认按服务报告的型号给 Turbo 使用 8 步，Base 使用 64 步。设置 `ACESTEP_INFERENCE_STEPS` 可覆盖。
 
 已有的 Apple 芯片 Mac 安装默认从 `~/.local/share/cuearc/ACE-Step-1.5` 读取 `.venv/bin/acestep-api`，并检查 `checkpoints` 中的 Turbo 或 Base、VAE 和 Qwen3 Embedding 文件。启动器会优先选择 `acestep-v15-turbo`，缺少 Turbo 时自动回退到 `acestep-v15-base`。安装在其他位置时，用 `CUEARC_ACESTEP_DIR` 指向 ACE-Step 根目录。
 
-使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 ACE-Step。默认优先使用 Turbo，缺少 Turbo 时使用 Base，也可以在「设置」中提前启动。Apple 芯片 Mac 检测到 20 GB 以上统一内存和已安装的 5Hz LM 时，会同时初始化 `acestep-5Hz-lm-1.7B` 或 `acestep-5Hz-lm-0.6B`。可以设置 `CUEARC_ACESTEP_INIT_LLM=false` 关闭，或者设置为 `true` 强制开启。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。Windows 和 Linux 使用安装目录中的 Python 启动模型。自定义服务地址或关闭自动启动后，请自行管理模型服务。
+使用本机默认地址 `http://localhost:8001` 或 `http://127.0.0.1:8001` 时，进入分轨生成页会按需调用 [start-acestep.command](../scripts/start-acestep.command) 启动 MPS 版 ACE-Step。默认优先使用 Turbo，缺少 Turbo 时使用 Base，也可以在「设置」中提前启动。CueArc 按设备和已有权重选择 5Hz LM。可以设置 `CUEARC_ACESTEP_INIT_LLM=false` 关闭，或者设置为 `true` 强制开启。退出 CueArc 时只停止由它启动的模型。设置 `CUEARC_ACESTEP_AUTOSTART=0` 可关闭自动启动。Windows 和 Linux 使用安装目录中的 Python 启动模型。自定义服务地址或关闭自动启动后，请自行管理模型服务。
 
 `GET /api/health` 只检查状态。若 `acestep_state` 为 `starting`，等待生成页自动刷新。启动失败时点「重新启动」，本次运行日志在 `~/Library/Logs/CueArc/acestep-managed.log`。日志可能包含提示词，请勿直接分享。端口冲突时请确认 8001 上运行的是 ACE-Step。
+
+### 自动配置
+
+`GET /api/acestep/install?refresh=true` 重新检测本机，普通查询复用上次硬件检测，每次重新读取磁盘和文件状态。`device.profile` 表示推荐上限，`next_lm` 表示下次启动的选择，`/api/health` 的 `acestep_lm` 来自正在运行的服务。新建项目仅自动选择本机默认地址。关闭 `auto_quality` 后新建项目默认写谱，此项与作曲器偏好一起存储。
+
+以下为 CueArc 的推荐条件，容量按 GiB 计算。具体推理能力还受驱动、并发程序和曲长影响。
+
+| 推荐配置 | Apple 芯片统一内存 | Windows / Linux x64 第一张 NVIDIA 显卡 |
+| --- | --- | --- |
+| Turbo 主模型 | ≥ 16 | 显存 ≥ 8 且内存 ≥ 15 |
+| 加载 1.7B | ≥ 20 | 显存 > 12 且内存 ≥ 15 |
+| 优先加载 4B | ≥ 32 | 显存 ≥ 20 且内存 ≥ 30 |
+
+未达到条件或无法检测时优先写谱。已运行并就绪的本机服务可直接使用。缺少对应权重时使用较小的兼容模型或只加载主模型。设备检测不会触发下载。
+
+`POST /api/acestep/install` 需要 `confirmed: true`。首次安装加 `include_boost: true` 会先校验基础包，再下载 [4B](https://huggingface.co/ACE-Music/acestep-5Hz-lm-4B)。已有安装加 `boost: true` 只下载增强包。4B 在当前安装的 `checkpoints/.cuearc-4b-partial` 续传，文件通过校验后统一改名。遇到同名目录保留原文件。Mac 首次完整安装建议预留约 23.5 GB。
 
 ### 纯器乐与音轨降噪
 
@@ -184,7 +200,9 @@ bash scripts/package/assemble.sh
 npm --prefix desktop run package
 ```
 
-发布前同步更新前端版本与 `docs/releases/<标签>.md`。打包测试分别验证指定端口、默认端口被占用时的自动启动，以及再次打开和退出。全部通过后，工作流发布两个架构的 macOS DMG 与 ZIP、Windows 安装程序和 `SHA256SUMS.txt`。独立的 [CueArc-Releases 下载仓库](https://github.com/James-chenyuhang987/CueArc-Releases) 从主仓库同名 Release 取回文件，校验后再发布。
+桌面主进程从 [主仓库正式版](https://github.com/James-chenyuhang987/CueArc/releases/latest) 检查比本机更高的 `vX.Y.Z`。文件名由平台和架构决定。安装前校验 GitHub 资产摘要、`SHA256SUMS.txt` 和本地文件。更新偏好在用户数据目录的 `updates.json`，缓存位于 `updates/`。退出时 macOS 核对应用标识、版本和签名后在同一文件系统交换应用目录，Windows x64 调用 NSIS 静默升级。当前 Mac 包使用临时签名，尚无开发者公证。摘要校验依赖主仓库的发布权限，请妥善管理。源码启动器与 Pages 只提示页面更新。
+
+发布前同步更新桌面和前端版本与 `docs/releases/<标签>.md`。打包测试分别验证指定端口、默认端口被占用时的自动启动，以及再次打开和退出。全部通过后，工作流发布两个架构的 macOS DMG 与 ZIP、Windows 安装程序和 `SHA256SUMS.txt`。独立的 [CueArc-Releases 下载仓库](https://github.com/James-chenyuhang987/CueArc-Releases) 从主仓库同名 Release 取回文件，校验后再发布。
 
 源码版的项目、练习缓存、模型权重、本地证书和密钥目录均由 [Git 忽略规则](../.gitignore) 排除。备份作品请使用应用内的「文件 → 导出」。
 

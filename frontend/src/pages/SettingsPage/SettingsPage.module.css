@@ -351,3 +351,7 @@
   height: 18px;
   accent-color: var(--accent);
 }
+.summary { color: var(--accent); display: flex; align-items: baseline; gap: 8px 18px; flex-wrap: wrap; font-size: 14px; }
+.summary small { color: var(--ink-62); }
+.summary a { color: var(--ink); }
+.cardFoot { flex-wrap: wrap; }

@@ -201,3 +201,4 @@
 .modeNote { margin: 0; color: var(--ink-65); }
 .setup { display: flex; flex-wrap: wrap; gap: 8px; }
 .setup button { flex: 1; padding-inline: 8px; }
+.upgrade { font: inherit; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 3px 0; text-align: left; }

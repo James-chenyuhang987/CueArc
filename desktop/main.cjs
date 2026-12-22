@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, systemPreferences } = require('electron');
 const { spawn } = require('node:child_process');
 const { startService, stopService } = require('./service.cjs');
 const fs = require('node:fs');
@@ -23,6 +23,40 @@ let origin;
 const shutdown = new AbortController();
 let startup;
 let stopped = false;
+let restartForUpdate = false;
+const updates = require('./updates.cjs').createUpdates({
+  data, version: app.getVersion(),
+  notify(state) {
+    if (mainWindow && !mainWindow.isDestroyed() && isLocal(mainWindow.webContents.getURL())) {
+      mainWindow.webContents.send('updates:changed', state);
+    }
+  },
+});
+
+function registerUpdates() {
+  const handle = (name, callback) => ipcMain.handle('updates:' + name, async (event, value) => {
+    if (shutdown.signal.aborted || !mainWindow || mainWindow.isDestroyed() ||
+        event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame ||
+        !isLocal(event.senderFrame.url)) throw new Error('请从 CueArc 主窗口操作。');
+    await callback?.(value);
+    return updates.state();
+  });
+  handle('state');
+  handle('toggle', enabled => updates.toggle(enabled));
+  handle('check', () => { void updates.check(true); });
+  handle('restart', async () => {
+    if (updates.state().phase !== 'ready') return;
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'question', message: '现在更新并重启 CueArc？',
+      detail: '请先保存作品。当前演奏和正在生成的音轨将停止。',
+      buttons: ['稍后', '更新并重启'], defaultId: 0, cancelId: 0,
+    });
+    if (response === 1 && updates.state().phase === 'ready') {
+      restartForUpdate = true;
+      app.quit();
+    }
+  });
+}
 
 function focusWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -146,11 +180,12 @@ function createMenu() {
 
 async function start() {
   configureSecurity();
+  registerUpdates();
   createMenu();
   mainWindow = new BrowserWindow({
     width: 1360, height: 900, minWidth: 800, minHeight: 600,
     title: 'CueArc', backgroundColor: '#0a1428',
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!isLocal(url)) {
@@ -174,6 +209,7 @@ async function start() {
     app.quit();
   });
   if (!shutdown.signal.aborted && !mainWindow.isDestroyed()) await mainWindow.loadURL(origin + '/');
+  if (app.isPackaged && !shutdown.signal.aborted) updates.start();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -188,7 +224,12 @@ if (!app.requestSingleInstanceLock()) {
     if (shutdown.signal.aborted) return;
     shutdown.abort();
     // Also wait for a cancelled startup to release its in-flight child.
-    startup.then(service => stopService(service.child), () => {}).finally(() => {
+    startup.then(service => stopService(service.child), () => {}).then(async () => {
+      const installed = await updates.onQuit(restartForUpdate);
+      if (installed && restartForUpdate && mac) app.relaunch();
+    }).catch(() => {
+      dialog.showErrorBox('CueArc 更新未完成', '请确保应用位于可写目录。下次打开可在「设置」中重试或手动下载。');
+    }).finally(() => {
       stopped = true;
       app.quit();
     });

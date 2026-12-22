@@ -10,9 +10,9 @@ import sys
 import time
 
 if __package__:
-    from . import ace_install
+    from . import ace_install, device_profile
 else:
-    import ace_install
+    import ace_install, device_profile
 
 logger = logging.getLogger(__name__)
 START_TIMEOUT = 180
@@ -63,6 +63,8 @@ class LocalACEStep:
         )
         root = os.getenv("CUEARC_ACESTEP_DIR") or "~/.local/share/cuearc/ACE-Step-1.5"
         self.root = Path(os.path.expanduser(root)).absolute()
+        self.device = None
+        self._probe = asyncio.Lock()
         self.installer = ace_install.ModelInstaller(self.root)
         self.log = (Path.home() / "Library/Logs/CueArc/acestep-managed.log" if self.platform == "mac"
                     else self.root.parent / "acestep-managed.log")
@@ -74,11 +76,24 @@ class LocalACEStep:
     def _active_root(self):
         return self.installer.root if ace_install.complete(self.installer.root) else self.root
 
+    async def detect(self, refresh=False):
+        async with self._probe:
+            if refresh or self.device is None:
+                self.device = await asyncio.to_thread(device_profile.inspect_device, self.platform)
+        return self.device
+
+    def _selected_lm(self, root):
+        profile = (self.device or {}).get("profile", "standard")
+        return device_profile.preferred_lm(profile, root / "checkpoints", ace_install.has_boost(root))
+
     def install_info(self):
         root = self._active_root()
         installed = self._installation() == "idle"
         info = self.installer.status()
         return {**info, "installed": installed, "enabled": self.enabled,
+                "device": self.device, "boost_bytes": ace_install.LM4_TOTAL,
+                "boost": self.installer.boost_status(root) if installed else None,
+                "next_lm": self._selected_lm(root) if installed else None,
                 "model": self._model(root) if installed else None}
 
     def _model(self, root):
@@ -156,8 +171,11 @@ class LocalACEStep:
             env = ace_install._clean_env()
             env.update(CUEARC_ACESTEP_DIR=str(root), CUEARC_ACESTEP_MODEL=model,
                        HF_HUB_OFFLINE="1", ACESTEP_CONFIG_PATH=model)
-            if "CUEARC_ACESTEP_INIT_LLM" in os.environ:
-                env["CUEARC_ACESTEP_INIT_LLM"] = os.environ["CUEARC_ACESTEP_INIT_LLM"]
+            await self.detect()
+            lm = self._selected_lm(root)
+            env["CUEARC_ACESTEP_INIT_LLM"] = "true" if lm else "false"
+            if lm:
+                env["ACESTEP_LM_MODEL_PATH"] = lm
             if self.platform != "windows":
                 import fcntl
                 try:

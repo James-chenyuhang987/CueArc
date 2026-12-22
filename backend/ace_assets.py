@@ -37,3 +37,18 @@ WEIGHTS = {
     "vae/config.json": (425, "14e019904df567f26df750317a70e2bd08f9f8f3c40ff4a24c97d1cd3f20ccd2"),
     "vae/diffusion_pytorch_model.safetensors": (337431388, "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0"),
 }
+
+LM4_REVISION = "0a3ec94b557aea7d508da38b31cfe7341f6ff737"
+LM4_WEIGHTS = {
+    "added_tokens.json": (2217787, "db08b66a515fb5d6acca0b3492d25bb44e0deda6241fc1113ac0679d40558c48"),
+    "chat_template.jinja": (4168, "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"),
+    "config.json": (1562, "211bb68b2d641360526e4654b524e508f4046c1292016c08555bb877bd686d1b"),
+    "merges.txt": (1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"),
+    "model-00001-of-00002.safetensors": (4999914896, "ada9d0d4ff48f112de3f7b82cd4e7d57b4245932657e8b8edc9a5ded6a23b77f"),
+    "model-00002-of-00002.safetensors": (3379239240, "6302100c3577e2f1dbf32573e9b5e6e6b1bea7af101b433c2d3d6280faa8ab68"),
+    "model.safetensors.index.json": (32818, "8a9ec992fbae144ba9b40521f8763a3419546bd7a8864d80b0c3f1e1e3678fcf"),
+    "special_tokens_map.json": (1824199, "76e233bfc357b0b03d7b6e6ba8e799244f358552575a7cdadb78d3d19106b298"),
+    "tokenizer.json": (24321939, "35af56c3f5cb3ea2cc578aa28a8937770981d504f183ac5c8c38baf4bbd4af4d"),
+    "tokenizer_config.json": (14072925, "6cd70cdd89425971794f5235562edcc608b0629a6c4686ae51a8b8c8b8ba5e95"),
+    "vocab.json": (2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"),
+}

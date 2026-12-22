@@ -18,7 +18,12 @@ async function main() {
       await page.close();
     } else {
       const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
-      await button('模型下载').click();
+      if ((await page.evaluate(() => window.cuearcUpdates.state())).automatic !== false) {
+        throw new Error('Desktop update preference was ignored');
+      }
+      await button('设置').click();
+      await page.getByRole('switch', { name: '自动更新' }).waitFor();
+      await page.getByRole('navigation').getByRole('button', { name: '模型下载', exact: true }).click();
       await button('用标准模式创作 →').click();
       if ((await button(/^标准模式/).getAttribute('aria-pressed')) !== 'true') {
         throw new Error('Fresh projects must default to standard mode');
