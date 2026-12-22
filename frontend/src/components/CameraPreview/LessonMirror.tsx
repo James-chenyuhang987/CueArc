@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import type { Lesson } from "../../lib/teaching/curriculum";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
 import { MIRROR_MIN_BEATS, MirrorTake, type MirrorFeedback } from "../../lib/teaching/mirrorFeedback";
 import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
@@ -13,17 +14,24 @@ type Round =
   | { kind: "done"; result: MirrorFeedback | null }
   | { kind: "error"; message: string };
 
+interface Props {
+  bpm: number;
+  hands: Lesson["hands"];
+  assessBeats: boolean;
+  onClose: () => void;
+}
+
 /** Mounted by an explicit click. Samples stay in memory until the round ends. */
-export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: number; onClose: () => void }) {
+export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats, onClose }: Props) {
   const [round, setRound] = useState<Round>({ kind: "opening" });
   const [attempt, setAttempt] = useState(0);
   const [beats, setBeats] = useState(0);
   const finishRef = useRef<() => void>();
   useEffect(() => {
-    const camera = new CameraIntentSource({ teachingHands: "right" });
+    const camera = new CameraIntentSource({ teachingHands: hands });
     const events = new AbortController();
     const { signal } = events;
-    const take = new MirrorTake();
+    const take = assessBeats ? new MirrorTake() : null;
     let muted = false;
     const stop = () => {
       if (signal.aborted) return;
@@ -33,7 +41,7 @@ export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: 
     };
     const finish = () => {
       if (signal.aborted) return;
-      const result = take.finish();
+      const result = take?.finish() ?? null;
       stop();
       setRound({ kind: "done", result });
     };
@@ -43,14 +51,14 @@ export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: 
     };
     const disconnect = (message: string) => {
       if (signal.aborted) return;
-      const result = take.finish();
+      const result = take?.finish() ?? null;
       stop();
       setRound(result ? { kind: "done", result } : { kind: "error", message });
     };
     document.addEventListener("visibilitychange", () => { if (document.hidden) close(); }, { signal });
     window.addEventListener("pagehide", close, { signal });
 
-    camera.onSample(sample => {
+    if (take) camera.onSample(sample => {
       const frame = camera.lastFrame;
       if (muted || !sample.beat || !frame || signal.aborted) return;
       const hand = frame.right ? "right" : "left";
@@ -61,6 +69,8 @@ export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: 
     });
     camera.start().then(() => {
       if (signal.aborted) return;
+      // 对镜只预览左右手，沿用本机已有的方向。正式跟练仍会独立校准。
+      camera.skipCalibration();
       const video = camera.tracker.videoElement;
       const stream = video?.srcObject;
       const track = stream instanceof MediaStream ? stream.getVideoTracks()[0] : null;
@@ -78,7 +88,7 @@ export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: 
       updateMute();
     }).catch(e => disconnect(e instanceof Error ? e.message : "无法开启摄像头。"));
     return stop;
-  }, [attempt, onClose]);
+  }, [attempt, hands, assessBeats, onClose]);
 
   const source = round.kind === "practicing" ? round.source : null;
   useEffect(() => { source?.setBaseBpm(bpm); }, [source, bpm]);
@@ -90,9 +100,10 @@ export const LessonMirror = memo(function LessonMirror({ bpm, onClose }: { bpm: 
         <div className={styles.mirrorActions}>
           <span role={round.kind === "practicing" && round.muted ? "status" : undefined}>
             {round.kind === "practicing" && round.muted ? "摄像头画面已暂停"
+              : !assessBeats ? (hands === "both" ? "双手配合" : hands === "left" ? "左手单练" : "右手打拍") + " · 对照示范，不计分"
               : beats < MIRROR_MIN_BEATS ? `连续打拍 · ${beats} / ${MIRROR_MIN_BEATS} 拍` : `已记录 ${beats} 拍`}
           </span>
-          <button type="button" disabled={!source} onClick={() => finishRef.current?.()}>结束并评分</button>
+          {assessBeats && <button type="button" disabled={!source} onClick={() => finishRef.current?.()}>结束并评分</button>}
         </div>
       </>
     );

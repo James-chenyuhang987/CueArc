@@ -58,7 +58,6 @@ interface Props {
     focusSelection: () => void;
   };
   lesson?: Lesson;
-  independent?: boolean;
   onComplete?: (points: number) => void;
   onScored?: (score: SessionScore | null) => void;
 }
@@ -79,7 +78,7 @@ function handCheck(source: CameraIntentSource): string {
 
 export function PracticeRunner({
   meter, bpm, rubric, piece: preparedPiece = null, targetBars = 8,
-  countInBars = countInBarsFor(meter), exam, lesson, independent = false, onComplete, onScored,
+  countInBars = countInBarsFor(meter), exam, lesson, onComplete, onScored,
 }: Props) {
   const mode = exam ? "exam" : "practice";
   const [phase, setPhase] = useState<Phase>("idle");
@@ -92,7 +91,7 @@ export function PracticeRunner({
   const [roundPiece, setRoundPiece] = useState<PreparedPiece | null>(null);
   const expressive = lesson && lesson.hands !== "right";
   const study = lesson?.study;
-  const [guideOpen, setGuideOpen] = useState(!independent);
+  const [guideOpen, setGuideOpen] = useState(lesson?.id !== "finale");
   const [calibration, setCalibration] = useState<CalibrationStep>("right");
   const [handStatus, setHandStatus] = useState("");
   const [response, setResponse] = useState("");
@@ -362,12 +361,10 @@ export function PracticeRunner({
   const guideBeat = phase === "running" && beat !== null && beat >= 0 ? beat : null;
 
   const calibrating = phase === "calibrate";
-  const previewHeight = expressive
-    ? "min(clamp(220px, 49vh, 510px), max(155px, 100cqw / var(--camera-ratio)))"
-    : "clamp(220px, 49vh, 510px)";
+  const previewHeight = "min(clamp(220px, 49vh, 510px), max(155px, 100cqw / var(--camera-ratio)))";
   const cue = expressive ? "" : study ? guideBeat === null ? "听预备拍" : studyCue(study, guideBeat)
     : lesson ? movementHint(lesson, guideBeat ?? 0, useMeter) : "";
-  const hideGuide = independent && !guideOpen;
+  const hideGuide = !!lesson && !guideOpen;
   const actualTempo = lesson?.id === "tempo-change" && guideBeat !== null
     ? Math.round(demoTempo(guideBeat, lesson.id, meter, bpm)) : useBpm;
   const envProblem = !HandTracker.isSupported()
@@ -397,10 +394,16 @@ export function PracticeRunner({
           </p>
           {phase === "idle" && (
             <p className={styles.briefSub}>
-              {lesson ? lesson.goal : useCountIn > 0 ? `先听 ${useCountIn * useMeter} 声预备拍，下一拍落手。` : "第一拍落手。"}
+              {hideGuide ? "独立指挥 · 听完预备拍，跟着音乐完成全曲。" : lesson ? lesson.goal : useCountIn > 0 ? `先听 ${useCountIn * useMeter} 声预备拍，下一拍落手。` : "第一拍落手。"}
             </p>
           )}
         </div>
+        {lesson && <button type="button" className={styles.guidance}
+          role="switch" aria-checked={guideOpen} title={guideOpen ? "隐藏指导，独立指挥" : "显示指导"}
+          onClick={() => setGuideOpen(open => !open)}>
+          <span aria-hidden="true" />
+          动作指导
+        </button>}
       </div>
 
       {calibrating && <div className={styles.calibration} role="status">
@@ -415,22 +418,23 @@ export function PracticeRunner({
           source={running || calibrating ? sourceRef.current : null}
           swapHands={false}
           quiet={mode === "practice"}
-          showPosture={!!lesson}
+          showPosture={!!lesson && (calibrating || guideOpen)}
           height={lesson && (running || calibrating) ? previewHeight : running ? undefined : 150}
           placeholder={expressive ? "先校准左右手，再听预备拍" : "让打拍手完整入镜"}
         />
 
-        {running && (
+        {running && !hideGuide && (
           <div className={guideOpen ? styles.guide : styles.closedGuide}
+            aria-label="实时指导" role="group"
             data-expression={expressive && guideOpen ? lesson.hands : undefined}>
-            <button
+            {exam && <button
               type="button"
               className={styles.guideToggle}
               aria-expanded={guideOpen}
               onClick={() => setGuideOpen(open => !open)}
             >
-              {!guideOpen ? "显示提示" : expressive ? "左手提示" : study ? "收起提示" : useMeter === 1 ? "一小节打一拍" : `${useMeter}/4 拍型`}
-            </button>
+              {guideOpen ? "隐藏指导" : "显示指导"}
+            </button>}
             {guideOpen && (
               <>
                 {study ? <StudyGuide study={study} beat={guideBeat} /> : lesson?.hands !== "left" &&
@@ -460,7 +464,7 @@ export function PracticeRunner({
           {phase === "running" && (
             <>
               <span className="mono-chip">第 {barsDone + 1} / {useBars} 小节</span>
-              {response && <span className={styles.voice}>{response}</span>}
+              {!hideGuide && response && <span className={styles.voice}>{response}</span>}
               {mode === "exam" && <span className="mono-chip">已识别 {ictusCount} 拍</span>}
             </>
           )}
@@ -488,7 +492,8 @@ export function PracticeRunner({
           }}>取消启动</Button>
         ) : (
           <>
-            <Button variant="primary" onClick={start}>{mode === "exam" ? "重考本曲" : score || feedback || phase === "incomplete" ? "再来一次" : expressive ? "开启摄像头" : "开始跟练"}</Button>
+            <Button variant="primary" onClick={start}>{mode === "exam" ? "重考本曲" : score || feedback || phase === "incomplete" ? "再来一次"
+              : phase === "error" ? "重新启动" : expressive ? "开启摄像头校准" : "开启摄像头跟练"}</Button>
             {exam && <Button onClick={() => {
               setPhase("idle");
               setScore(null);

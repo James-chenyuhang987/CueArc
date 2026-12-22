@@ -1,5 +1,6 @@
 // On a fresh browser profile, exercise the actual /CueArc/ build with no server API.
 import { chromium } from "playwright-core";
+import { checkLessons } from "./check-lessons.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -35,6 +36,8 @@ try {
   await button(/^指挥教学/).click();
   await text("从第一拍开始").waitFor();
   await button("基础教学").waitFor();
+  await checkLessons(page);
+  await page.getByRole("main").getByRole("button", { name: "基础教学", exact: true }).click();
   await page.getByRole("main").getByRole("button", { name: "进阶教学", exact: true }).click();
   await text("从六个音里听出两拍").waitFor();
   await button("考试").click();
@@ -133,6 +136,8 @@ try {
   await page.goto(url + "?page=teach", { waitUntil: "domcontentloaded" });
   await button("基础教学").waitFor();
   await button("刷新页面").waitFor();
+  await button("稍后").click();
+  assert.equal(await button("刷新页面").count(), 0);
   assert.deepEqual(errors, []);
   console.log("PASS", version, url, "teaching, guide, training, exam, 48s / 4 tracks, meter change, MIDI, WAV, reload, stage, game, settings");
 } catch (error) {

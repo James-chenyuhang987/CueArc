@@ -54,18 +54,11 @@
   .parts { display: flex; }
   .notes p { min-height: auto; }
 }
-.mirror {
-  background: var(--surface); min-width: 0; display: flex; flex-direction: column;
-  border-radius: 14px; border: 1px solid var(--line-strong); overflow: hidden;
+.handActions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  padding: 5px 14px; min-height: 46px; color: var(--ink-76); font: 13px var(--font-body);
 }
-.mirror header, .mirror footer {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; justify-content: space-between;
-  padding: 5px 14px; min-height: 46px;
-}
-.mirror h2 { margin: 0; font: 500 17px/1.4 var(--font-display); }
-.mirror small { flex: 1; color: var(--ink-68); font-size: 12px; white-space: nowrap; }
-.mirror button { border: none; cursor: pointer; background: transparent; font: 500 14px var(--font-body); color: var(--accent); min-height: 34px; }
-.mirror footer { color: var(--ink-76); font: 14px var(--font-body); }
+.handActions small { flex: 1; color: var(--ink-68); font-size: 12px; white-space: nowrap; }
 .camera { flex: 1; position: relative; display: grid; min-height: 218px; place-items: center; background: #0c111a; }
 .camera video, .camera canvas { position: absolute; width: 100%; height: 100%; inset: 0; object-fit: contain; transform: scaleX(-1); }
 .camera p { font-size: 14px; color: #d9e1ef; margin: 0; padding: 14px; }

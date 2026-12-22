@@ -72,7 +72,7 @@ export function UpdateNotice() {
       <Button onClick={() => setDismissed(state.version)}>稍后</Button>
     </aside>;
   }
-  if (!entry) return null;
+  if (!entry || dismissed === entry) return null;
   return (
     <aside className={styles.notice} aria-label="CueArc 更新">
       <span role="status">CueArc 已有更新</span>
@@ -81,6 +81,7 @@ export function UpdateNotice() {
         fresh.searchParams.set("cuearc-build", entry);
         window.location.replace(fresh.href);
       }}>刷新页面</Button>
+      <Button onClick={() => setDismissed(entry)}>稍后</Button>
     </aside>
   );
 }

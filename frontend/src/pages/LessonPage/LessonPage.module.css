@@ -95,6 +95,14 @@
 .steps p { margin: 0; font-size: 14px; line-height: 1.8; }
 .steps strong { font: 500 13px var(--font-mono); color: var(--accent); margin-right: 10px; }
 .lessonActions { margin-top: 16px; }
+.lessonActions > button { min-width: 108px; }
+.mirror:focus { outline: none; }
+.mirror:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.mirror .meters button { padding-inline: 10px; }
+.mirror .meters button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.mirror .meters button:hover:not([aria-pressed="true"]) { color: var(--accent); }
+.mirror .demoHead > button { margin-left: auto; }
+
 .why { margin: 22px 0; padding-inline-start: 15px; border-inline-start: 3px solid var(--accent); }
 .why h2 { color: var(--accent); }
 .why p { margin: 5px 0 0; font-size: 15px; line-height: 1.8; color: var(--ink-80); }
@@ -299,7 +307,8 @@
   .demoHead h2 { font-size: 16px; }
   .stepList button { flex: 1 0 auto; padding-inline: 6px; }
   .lessonActions { gap: 6px; }
-  .lessonActions button { padding-inline: 10px; }
+  .lessonActions > button { flex: 1; min-width: 0; padding-inline: 6px; font-size: 13px; }
+  .mirror .meters button { padding-inline: 6px; }
   .meters button { min-width: 30px; padding-inline: 3px; }
 }
 @container (max-width: 272px) {

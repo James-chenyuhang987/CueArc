@@ -97,23 +97,19 @@ export const HandMirror = memo(function HandMirror({ onClose, onFreeze }: Props)
     setCaption("");
     setAttempt(n => n + 1);
   }
-  return <section className={styles.mirror} aria-label="手型对照">
-    <header>
-      <h2>手型对照</h2>
-      <small>仅本机 · 不计分</small>
-      <button type="button" onClick={onClose}>返回示范</button>
-    </header>
+  return <>
     <div className={styles.camera} ref={holder}>
       <canvas hidden={state !== "frozen"} ref={still} aria-label="手型定格画面" />
       {state === "opening" && <p role="status">正在开启摄像头…</p>}
       {state === "error" && <p role="status">{error}</p>}
     </div>
-    <footer>
+    <footer className={styles.handActions}>
       <span>{state === "frozen" ? "已定格 · 摄像头已关闭"
         : state === "live" ? caption || "把手放在胸前" : ""}</span>
+      <small>仅本机 · 不计分</small>
       {state === "live" && <button type="button" onClick={freeze}>定格对照</button>}
       {state === "frozen" && <button type="button" onClick={restart}>重新对照</button>}
       {state === "error" && <button type="button" onClick={restart}>重试</button>}
     </footer>
-  </section>;
+  </>;
 });
