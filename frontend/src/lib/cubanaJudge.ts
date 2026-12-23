@@ -79,7 +79,7 @@ export class CubanaDynamics {
 
 const { pulses, spans } = timeline;
 const isTwo = (i: number) => spans[pulses[i].span].meter === 2;
-export const cubanaTiming = { exactMs: 70, twoMs: 250, threeMs: 200 } as const;
+export const cubanaTiming = { exactMs: 55, twoMs: 225, threeMs: 180 } as const;
 const windowMs = (i: number) => isTwo(i) ? cubanaTiming.twoMs : cubanaTiming.threeMs;
 const { exactMs } = cubanaTiming;
 type Evidence = {
