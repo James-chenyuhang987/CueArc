@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { DualFeedback } from "../../lib/dualJudge";
 import { sides } from "../../lib/camera/dualBeat";
-import type { LiveReport } from "../../lib/cubanaJudge";
+import { cubanaTiming, type LiveReport } from "../../lib/cubanaJudge";
 import { gradeText, performanceFeedback, type ConductStats } from "../../lib/conductJudge";
 import styles from "./ConductRecap.module.css";
 
@@ -69,8 +69,8 @@ function LiveDetails({ live }: { live: LiveReport }) {
         {changes.map(c => <span key={c.bar} data-hit={c.ok}>第 {c.bar} 小节 {c.ok ? "✓" : c.reason}</span>)}
       </div>
       {left.score != null && <div>左手抬高 {Math.round(left.lift! * 100)}% · 展开 {Math.round(left.spread! * 100)}% · 连贯性 {Math.round(left.continuity! * 100)}% · 曲线吻合 {Math.round(left.fit! * 100)}%</div>}
-      右手按落点 70%、拍型 20%、换拍 10% 计算。偏差在 85 毫秒内得满额落点分，超过后逐渐扣分。相邻命中拍一早一晚且均超过 85 毫秒时，按幅度再扣后一次落点分的最多 10%。
-      6/8 超过 270 毫秒、3/4 超过 220 毫秒算超出时限。偏差中位数按已配对落点的绝对偏差计算。
+      右手按落点 70%、拍型 20%、换拍 10% 计算。偏差在 {cubanaTiming.exactMs} 毫秒内得满额落点分，超过后逐渐扣分。相邻命中拍一早一晚且均超过 {cubanaTiming.exactMs} 毫秒时，按幅度再扣后一次落点分的最多 10%。
+      6/8 超过 {cubanaTiming.twoMs} 毫秒、3/4 超过 {cubanaTiming.threeMs} 毫秒算超出时限。偏差中位数按已配对落点的绝对偏差计算。
       每拍只计一次。多挥折减系数为已追踪拍数 ÷（已追踪拍数 + 多挥次数）。拍型检查非首拍的横向动作，换拍要打全新小节、走向正确且没有多挥。
       非首拍漏拍或超时也算拍型未完成。方向未识别的命中拍跳过拍型判定。未完整追踪的换拍小节跳过，尚无换拍记录时按前两项比例评分。
       右手追踪不足八成、少于 8 拍或可检查走向的命中拍不足 65% 时不评分。左手只看第 5–6 小节的抬掌、展开、连贯性和渐强曲线，缺少任一手成绩时不出总分。

@@ -258,9 +258,33 @@ test("早晚交替与固定偏移分开评价，轻微波动不扣分，断拍�
   assert.ok(mixed.right! < late.right!);
   assert.match(mixed.advice, /时早时晚/);
   assert.match(late.advice, /偏晚/);
-  assert.equal(replay(alternating(.08)).right, 100);
+  assert.equal(replay(alternating(.07)).right, 100);
+  const slight = replay(alternating(.08));
+  assert.equal(slight.hits, 67);
+  assert.ok(slight.right! >= 95 && slight.right! < 100);
   assert.equal(replay([-.17, beats[2]+.17]).swings, 0);
   assert.equal(replay(beats.map((t, i) => t + (i === 0 ? .1 : 0))).right, 99);
+});
+
+test("现场落点前后对称，70 毫秒内完美，三拍和两拍各自按 200 和 250 毫秒命中", () => {
+  for (const [at, limit] of [[2, 200], [6, 250]]) {
+    for (const sign of [-1, 1]) {
+      for (const ms of [70, 71, limit, limit + 1]) {
+        const judge = new CubanaJudge();
+        const turn = at + sign * ms / 1000;
+        const verdicts = [];
+        for (let i = -12; i <= 30; i++) {
+          const seconds = turn + i / 30;
+          verdicts.push(...judge.sample({ seconds, t: seconds * 1000, x: .65, rate: 1 },
+            i === 3 ? { seconds: turn, t: turn * 1000, rate: 1 } : undefined));
+        }
+        const result = verdicts.find(v => v.serial === beats.indexOf(at))!;
+        assert.equal(result.offsetMs, sign * ms);
+        assert.equal(result.grade, ms <= 70 ? "perfect" : ms <= limit ? "hit" : "miss");
+        assert.equal(judge.finish(at + 1).hits, ms <= limit ? 1 : 0);
+      }
+    }
+  }
 });
 
 test("最后一拍落下后提前结束仍是片段，换拍记录区分漏拍、错向与超时", () => {

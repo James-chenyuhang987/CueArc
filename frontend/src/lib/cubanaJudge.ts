@@ -79,8 +79,9 @@ export class CubanaDynamics {
 
 const { pulses, spans } = timeline;
 const isTwo = (i: number) => spans[pulses[i].span].meter === 2;
-const windowMs = (i: number) => isTwo(i) ? 270 : 220;
-const exactMs = 85;
+export const cubanaTiming = { exactMs: 70, twoMs: 250, threeMs: 200 } as const;
+const windowMs = (i: number) => isTwo(i) ? cubanaTiming.twoMs : cubanaTiming.threeMs;
+const { exactMs } = cubanaTiming;
 type Evidence = {
   serial: number; offset: number | null; hit: boolean; unknown: boolean;
   direction: "向外带" | "向内收" | "正确" | null;
