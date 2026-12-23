@@ -33,14 +33,17 @@ function LiveDetails({ live }: { live: LiveReport }) {
         <div className={styles.beats} aria-label="逐拍记录">
           {Array.from({ length: expected }, (_, i) => {
             const b = live.log.find(item => item.serial === i);
-            const status = !b ? "未追踪" : b.offset == null ? "漏拍" : `${b.offset} ms · ${b.direction ?? (b.hit ? "命中" : "未命中")}`;
-            return <i key={i} data-hit={b?.hit} title={`第 ${i+1} 拍 · ${status}`} />;
+            const status = !b ? "未追踪" : b.offset == null ? "漏拍" : `${b.offset} ms · ${!b.hit ? "超出时限"
+              : b.unknown ? "命中，方向未识别" : b.direction && b.direction !== "正确" ? "应" + b.direction : "命中"}`;
+            return <i key={i} data-hit={b?.hit} data-correction={!!b?.direction && b.direction !== "正确"}
+              title={`第 ${i+1} 拍 · ${status}`} />;
           })}
         </div>
         <div className={styles.metrics}>
           <span>命中 <b>{total ? live.hits + "/" + total : "—"}</b></span>
           <span>多挥 <b>{live.extra}</b></span>
           <span>漏拍 <b>{live.omitted}</b></span>
+          <span>超出时限 <b>{live.outside}</b></span>
           <span>未追踪 <b>{expected-total}</b></span>
         </div>
       </div>
@@ -60,13 +63,16 @@ function LiveDetails({ live }: { live: LiveReport }) {
     <p>{live.advice}</p>
     <details className={styles.rules}>
       <summary>查看换拍记录与评分依据</summary>
+      <div>偏早 {live.early} 拍 · 偏晚 {live.late} 拍 · 早晚交替 {live.swings} 次 · 方向未识别 {live.unknown} 拍</div>
+      <div>蓝色为命中，黄色为走向有误，红色为漏拍或超时，灰色为未追踪。</div>
       <div className={styles.switches}>
-        {changes.map(c => <span key={c.bar} data-hit={c.ok}>第 {c.bar} 小节 {c.ok ? "✓" : "×"}</span>)}
+        {changes.map(c => <span key={c.bar} data-hit={c.ok}>第 {c.bar} 小节 {c.ok ? "✓" : c.reason}</span>)}
       </div>
       {left.score != null && <div>左手抬高 {Math.round(left.lift! * 100)}% · 展开 {Math.round(left.spread! * 100)}% · 连贯性 {Math.round(left.continuity! * 100)}% · 曲线吻合 {Math.round(left.fit! * 100)}%</div>}
-      右手按落点 70%、拍型 20%、换拍 10% 计算。6/8 前后 270 毫秒、3/4 前后 220 毫秒内命中，偏差越小得分越高。
+      右手按落点 70%、拍型 20%、换拍 10% 计算。偏差在 85 毫秒内得满额落点分，超过后逐渐扣分。相邻命中拍一早一晚且均超过 85 毫秒时，按幅度再扣后一次落点分的最多 10%。
+      6/8 超过 270 毫秒、3/4 超过 220 毫秒算超出时限。偏差中位数按已配对落点的绝对偏差计算。
       每拍只计一次。多挥折减系数为已追踪拍数 ÷（已追踪拍数 + 多挥次数）。拍型检查非首拍的横向动作，换拍要打全新小节、走向正确且没有多挥。
-      未完整追踪的换拍小节跳过，尚无换拍记录时按前两项比例评分。
+      非首拍漏拍或超时也算拍型未完成。方向未识别的命中拍跳过拍型判定。未完整追踪的换拍小节跳过，尚无换拍记录时按前两项比例评分。
       右手追踪不足八成、少于 8 拍或可检查走向的命中拍不足 65% 时不评分。左手只看第 5–6 小节的抬掌、展开、连贯性和渐强曲线，缺少任一手成绩时不出总分。
     </details>
   </div>;

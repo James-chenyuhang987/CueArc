@@ -225,3 +225,91 @@ test("连续摄像头回放区分静止手、反向挥拍、乱挥和正确节�
   assert.equal(still.right, 0);
   assert.equal(still.left.score, normal.left.score);
 });
+
+test("窗口外抢拍不占掉下一次准拍，单独抢拍仍有时间偏差记录", () => {
+  const doubled = replay([...beats, 1.01].sort((a, b) => a - b));
+  assert.equal(doubled.extra, 1);
+  assert.equal(doubled.hits, 67);
+  assert.equal(doubled.log[2].offset, 0);
+  assert.equal(doubled.outside, 0);
+  assert.equal(doubled.log.length, 67);
+  assert.ok(doubled.right! < 100);
+  const early = replay(beats.map((t, i) => i === 2 ? 1.01 : t));
+  assert.equal(early.extra, 0);
+  assert.equal(early.hits, 66);
+  assert.equal(early.outside, 1);
+  assert.equal(early.omitted, 0);
+  assert.equal(early.log[2].offset, -323);
+  assert.equal(early.hits + early.omitted + early.outside, early.total);
+  const switched = replay([...beats, 6.51].sort((a, b) => a - b));
+  assert.equal(switched.hits, 67);
+  assert.equal(switched.switched, 13);
+  assert.equal(switched.changes[0].reason, "多挥");
+});
+
+test("早晚交替与固定偏移分开评价，轻微波动不扣分，断拍不跨段比较", () => {
+  const alternating = (s: number) => beats.map((t, i) => t + (i%2 ? s : -s));
+  const mixed = replay(alternating(.17));
+  const late = replay(beats.map(t => t + .17));
+  assert.equal(mixed.swings, 66);
+  assert.equal(mixed.early, 34);
+  assert.equal(mixed.late, 33);
+  assert.equal(late.swings, 0);
+  assert.ok(mixed.right! < late.right!);
+  assert.match(mixed.advice, /时早时晚/);
+  assert.match(late.advice, /偏晚/);
+  assert.equal(replay(alternating(.08)).right, 100);
+  assert.equal(replay([-.17, beats[2]+.17]).swings, 0);
+  assert.equal(replay(beats.map((t, i) => t + (i === 0 ? .1 : 0))).right, 99);
+});
+
+test("最后一拍落下后提前结束仍是片段，换拍记录区分漏拍、错向与超时", () => {
+  const partial = replay(beats, { stop: 51.5 });
+  assert.equal(partial.hits, 67);
+  assert.equal(partial.complete, false);
+  assert.equal(replay(beats).complete, true);
+  const missed = replay(beats.filter(t => t !== 7));
+  assert.equal(missed.changes[0].reason, "漏拍");
+  assert.match(missed.advice, /第 4 小节/);
+  assert.equal(replay(beats, { mirror: true }).changes[0].reason, "方向有误");
+  assert.equal(replay(beats.map(t => t === 7 ? 7.3 : t)).changes[0].reason, "超出时限");
+});
+
+test("遮挡落点不误判为停手，遮挡回弹方向不判为换拍失败", () => {
+  const j = new CubanaJudge();
+  let i = 0;
+  const turns = beats.filter(t => t !== 2);
+  for (let n = -60; n < 52*30; n++) {
+    const seconds = n/30;
+    if (Math.abs(seconds - 2) < .12 || Math.abs(seconds - 6.5) < .12) continue;
+    const t = 5000 + seconds*1000, at = turns[i];
+    const stroke = seconds >= at + .1 ? { seconds: turns[i++], t: 5000+at*1000, rate: 1 } : undefined;
+    j.sample({ t, seconds, x: guide(seconds).x, rate: 1 }, stroke);
+  }
+  const r = j.finish(52);
+  assert.equal(r.expected-r.total, 1);
+  assert.equal(r.omitted, 0);
+  // 第 2 小节第二拍缺少前一落点作参照，第 4 小节第二拍缺少外侧回弹。
+  assert.equal(r.unknown, 2);
+  assert.equal(r.log.find(b => b.serial === 4)?.direction, null);
+  assert.equal(r.log.find(b => b.serial === 10)?.direction, null);
+  assert.equal(r.changes.length, 13);
+  assert.equal(r.switched, 13);
+  assert.equal(r.correct, r.pattern);
+  assert.match(r.advice, /入镜/);
+});
+
+test("渐强末尾允许自然收手，中途回落、整拍遮挡不能当成完成", () => {
+  const release = replay(beats, { left: s => s >= 11.75 ? 0 : lift(s) });
+  assert.ok(release.left.score! > 90);
+  const drop = replay(beats, { left: s => s >= 11 ? 0 : lift(s) });
+  assert.equal(drop.left.score, 0);
+  assert.match(drop.left.advice, /回落/);
+  const d = new CubanaDynamics();
+  for (let i = 0; i < 120; i++) {
+    const s = 8+i/30;
+    d.sample(s, palm(lift(s)), s < 9 || s >= 10);
+  }
+  assert.equal(d.result(52).coverage, 12);
+  assert.equal(d.result(52).score, null);
+});

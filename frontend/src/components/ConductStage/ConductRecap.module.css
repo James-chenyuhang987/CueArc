@@ -157,6 +157,7 @@
 .beats i { flex: 1; background: #ffffff38; border-radius: 1px; }
 .beats i[data-hit=true] { background: #89d7f4; }
 .beats i[data-hit=false] { background: #ff9981; }
+.beats i[data-correction=true] { background: #ffcf68; }
 .results { display: flex; justify-content: space-between; flex-wrap: wrap; color: #d6d8e6; font-size: 13px; margin-bottom: 10px; }
 .switches { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 6px 0; color: #89d7f4; }
 .switches [data-hit=false] { color: #ff9981; }
