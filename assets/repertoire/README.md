@@ -2,12 +2,23 @@
 
 ## 现场指挥 · 法雅《古巴舞曲》
 
-曼努埃尔·德·法雅（Manuel de Falla）《四首西班牙小品》第二首 *Cubana*。依据 [IMSLP 钢琴谱印刷页 8–9](https://s9.imslp.org/files/imglnks/usimg/3/3f/IMSLP01205-Falla_Pieces_espagnoles.pdf#page=7) 手工编写室内乐教学版。该文件的 PDF 第 7 页以 *Moderato* 开始，[PDF 第 8 页](https://s9.imslp.org/files/imglnks/usimg/3/3f/IMSLP01205-Falla_Pieces_espagnoles.pdf#page=8) 第三行第 4 小节标为 *a Tempo*。选取开头第 1–26 小节，保留第 26 小节的下行收束，在第 27 小节新乐句前结束。
+曼努埃尔·德·法雅（Manuel de Falla）《四首西班牙小品》第二首 *Cubana*。依据 [IMSLP 钢琴谱印刷页 8–9](https://s9.imslp.org/files/imglnks/usimg/3/3f/IMSLP01205-Falla_Pieces_espagnoles.pdf#page=7) 确定选段和拍号。该文件的 PDF 第 7 页以 *Moderato* 开始，[PDF 第 8 页](https://s9.imslp.org/files/imglnks/usimg/3/3f/IMSLP01205-Falla_Pieces_espagnoles.pdf#page=8) 第三行第 4 小节标为 *a Tempo*。选取开头第 1–26 小节，保留第 26 小节的下行收束，在第 27 小节新乐句前结束。
 
 - 开头上谱表为 3/4，下谱表同时为 6/8。右手指挥跟随上谱表，低音保留交错节奏。第 4–6、8、10、12、15、19–21、23 小节挥两大拍，其余小节挥三拍。6/8 附点四分音符每分钟 60 拍，3/4 四分音符每分钟 90 拍，八分音符始终为 1/3 秒。教学版用力度和收音表现 *Poco rit.* 的句尾呼吸，保持每小节 2 秒。全段 52 秒，另有 2 秒画面预备。
 - 第 4 小节提示左手准备。第 5–6 小节的两道渐强连为四个大拍，从弱奏逐渐抬掌、展开，到第 7 小节进入中强。左手全程控制音量，仅在起奏后第 8 至 12 秒计分。右手有效落拍带出拨弦与轻打击乐的重音。
-- [多轨 MIDI](../../frontend/public/assets/cubana/cubana.mid)、[8 条 48 kHz / 16 位 FLAC 分轨](../../frontend/public/assets/cubana/)和[前端拍号及声部信息](../../frontend/src/lib/cubana.json)由[同一份制谱脚本](../../scripts/render_cubana.py)生成。钢琴保留主题与三连音，长笛和单簧管接唱，弦乐分担内声与低音，另加拨弦、沙槌和响棒。部分和弦、装饰音和伴奏已简化。分轨加入细微的起音差、力度起伏与早期反射，舞台按座位分配声像。采用 Frank Wen 的完整 FluidR3_GM 3.1 音源（[授权](../../backend/soundfonts/FluidR3_GM-LICENSE.txt)），未使用演出录音或第三方 MIDI。
-- 日常播放直接使用内置分轨。需要重新生成时，从 [Debian 音源包](https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb) 取出完整的 `FluidR3_GM.sf2`，在项目根目录运行 `uv run --no-project --with scipy --with soundfile python -m scripts.render_cubana /path/to/FluidR3_GM.sf2`。
+
+### 配器和采样
+
+[多轨 MIDI](../../frontend/public/assets/cubana/cubana.mid) 与 [12 条 48 kHz / 16 位 FLAC 分轨](../../frontend/public/assets/cubana/)依据 Charles Anthony Johnson 的 [2025 年管弦乐编配](https://imslp.org/wiki/Special:ImagefromIndex/989527) 第 16–19 页、第 156–181 小节制作。原编配按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可发布。CueArc 缩减了乐队编制，调整部分和弦、加倍、奏法和力度，沿用教学版固定速度。署名与改编说明见[配器与授权](../../frontend/public/assets/cubana/credits.txt)，也写入 MIDI 文本事件和每条 FLAC 的注释。
+
+- 开头由大管、竖琴和中提琴奏出三连音，单簧管应答。第 4–7 与 19–22 小节由双簧管和小提琴接唱，弱音圆号托住内声。第 8、12、23 小节突出长笛，第 10、15 小节转给弦乐。第 26 小节由单簧管、中提琴和竖琴收束。大提琴和低音提琴拨弦，铃鼓在三拍中轻击、两拍中滚奏，定音鼓衬托低音。右手落拍影响大提琴拨弦和铃鼓。
+- [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e) 的 WAV 采样由 Sam Gossner、Simon Dalzell 录制，Elan Hickler / Soundemote 剪辑，按 [CC0 1.0](https://github.com/sgossner/VSCO-2-CE/blob/master/LICENSE) 提供。采样仅供离线渲染。项目内置成品分轨，播放无需另装音源。此曲不再使用 FluidR3 GM。
+- 参考 [Alicia de Larrocha 钢琴演奏的公开试听](https://music.apple.com/us/album/cuatro-piezas-espa%C3%B1olas-2-cubana/1414198062?i=1414198696) 中的强弱起伏，以音长、力度及收音表现句尾呼吸。没有使用演奏录音作为音轨或采样。各指挥拍上的起音按采样点定位，拍间音符有约 −3 至 +6 毫秒的细微错落。木管和弦乐有短暂重叠，竖琴和拨弦保留自然衰减。早期反射按声部远近调整，舞台按座位分配声像。
+- 舞台、评分与换拍共用[曲目数据](../../frontend/src/lib/cubana.json)。[制谱脚本](../../scripts/render_cubana.py)与[采样渲染器](../../scripts/cubana_samples.py)使用上述版本的 WAV 目录。重制时将下方路径替换为包含 `Strings`、`Woodwinds`、`Brass`、`Percussion` 的音源根目录，在项目根目录运行以下命令。
+
+```sh
+uv run --no-project --with scipy --with soundfile python -m scripts.render_cubana /path/to/VSCO-2-CE
+```
 
 仅检查现有素材时无需音源。在项目根目录运行下列命令，核对 MIDI 音符起点、音高、力度、拍号变化以及各分轨的规格、首音同步、合奏峰值和四拍渐强。
 

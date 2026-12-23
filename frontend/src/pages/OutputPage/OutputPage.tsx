@@ -394,7 +394,8 @@ export function OutputPage() {
               )}
               {!running && !showRecap && <p className={styles.modeHint}>
                 {live ? <>右手随乐句换拍，左手在第 5–6 小节渐强，力度占 10%。
-                  <a className={styles.modeLink} href={assetUrl("assets/cubana/cubana.mid")} download>下载 MIDI</a></>
+                  <a className={styles.modeLink} href={assetUrl("assets/cubana/cubana.mid?v=orchestra1")} download>下载 MIDI</a>
+                  <a className={styles.modeLink} href={assetUrl("assets/cubana/credits.txt")} target="_blank" rel="noreferrer">配器与授权</a></>
                   : dualBeat ? "左手跟金色光点，右手跟蓝色光点。两手同时落下回弹，分别计分。"
                   : "一手落下回弹打拍，另一手抬高渐强、放低渐弱。"}
               </p>}

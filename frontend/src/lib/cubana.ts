@@ -18,7 +18,7 @@ export const cubana: Project = {
     id, display_name: name, library_key: id, family: "", role: role as InstrumentRole, current_take_id: id,
     takes: [{
       take_id: id, task_type_used: "score", created_at: "", params: { bpm, time_signature, meter_changes },
-      audio_file: id + ".flac", url: assetUrl(`assets/cubana/${id}.flac`),
+    audio_file: id + ".flac", url: assetUrl(`assets/cubana/${id}.flac?v=orchestra1`),
     }],
   })),
 };
@@ -33,12 +33,12 @@ export const cubanaTimeline: MeterTimeline = {
 const [from, through] = score.challenge;
 export const crescendo = { start: at(from), end: at(through + 1), bars: `${from}–${through}` };
 const phrases: [number, string, number, FormationSection["shape"]?][] = [
-  [1, "钢琴引子", .3], [2, "轻托", .46, "rise"], [3, "回声", .3],
+  [1, "大管与竖琴", .3], [2, "轻托", .46, "rise"], [3, "回声", .3],
   [from - 1, "准备渐强", .27], [from, "渐强 · p → mf", .68, "rise"],
   [through + 1, "应答", .68], [8, "高音回落", .38, "fall"], [9, "轻托", .52, "rise"],
-  [10, "渐弱", .34, "fall"], [11, "回声", .28], [12, "弦乐应答", .65],
+  [10, "渐弱", .34, "fall"], [11, "回声", .28], [12, "木管应答", .65],
   [13, "放松", .42], [15, "渐弱", .33, "fall"], [16, "主题重现", .31],
-  [17, "再渐强", .59, "rise"], [18, "回声", .32], [19, "长笛接唱", .66],
+  [17, "再渐强", .59, "rise"], [18, "回声", .32], [19, "双簧管接唱", .66],
   [21, "轻托", .7, "rise"], [22, "应答", .7], [23, "高音回落", .47, "fall"],
   [24, "木管与弦乐", .48], [26, "收束", .22, "fall"],
 ];

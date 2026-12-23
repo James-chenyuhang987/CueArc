@@ -1,0 +1,16 @@
+CueArc ｜ 现场指挥 · 古巴舞曲（Cubana）
+
+作曲　Manuel de Falla，《四首西班牙小品》第二首
+管弦乐编配　Charles Anthony Johnson（2025）
+总谱　IMSLP #989527，第 16–19 页，第 156–181 小节
+https://imslp.org/wiki/Special:ImagefromIndex/989527
+许可　Creative Commons Attribution 4.0 International（CC BY 4.0）
+https://creativecommons.org/licenses/by/4.0/
+
+CueArc 教学改编　节选 26 小节，缩编为 12 个声部，调整部分内声、加倍、奏法、力度和声像。
+保留钢琴原谱上谱表的换拍，固定每小节 2 秒。MIDI 及分轨独立制作，未使用演出录音。
+
+采样　Versilian Studios Chamber Orchestra 2 Community Edition（CC0 1.0）
+录音　Sam Gossner、Simon Dalzell　采样剪辑　Elan Hickler / Soundemote
+https://github.com/sgossner/VSCO-2-CE
+https://creativecommons.org/publicdomain/zero/1.0/

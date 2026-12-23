@@ -10,7 +10,8 @@ import { guideFrame, scoreSections } from "../src/lib/repertoireGuide";
 import { guidePointAt } from "../src/lib/teaching/wristPatterns";
 
 test("古巴舞曲按印刷页 8–9 上谱表换拍，所有声部与渐强共用同一时钟", () => {
-  assert.equal(cubana.instruments.length, 8);
+  assert.equal(cubana.instruments.length, 12);
+  assert.deepEqual(cubana.instruments.filter(p => p.role === "rhythm").map(p => p.id), ["cello", "percussion"]);
   assert.ok(cubana.instruments.every(p => p.takes[0].url.includes("assets/cubana/") && matchesTempo(cubana, p.takes[0])));
   assert.equal(timeline.duration, 52);
   assert.equal(timeline.pulses.length, 67);
