@@ -90,6 +90,9 @@ jobs:
       - name: Check backend
         run: python -m unittest discover -s backend -p "test_*.py"
 
+      - name: Check runner retry policy
+        run: python -m unittest discover -s .github/scripts -p "test_*.py"
+
       - name: Freeze backend
         run: pyinstaller scripts/package/cuearc.spec --noconfirm
 

@@ -186,6 +186,8 @@ PYTHON="$PWD/.venv/bin/python" bash scripts/pages/build.sh
 
 [打包工作流](../.github/workflows/release-build.yml) 在推送到 `main` 或手动运行时生成 Apple Silicon / Intel macOS DMG、App ZIP 和 Windows x64 安装程序。标签 `v*` 或 `M*` 会在所有架构的安装测试通过后发布 GitHub Release 和 SHA-256。桌面和前端的 package.json 版本应一致。
 
+如果只有 Apple Silicon 任务未能分配到 GitHub 托管运行器，[自动重试工作流](../.github/workflows/retry-arm64.yml) 会在整次构建失败后等待 1 分钟再申请，第二次等待 3 分钟。可在原运行的尝试记录中查看结果。已完成的其他平台沿用原有产物，标签构建通过后继续发布。手动取消、已开始执行的任务和已有新构建的同名分支或标签不会自动重试。若第 3 次仍因容量不足失败，可在资源恢复后手动重跑 ARM64 任务。
+
 安装版数据目录为 Mac 的 `~/Library/Application Support/CueArc/` 或 Windows 的 `%APPDATA%\CueArc\`。从应用「文件」菜单可打开目录。目录中的 `output/`、`.secrets/` 与 `config.env` 都需要独立备份。局域网证书路径为此目录的 `frontend/certs/`，可以在数据目录下执行 `bash scripts/dev-certs.sh`。不要把自己的密钥写入仓库里的配置模板。
 
 本机可运行以下命令构建对应架构的安装包（需安装 Python 3.11+ 和 Node.js 24）。macOS 当前以临时代码签名构建，正式 Apple 公证需开发者凭据。
