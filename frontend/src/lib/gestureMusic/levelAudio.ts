@@ -61,12 +61,15 @@ export class LevelAudio {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = bpm / original;
-      source.connect(mix);
-      this.track(source);
+      // The final fade must not override the gain controlled by the left hand.
+      const fade = ctx.createGain();
+      source.connect(fade);
+      fade.connect(mix);
+      this.track(source, () => fade.disconnect());
       source.start(this.at(fromBeat), offset + fromBeat * 60 / original);
       const end = this.at(level.totalBeats - 0.10);
-      mix.gain.setValueAtTime(this.volume, end - 0.10);
-      mix.gain.linearRampToValueAtTime(0, end);
+      fade.gain.setValueAtTime(1, end - 0.10);
+      fade.gain.linearRampToValueAtTime(0, end);
       source.stop(end);
       return;
     }
@@ -77,13 +80,13 @@ export class LevelAudio {
       const [root, fifth] = chords[Math.floor(b / level.meter) % chords.length];
       const down = b % level.meter === 0;
       if (level.id === "patterns") this.click(this.at(b), down, 0.085);
-      if (level.id === "rehearsal" && b >= 26) break;
+      if (level.id === "rehearsal" && b >= phraseEnd - 2) break;
       this.note(this.at(b), down ? root : fifth, this.beatSeconds * 0.90, 0.35, "bass");
       if (down) this.note(this.at(b), root + 12, this.beatSeconds * (level.meter - 0.09), 0.12, "woodwind");
     }
     if (level.id === "rehearsal") {
-      this.note(this.at(26), 50, this.beatSeconds * 2.55, 0.38, "bass");
-      this.note(this.at(26), 62, this.beatSeconds * 2.55, 0.18, "woodwind");
+      this.note(this.at(phraseEnd - 2), 50, this.beatSeconds * 2.55, 0.38, "bass");
+      this.note(this.at(phraseEnd - 2), 62, this.beatSeconds * 2.55, 0.18, "woodwind");
     }
   }
 

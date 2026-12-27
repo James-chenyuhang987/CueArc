@@ -26,7 +26,7 @@ test("all three games are playable and the Sousa cue chart uses two large beats"
 });
 
 test("scoring grace does not delay the next cue or create an extra bar", () => {
-  for (const [mode, count] of [["patterns", 4], ["concert", 8], ["rehearsal", 7]] as const) {
+  for (const [mode, count] of [["patterns", 4], ["concert", 32], ["rehearsal", 8]] as const) {
     const level = createLevel(mode, 3);
     assert.equal(musicEndBeat(level), count * level.meter);
     assert.equal(levelBarAt(level, level.totalBeats), count);
@@ -133,8 +133,9 @@ test("precise loops stay standard across a mid-bar pause at different speeds and
 
 test("the two-beat swing taught in class also lands in the 6/8 concert", () => {
   const level = createLevel("concert", 2);
-  assert.equal(level.actions.length, 8);
-  for (const action of level.actions) {
+  const bars = level.actions.filter(a => a.kind === "pattern");
+  assert.equal(bars.length, 31);
+  for (const action of bars) {
     const play = (beat: number) => lessonPointAt(2, beat - action.from);
     assert.equal(trial(level, action, play).grade, "standard");
     assert.equal(trial(level, action, play, "left").grade, "miss");
@@ -169,14 +170,14 @@ test("static poses, a wrong meter, and matching movement on the wrong hand miss"
   assert.equal(trial(level, action, four, "left").grade, "miss");
 });
 
-test("entrances require a lift and landing in the indicated half of the mirrored camera", () => {
+test("entrances need a lift and a timed landing, without crossing to a screen target", () => {
   const level = createLevel("rehearsal", 4);
   for (const action of level.actions.filter(a => a.kind === "entrance")) {
-    const position = action.region === "left" ? 0.32 : 0.68;
+    const position = .32;
     const lift = (beat: number) => Math.max(0, 1 - Math.abs(beat - (action.from + 0.55)) / 0.47);
     const prep = (beat: number) => ({ x: position, y: 0.40 + lift(beat) * 0.22 });
     assert.equal(trial(level, action, prep).grade, "standard");
-    assert.equal(trial(level, action, beat => ({ ...prep(beat), x: 1 - position })).grade, "miss");
+    assert.equal(trial(level, action, beat => ({ ...prep(beat), x: 1 - position })).grade, "standard");
     assert.equal(trial(level, action, () => ({ x: position, y: 0.65 })).grade, "miss");
   }
 });
@@ -278,7 +279,7 @@ test("small expressive gestures earn partial credit only in the intended directi
   const entry = level.actions.find(a => a.id === "woodwind")!;
   const small = (beat: number) => ({ x: .3, y: .4 + .052 * Math.max(0, 1 - Math.abs(beat - entry.from - .5) / .45) });
   assert.equal(trial(level, entry, small).grade, "close");
-  assert.equal(trial(level, entry, b => ({ ...small(b), x: .8 })).grade, "miss");
+  assert.equal(trial(level, entry, b => ({ ...small(b), x: .8 })).grade, "close");
 });
 
 test("chart order determines score and streak, partial hits keep the streak and misses break it", () => {
@@ -367,28 +368,29 @@ test("the first game is a short single-hand round, with one score per completed 
   }
 });
 
-test("曲目挑战中普通命中得 80 分，四次普通命中能拿一星", () => {
+test("曲目挑战中普通命中得 80 分，按全曲动作总数评星", () => {
   const level = createLevel("concert", 2);
   const partial = levelProgress(level, {
     "bar-1": "miss", "bar-2": "close", "bar-3": "close", "bar-4": "close",
     "bar-5": "miss", "bar-6": "miss", "bar-7": "miss", "bar-8": "close",
   });
-  assert.deepEqual(partial, { points: 320, hits: 4, combo: 1, bestCombo: 3, stars: 1 });
+  assert.deepEqual(partial, { points: 320, hits: 4, combo: 1, bestCombo: 3, stars: 0 });
   const score = (grades: LevelGrade[]) =>
     levelProgress(level, Object.fromEntries(grades.map((grade, i) => [level.actions[i].id, grade])));
   assert.equal(score(["standard", "standard", "standard"]).stars, 0);
-  assert.equal(score(["standard", "standard", "close", "close", "close", "close"]).stars, 2);
-  assert.equal(score(Array(8).fill("standard")).stars, 3);
+  assert.equal(score(Array(18).fill("close")).stars, 1);
+  assert.equal(score(Array(31).fill("standard")).stars, 2);
+  assert.equal(score(Array(36).fill("standard")).stars, 3);
   assert.equal(levelProgress(createLevel("rehearsal", 4), { "bar-1": "close" }).points, 70);
 });
 
-test("119 BPM 的曲目挑战接受小幅回弹、轻微延迟和短暂掉帧，完整八小节逐一计分", () => {
+test("119 BPM 的曲目挑战接受小幅回弹、轻微延迟和短暂掉帧，整段右手拍型逐一计分", () => {
   const level = createLevel("concert", 2);
   for (const fps of [12, 15, 24, 30]) for (const move of ["small", "shallow", "dropped", "late", "steady"]) {
     const judge = new LevelJudgment(level, 119);
     const updates: LevelUpdate[] = [];
     const lag = (move === "late" ? .22 : .09) * 119 / 60;
-    for (let beat = -.7; beat < 17; beat += 119 / 60 / fps) {
+    for (let beat = -.7; beat < level.totalBeats + .5; beat += 119 / 60 / fps) {
       const p = lessonPointAt(2, beat - lag);
       const right = {
         x: .4 + p.x * (move === "small" ? .076 : .28) + .003 * Math.sin(beat * 19),
@@ -397,9 +399,12 @@ test("119 BPM 的曲目挑战接受小幅回弹、轻微延迟和短暂掉帧，
       const hidden = move === "dropped" && beat % 2 > .55 && beat % 2 < .78;
       updates.push(...judge.update(input(hidden ? {} : { right }, beat), beat), ...judge.expire(beat));
     }
-    assert.deepEqual(updates.map(u => u.action.id), level.actions.map(a => a.id));
-    assert.ok(updates.every(u => u.grade !== "miss"), fps + " " + move);
-    if (move === "steady") assert.ok(updates.every(u => u.grade === "standard"), String(fps));
+    assert.equal(updates.length, level.actions.length);
+    const bars = updates.filter(u => u.action.kind === "pattern");
+    assert.deepEqual(bars.map(u => u.action.id), level.actions.filter(a => a.kind === "pattern").map(a => a.id));
+    assert.ok(bars.every(u => u.grade !== "miss"), fps + " " + move);
+    if (move === "steady") assert.ok(bars.every(u => u.grade === "standard"), String(fps));
+    assert.ok(updates.filter(u => u.action.hand === "left").every(u => u.grade === "miss"));
   }
 });
 
@@ -415,4 +420,49 @@ test("曲目挑战仍拒绝微抖、半圈、反向、错误拍型、画圈和�
     (b: number) => ({ x: .5 + .3 * Math.sin(b * Math.PI), y: .5 + .3 * Math.cos(b * Math.PI) }),
     (b: number) => b > .45 && b < 1.45 ? null : lessonPointAt(2, b),
   ]) assert.equal(trial(level, action, path).grade, "miss");
+});
+
+test("双手配合与右手单练使用同一拍点，所有提示都能在胸前完成", () => {
+  for (const single of [true, false]) {
+    const level = createLevel("rehearsal", 4, single);
+    for (const action of level.actions.filter(a => a.kind === "entrance")) {
+      assert.equal(action.hand, single ? "right" : "left");
+      assert.equal(action.at % 4, 0);
+      const path = (beat: number) => ({
+        x: single ? .67 : .32, y: .38 + .09 * Math.max(0, 1 - 2 * Math.abs(beat - action.from - .5)),
+      });
+      assert.equal(trial(level, action, path).grade, "standard");
+      assert.equal(trial(level, action, path, single ? "left" : "right").grade, "miss");
+    }
+    for (const a of level.actions.filter(a => a.kind === "crescendo" || a.kind === "diminuendo")) {
+      const sign = a.kind === "crescendo" ? 1 : -1;
+      assert.equal(trial(level, a, b => ({ x: .48, y: .5 + (b > a.at - .3 ? sign * .2 : 0) })).grade, "miss");
+    }
+  }
+});
+
+test("进行曲全段双手独立判定，按乐句预告并以收拍替换最后一圈", () => {
+  const level = createLevel("concert", 2);
+  const cues = level.actions.filter(a => a.kind !== "pattern");
+  assert.deepEqual(cues.map(a => a.kind), ["entrance", "crescendo", "diminuendo", "entrance", "cutoff"]);
+  for (const cue of cues) assert.equal(levelActionAt(level, cue.from - .6).id, cue.id);
+  for (const fps of [12, 24, 30]) {
+    const judge = new LevelJudgment(level, 119);
+    const updates: LevelUpdate[] = [];
+    for (let beat = -.5; beat < level.totalBeats + .5; beat += 119 / 60 / fps) {
+      const point = lessonPointAt(2, beat);
+      let right = { x: .54 + .3 * point.x, y: .28 + .3 * point.y };
+      if (beat >= 63) {
+        const phase = Math.min(1, beat - 63);
+        right = { x: .71 - .17 * Math.max(0, 2 * phase - 1), y: .35 + .16 * Math.sin(phase * Math.PI) };
+      }
+      const lift = (at: number) => Math.max(0, 1 - 2 * Math.abs(beat - at + .5));
+      const rise = (from: number) => Math.min(1, Math.max(0, (beat - from) / 4));
+      const left = { x: .3, y: .36 + .16 * (lift(16) + lift(48) + rise(24) - rise(36)) };
+      updates.push(...judge.update(input({ left, right }, beat), beat), ...judge.expire(beat));
+    }
+    assert.equal(new Set(updates.map(u => u.action.id)).size, 36);
+    assert.equal(updates.length, 36);
+    assert.deepEqual(updates.filter(u => u.grade === "miss").map(u => u.action.id), [], fps + " fps");
+  }
 });

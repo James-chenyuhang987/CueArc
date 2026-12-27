@@ -1,0 +1,30 @@
+.wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.wrap:empty { display: none; }
+.wrap label, .note { font-size: 12px; color: var(--ink-76); line-height: 1.65; }
+.wrap label { display: flex; gap: 0 5px; align-items: center; flex-wrap: wrap; cursor: pointer; }
+.wrap input { margin: 0; accent-color: var(--accent); }
+.wrap label span { color: var(--ink-65); }
+.wrap .review { padding: 7px 14px; min-height: 36px; color: var(--accent); }
+.note[data-status="recording"]::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e56b60;
+  margin: 0 6px 1px 1px;
+}
+.dialog {
+  width: min(90vw, 760px); max-height: 94svh; padding: 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 16px;
+}
+.dialog::backdrop { background: #070a10bd; }
+.dialog header, .dialog footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+}
+.dialog video {
+  display: block; width: 100%; max-height: 64svh; margin: 12px 0;
+  background: #080a0c; border-radius: 9px; transform: scaleX(-1);
+}
+.dialog video::-webkit-media-controls { transform: scaleX(-1); }
+.dialog footer div { display: flex; gap: 5px; }
+.dialog button { padding: 6px 12px; min-height: 34px; }
+.dialog footer div button {
+  border-radius: 6px; color: var(--ink-76); background: transparent; border: 1px solid var(--line-strong);
+}
+.dialog footer button[aria-pressed="true"] { color: var(--bg); background: var(--accent); }

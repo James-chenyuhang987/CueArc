@@ -19,24 +19,25 @@ type Keyframe = Point & { phase: number; label: string };
 
 function keyframes(action: LevelAction): Keyframe[] {
   if (action.kind === "entrance") {
-    const x = action.region === "left" ? 0.28 : 0.72;
+    const x = action.hand === "left" ? 0.39 : 0.61;
     return [
-      { x: 0.5, y: 0.25, phase: 0, label: "" },
-      { x, y: 0.60, phase: 0.57, label: "预备" },
-      { x, y: 0.25, phase: 1, label: "进入" },
+      { x: x + (x - .5) * .95, y: 0.18, phase: 0, label: "" },
+      { x, y: 0.78, phase: 0.50, label: "预备" },
+      { x, y: 0.18, phase: 1, label: "进入" },
     ];
   }
   if (action.kind === "cutoff") {
     return [
       { x: 0.67, y: 0.4, phase: 0, label: "" },
       { x: 0.78, y: 0.73, phase: 0.48, label: "预备" },
-      { x: 0.37, y: 0.33, phase: 1, label: "收拍" },
+      { x: 0.52, y: 0.38, phase: 1, label: "收拍" },
     ];
   }
+  const x = action.hand === "left" ? .38 : .62;
   const rises = action.kind === "crescendo";
   return [
-    { x: 0.36, y: rises ? 0.30 : 0.62, phase: 0, label: rises ? "p" : "f" },
-    { x: 0.65, y: rises ? 0.62 : 0.30, phase: 1, label: rises ? "f" : "p" },
+    { x, y: rises ? 0.20 : 0.80, phase: 0, label: rises ? "p" : "f" },
+    { x, y: rises ? 0.80 : 0.20, phase: 1, label: rises ? "f" : "p" },
   ];
 }
 
@@ -111,7 +112,7 @@ export function LevelMotionDemo({ action, meter, bpm, beat, preview, animate }: 
             const pos = plot(frame);
             return <g key={frame.label}>
               <circle className={styles.beatDot} cx={pos.x} cy={pos.y} r={4} />
-              <text className={styles.diagramText} x={pos.x} y={pos.y - 11}>{frame.label}</text>
+              <text className={styles.diagramText} x={pos.x} y={pos.y + (frame.y < .45 ? 18 : -11)}>{frame.label}</text>
             </g>;
           })}
         </>

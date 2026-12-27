@@ -3,6 +3,8 @@ import type { Lesson } from "../../lib/teaching/curriculum";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
 import { MIRROR_MIN_BEATS, MirrorTake, type MirrorFeedback } from "../../lib/teaching/mirrorFeedback";
 import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
+import { beginPracticeVideo, type PracticeVideo } from "../../lib/camera/practiceVideo";
+import { PracticeReplay } from "../PracticeReplay/PracticeReplay";
 import { CameraPreview } from "./CameraPreview";
 import styles from "./CameraPreview.module.css";
 
@@ -26,6 +28,8 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
   const [round, setRound] = useState<Round>({ kind: "opening" });
   const [attempt, setAttempt] = useState(0);
   const [beats, setBeats] = useState(0);
+  const capture = useRef<PracticeVideo>();
+  const [recording, setRecording] = useState(false);
   const finishRef = useRef<() => void>();
   useEffect(() => {
     const camera = new CameraIntentSource({ teachingHands: hands });
@@ -37,10 +41,15 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
       if (signal.aborted) return;
       finishRef.current = undefined;
       events.abort();
+      capture.current?.cancel();
+      capture.current = undefined;
       camera.stop();
     };
     const finish = () => {
       if (signal.aborted) return;
+      capture.current?.finish();
+      capture.current = undefined;
+      setRecording(false);
       const result = take?.finish() ?? null;
       stop();
       setRound({ kind: "done", result });
@@ -53,6 +62,7 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
       if (signal.aborted) return;
       const result = take?.finish() ?? null;
       stop();
+      setRecording(false);
       setRound(result ? { kind: "done", result } : { kind: "error", message });
     };
     document.addEventListener("visibilitychange", () => { if (document.hidden) close(); }, { signal });
@@ -78,6 +88,8 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
       if (!video || !track || track.readyState === "ended") return lost();
       const updateMute = () => {
         muted = track.muted;
+        if (muted) capture.current?.pause();
+        else capture.current?.resume();
         setRound({ kind: "practicing", source: camera, muted });
       };
       track.addEventListener("ended", lost, { signal });
@@ -89,6 +101,17 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
     }).catch(e => disconnect(e instanceof Error ? e.message : "无法开启摄像头。"));
     return stop;
   }, [attempt, hands, assessBeats, onClose]);
+
+  // Free mirror sessions have no score clock. Bound only the optional clip.
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setTimeout(() => {
+      capture.current?.finish();
+      capture.current = undefined;
+      setRecording(false);
+    }, 120_000);
+    return () => window.clearTimeout(timer);
+  }, [recording]);
 
   const source = round.kind === "practicing" ? round.source : null;
   useEffect(() => { source?.setBaseBpm(bpm); }, [source, bpm]);
@@ -103,6 +126,16 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
               : !assessBeats ? (hands === "both" ? "双手配合" : hands === "left" ? "左手单练" : "右手打拍") + " · 对照示范，不计分"
               : beats < MIRROR_MIN_BEATS ? `连续打拍 · ${beats} / ${MIRROR_MIN_BEATS} 拍` : `已记录 ${beats} 拍`}
           </span>
+          {typeof MediaRecorder !== "undefined" && !recording && <button type="button"
+            disabled={!source || (round.kind === "practicing" && round.muted)}
+            onClick={() => {
+              const stream = source?.tracker.videoElement?.srcObject;
+              if (!(stream instanceof MediaStream)) return;
+              capture.current = beginPracticeVideo("对镜练习", stream.getVideoTracks()[0], true);
+              setRecording(true);
+            }}>本地录像 · 最长 2 分钟</button>}
+          <PracticeReplay active={recording} manual />
+          {!assessBeats && recording && <button type="button" onClick={() => finishRef.current?.()}>结束练习</button>}
           {assessBeats && <button type="button" disabled={!source} onClick={() => finishRef.current?.()}>结束并评分</button>}
         </div>
       </>
@@ -114,11 +147,12 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
         <PracticeFeedback total={result.total} measures={result.measures} evidence={`评估了 ${result.beats} 个拍点`} />
       ) : (
         <div className={styles.mirrorMessage} role="status">
-          <h3>{round.kind === "error" ? "摄像头不可用" : "本轮未计分"}</h3>
-          <p>{round.kind === "error" ? round.message : `请让手保持入镜，连续打至少 ${MIRROR_MIN_BEATS} 拍再结束。`}</p>
+          <h3>{round.kind === "error" ? "摄像头不可用" : assessBeats ? "本轮未计分" : "练习结束"}</h3>
+          <p>{round.kind === "error" ? round.message : assessBeats ? `请让手保持入镜，连续打至少 ${MIRROR_MIN_BEATS} 拍再结束。` : "对照示范，检查双手的位置和动作幅度。"}</p>
         </div>
       )}
       <div className={styles.mirrorActions}>
+        <PracticeReplay active={false} manual />
         <button type="button" onClick={() => {
           setRound({ kind: "opening" });
           setBeats(0);

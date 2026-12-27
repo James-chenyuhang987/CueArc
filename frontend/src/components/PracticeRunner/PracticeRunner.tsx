@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
+import { beginPracticeVideo, type PracticeVideo } from "../../lib/camera/practiceVideo";
+import { PracticeReplay } from "../PracticeReplay/PracticeReplay";
 import { HandTracker } from "../../lib/camera/handTracker";
 import { ExpressivePractice, type ExpressionResult } from "../../lib/teaching/expressivePractice";
 import { studyLength, studyPosition } from "../../lib/teaching/advanced";
@@ -106,6 +108,7 @@ export function PracticeRunner({
   const sourceRef = useRef<CameraIntentSource | null>(null);
   const metroRef = useRef<Metronome | null>(null);
   const playerRef = useRef<PiecePlayer | null>(null);
+  const videoRef = useRef<PracticeVideo | null>(null);
   const recorderRef = useRef<SessionRecorder | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -136,6 +139,8 @@ export function PracticeRunner({
     metroRef.current = null;
     playerRef.current?.stop();
     playerRef.current = null;
+    videoRef.current?.cancel();
+    videoRef.current = null;
     sourceRef.current?.stop();
     sourceRef.current = null;
     recorderRef.current = null;
@@ -148,6 +153,10 @@ export function PracticeRunner({
     const rec: Recording | null = raw && backing.current ? backing.current.timeline.normalize(raw) : raw;
     const result = expression.current?.score(raw?.endedAt);
     const inCount = phase === "countIn";
+    if (autoFinished || (rec ? rec.endedAt >= rec.grid.originPerf : !inCount)) {
+      videoRef.current?.finish();
+      videoRef.current = null;
+    }
     cleanup();
 
     if ((mode === "exam" || lesson?.id === "finale") && !autoFinished && (!rec || beatIndexAt(rec.grid, rec.endedAt) < totalBeats)) {
@@ -308,6 +317,11 @@ export function PracticeRunner({
       }
     }
     src.onSample(rec.push);
+    if (!exam) {
+      const stream = src.tracker.videoElement?.srcObject;
+      videoRef.current = beginPracticeVideo(lesson?.title ?? "课程跟练",
+        stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined);
+    }
 
     setPhase("countIn");
     setBeat(Math.floor(beatIndexAt(grid, performance.now())));
@@ -507,6 +521,7 @@ export function PracticeRunner({
         </span>
       </div>
 
+      {!exam && <PracticeReplay active={active} />}
       {feedback && <PracticeFeedback {...feedback} />}
       {score && (mode === "exam" || !score.scorable ? <ScoreReport score={score} beatMs={60000 / useBpm} /> : (
         <>

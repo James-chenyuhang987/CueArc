@@ -1,4 +1,3 @@
-import { isInRegion } from "../camera/recognitionRegion";
 import type { HandFrame } from "../camera/handTracker";
 import { recognitionPatterns } from "../teaching/motionTemplate";
 import { patternPointAt, type BeatPattern, type Point } from "../teaching/patterns";
@@ -121,8 +120,7 @@ function patternGrade(samples: Sample[], action: LevelAction, meter: GameMeter, 
 /** Preparatory lift followed by a timed landing. The cutoff closes toward the centre. */
 function accentGrade(samples: Sample[], action: LevelAction): LevelGrade | null {
   const point = samples[samples.length - 1];
-  if (samples.length < 4 || Math.abs(point.beat - action.at) > JUDGMENT_GRACE_BEATS ||
-    !isInRegion(point.x, action.region)) return null;
+  if (samples.length < 4 || Math.abs(point.beat - action.at) > JUDGMENT_GRACE_BEATS) return null;
   const prep = samples.filter(sample => sample.beat <= point.beat - 0.10);
   if (prep.length < 2) return null;
   const apex = prep.reduce((higher, sample) => sample.y > higher.y ? sample : higher);
@@ -131,14 +129,15 @@ function accentGrade(samples: Sample[], action: LevelAction): LevelGrade | null 
   const raised = apex.y - Math.min(...before.map(sample => sample.y));
   const landing = apex.y - point.y;
   const closing = action.kind === "cutoff";
-  const requiredLanding = closing ? Math.max(0.04, raised * 0.55) : Math.max(0.06, raised * 0.62);
+  const requiredLanding = closing ? Math.max(.032, raised * .38) : Math.max(.05, raised * .60);
   const inward = apex.x - point.x;
-  const precise = raised >= .06 && landing >= requiredLanding && (!closing || inward >= .065);
+  const precise = raised >= .06 && landing >= requiredLanding && (!closing || inward >= .045);
   const offset = point.beat - action.at;
-  if (precise) return Math.abs(offset) <= .22 ? "standard" : "close";
+  // Wait for the landing window while the wrist is still descending.
+  if (precise && offset >= -.22) return offset <= .22 ? "standard" : "close";
   // Do not award a partial descent before there is time to finish a precise landing.
-  if (offset < 0 || raised < .042 || landing < Math.max(.035, raised * .46)) return null;
-  if (closing && inward < .044) return null;
+  if (offset < 0 || raised < .035 || landing < Math.max(.028, raised * (closing ? .30 : .42))) return null;
+  if (closing && inward < .028) return null;
   return "close";
 }
 
@@ -229,7 +228,13 @@ export class LevelJudgment {
           const rising = action.kind === "crescendo";
           const motion = dynamicsMotion(samples, rising ? 1 : -1);
           if (motion !== null) this.dynamics = { kind: action.kind, progress: Math.min(1, motion) };
-          const complete = beat >= action.at - .26 && motion !== null;
+          // A brief lift in the last beat is an accent, not a four-beat swell.
+          const middle = samples.filter(p => p.beat >= action.from + 1 && p.beat <= action.at - 1);
+          const complete = beat >= action.at - .26 && motion !== null && samples[0].beat <= action.from + .8 &&
+            middle.some(p => {
+              const sign = rising ? 1 : -1;
+              return (p.y - samples[0].y) * sign > .015 && (point.y - p.y) * sign > .015;
+            });
           grade = complete && motion >= .73 ? "standard"
             : complete && beat >= action.at && motion >= .30 ? "close" : null;
           break;
