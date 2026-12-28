@@ -1,3 +1,4 @@
+import { practiceInput } from "../practiceAudio";
 /**
  * 播放练习曲 / 考试曲目，并给出拍网格。
  *
@@ -31,6 +32,8 @@ export class PiecePlayer {
   grid: BeatGrid | null = null;
   /** 音频总长（秒）。含数拍与尾巴，比正曲长。 */
   duration = 0;
+
+  get context() { return this.ctx; }
 
   get running(): boolean {
     return this.node !== null;
@@ -71,7 +74,7 @@ export class PiecePlayer {
 
     const node = ctx.createBufferSource();
     node.buffer = buffer;
-    node.connect(ctx.destination);
+    node.connect(practiceInput(ctx));
 
     this.startCtx = ctx.currentTime + LEAD_S;
     node.start(this.startCtx);

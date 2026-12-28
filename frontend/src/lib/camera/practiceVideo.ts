@@ -1,8 +1,11 @@
 import { create } from "zustand";
+import { capturePracticeAudio } from "../practiceAudio";
+import { outputLatency } from "../teaching/metronome";
 
 export interface PracticeClip {
   title: string;
   video: Blob;
+  audioUnavailable: boolean;
 }
 
 type VideoState = {
@@ -19,35 +22,77 @@ export const usePracticeVideo = create<VideoState>(() => ({
 
 const update = usePracticeVideo.setState;
 
+// Chromium buffers several frames of audio per Opus packet. PCM keeps the
+// attack of each beat closer to the camera timestamp, including after resume.
+const PCM_VIDEO = "video/webm;codecs=vp8,pcm";
+
+function startEncoder(stream: MediaStream, mimeType?: string) {
+  const recorder = new MediaRecorder(stream, { videoBitsPerSecond: 1_500_000, mimeType });
+  recorder.start();
+  return recorder;
+}
+
+type RecordingOptions = {
+  context?: AudioContext | null;
+  calibrationMs?: number;
+  manual?: boolean;
+};
+
 export class PracticeVideo {
+  private audio?: ReturnType<typeof capturePracticeAudio>;
   private recorder?: MediaRecorder;
   private finishing = false;
   private timer?: number;
 
-  constructor(private readonly title: string, track?: MediaStreamTrack, manual = false) {
-    if (!manual && !usePracticeVideo.getState().enabled) return;
+  constructor(private readonly title: string, track?: MediaStreamTrack, options: RecordingOptions = {}) {
+    if (!options.manual && !usePracticeVideo.getState().enabled) return;
     try {
-      if (!track || track.readyState !== "live") { this.fail(); return; }
-      // Let the browser choose its own supported container. Only the video
-      // track is borrowed, and the camera owner remains responsible for it.
-      const recorder = new MediaRecorder(new MediaStream([track]), { videoBitsPerSecond: 1_500_000 });
-      this.recorder = recorder;
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = event => {
-        if (event.data.size) chunks.push(event.data);
-      };
-      recorder.onerror = () => this.fail();
-      recorder.onstop = () => {
-        if (!this.finishing || !chunks.length) return this.fail();
-        const video = new Blob(chunks, { type: chunks[0].type || recorder.mimeType });
+      if (!track || track.kind !== "video" || track.readyState !== "live") { this.fail(); return; }
+      // Only borrow the camera's video. The sole audio source is our Web Audio graph.
+      const context = options.context;
+      if (context) {
+        try {
+          // Use the same device delay and saved correction as this round's beat grid.
+          const delay = outputLatency(context) + (options.calibrationMs ?? 0) / 1000;
+          this.audio = capturePracticeAudio(context, delay);
+        } catch { /* Some browsers support video recording only. */ }
+      }
+      try {
+        this.start(track);
+      } catch (error) {
+        if (!this.audio) throw error;
+        // A browser may expose a destination but reject the combined codec.
         this.dispose();
-        update({ status: "idle", clip: { title: this.title, video } });
-      };
-      recorder.start();
+        this.start(track);
+      }
       update({ status: "recording" });
     } catch {
       this.fail();
     }
+  }
+
+  private start(track: MediaStreamTrack) {
+    const audioUnavailable = !this.audio;
+    const stream = new MediaStream(this.audio ? [track, this.audio.track] : [track]);
+    let recorder: MediaRecorder | undefined;
+    if (this.audio && MediaRecorder.isTypeSupported?.(PCM_VIDEO)) {
+      try {
+        recorder = startEncoder(stream, PCM_VIDEO);
+      } catch { /* Retry the same two tracks with the browser's default codec. */ }
+    }
+    recorder ??= startEncoder(stream);
+    this.recorder = recorder;
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = event => {
+      if (event.data.size) chunks.push(event.data);
+    };
+    recorder.onerror = () => this.fail();
+    recorder.onstop = () => {
+      if (!this.finishing || !chunks.length) return this.fail();
+      const video = new Blob(chunks, { type: chunks[0].type || recorder.mimeType });
+      this.dispose();
+      update({ status: "idle", clip: { title: this.title, video, audioUnavailable } });
+    };
   }
 
   pause() {
@@ -91,6 +136,8 @@ export class PracticeVideo {
 
   private dispose() {
     window.clearTimeout(this.timer);
+    this.audio?.release();
+    this.audio = undefined;
     const recorder = this.recorder;
     this.recorder = undefined;
     if (!recorder) return;
@@ -103,9 +150,9 @@ export class PracticeVideo {
 
 let current: PracticeVideo | undefined;
 
-export function beginPracticeVideo(title: string, track?: MediaStreamTrack, manual = false) {
+export function beginPracticeVideo(title: string, track?: MediaStreamTrack, options: RecordingOptions = {}) {
   current?.cancel();
-  current = new PracticeVideo(title, track, manual);
+  current = new PracticeVideo(title, track, options);
   return current;
 }
 

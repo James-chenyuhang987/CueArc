@@ -1,3 +1,4 @@
+import { practiceInput } from "../practiceAudio";
 /**
  * 严格网格的节拍器，兼作**拍网格的真源**。
  *
@@ -77,6 +78,8 @@ export class Metronome {
   grid: BeatGrid | null = null;
   /** 已经响过的最后一拍（含数拍，可为负）。UI 显示用。 */
   currentBeat = -Infinity;
+
+  get context() { return this.ctx; }
 
   get running(): boolean {
     return this.timer !== null;
@@ -181,7 +184,7 @@ export class Metronome {
     gain.gain.setValueAtTime(0, when);
     gain.gain.linearRampToValueAtTime(strong ? 0.35 : 0.2, when + 0.002);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(practiceInput(ctx));
     osc.start(when);
     osc.stop(when + dur + 0.01);
   }

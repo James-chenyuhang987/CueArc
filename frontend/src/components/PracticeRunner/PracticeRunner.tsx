@@ -297,7 +297,8 @@ export function PracticeRunner({
 
     // 把校准出来的音画延迟加到网格原点上。不做这一步，戴蓝牙耳机的人每一拍
     // 都会被判成拖了两百毫秒（见 lib/teaching/latency.ts）。
-    grid = shiftGrid(grid, getLatencyMs());
+    const calibrationMs = getLatencyMs();
+    grid = shiftGrid(grid, calibrationMs);
     setPracticeGrid(grid);
 
     const rec = new SessionRecorder();
@@ -320,7 +321,8 @@ export function PracticeRunner({
     if (!exam) {
       const stream = src.tracker.videoElement?.srcObject;
       videoRef.current = beginPracticeVideo(lesson?.title ?? "课程跟练",
-        stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined);
+        stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined,
+        { context: playback.context, calibrationMs });
     }
 
     setPhase("countIn");

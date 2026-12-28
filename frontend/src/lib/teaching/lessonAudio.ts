@@ -1,3 +1,4 @@
+import { practiceInput } from "../practiceAudio";
 import type { Lesson } from "./curriculum";
 import { studyLength, studyPosition, type Study } from "./advanced";
 import { demoTempo } from "./lessonGuide";
@@ -18,7 +19,7 @@ function key(ctx: AudioContext, at: number, midi: number, volume: number, length
     gain.linearRampToValueAtTime(volume * amount, at + .008);
     gain.exponentialRampToValueAtTime(volume * amount * .38, at + length * .58);
     gain.exponentialRampToValueAtTime(.0001, at + length);
-    osc.connect(envelope).connect(ctx.destination);
+    osc.connect(envelope).connect(practiceInput(ctx));
     osc.start(at);
     osc.stop(at + length + .02);
   }

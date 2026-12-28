@@ -1,3 +1,4 @@
+import { practiceInput } from "../practiceAudio";
 /**
  * 跟练中的弦乐声部。和伴奏共用时钟与音频上下文，音量、收束由左手实时控制。
  * 两小节一句，取 Bm → G、D → A（尾句 D → D）共有的音，跨小节无需重新起音。
@@ -13,7 +14,7 @@ export class ExpressionVoice {
   constructor(private readonly context: AudioContext) {
     this.volume = context.createGain();
     this.volume.gain.value = 0;
-    this.volume.connect(context.destination);
+    this.volume.connect(practiceInput(context));
     this.bow = context.createOscillator();
     const harmonics = new Float32Array([0, 1, .6, .32, .22, .13, .08, .05, .02]);
     this.bow.setPeriodicWave(context.createPeriodicWave(new Float32Array(harmonics.length), harmonics));

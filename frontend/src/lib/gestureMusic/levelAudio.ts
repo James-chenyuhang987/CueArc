@@ -1,3 +1,4 @@
+import { practiceInput } from "../practiceAudio";
 import { outputLatency } from "../teaching/metronome";
 import { levelBeatAt, musicEndBeat, type ConductingLevel, type LevelVoice } from "./levelChart";
 
@@ -16,6 +17,8 @@ export class LevelAudio {
   private deviceLatency = 0;
   private volume = 0.60;
   private dynamicsAnchor: { kind: "crescendo" | "diminuendo"; volume: number } | null = null;
+
+  get recordingContext() { return this.context; }
 
   async prepare(level: ConductingLevel): Promise<AudioBuffer> {
     const Constructor = window.AudioContext ??
@@ -48,7 +51,7 @@ export class LevelAudio {
     this.zero = ctx.currentTime + 0.10 + (level.meter - fromBeat) * this.beatSeconds;
     const mix = ctx.createGain();
     mix.gain.value = level.recording ? 0.78 : 0.60;
-    mix.connect(ctx.destination);
+    mix.connect(practiceInput(ctx));
     this.tracks = mix;
     this.volume = mix.gain.value;
     this.dynamicsAnchor = null;
@@ -156,7 +159,7 @@ export class LevelAudio {
     const tone = ctx.createOscillator();
     tone.frequency.value = accent ? 1220 : 780;
     if (confirm) tone.frequency.exponentialRampToValueAtTime(1515, at + 0.035);
-    const gain = this.envelope(at, 0.055, level, ctx.destination);
+    const gain = this.envelope(at, 0.055, level, practiceInput(ctx));
     tone.connect(gain);
     this.track(tone, () => gain.disconnect());
     tone.start(at);

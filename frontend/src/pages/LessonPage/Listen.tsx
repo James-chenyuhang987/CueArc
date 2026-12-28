@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { Lesson } from "../../lib/teaching/curriculum";
+import { resetPracticeInput } from "../../lib/practiceAudio";
 import { ExpressionVoice } from "../../lib/teaching/expressionVoice";
 import { pianoBeat, studyPulse } from "../../lib/teaching/lessonAudio";
 import { studyPosition } from "../../lib/teaching/advanced";
@@ -16,16 +17,17 @@ interface Props {
   audioClock?: MutableRefObject<AudioContext | null>;
   step?: LessonStep;
   onError: () => void;
+  getContext: () => AudioContext;
 }
 
 /** 声音跟随画面时钟，切换步骤、重播或暂停立即清理上一段。 */
-export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError, audioClock }: Props) {
+export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError, audioClock, getContext }: Props) {
   const sound = useRef<{ctx: AudioContext; voice: ExpressionVoice; last: number}>();
   useEffect(() => {
     if (!frame.playing || (step && step.from === step.to)) return;
     let ctx: AudioContext | undefined;
     try {
-      ctx = new AudioContext();
+      ctx = getContext();
       sound.current = { ctx, voice: new ExpressionVoice(ctx), last: -1 };
       if (audioClock) audioClock.current = ctx;
       if (ctx.state === "suspended") void ctx.resume().catch(onError);
@@ -36,9 +38,9 @@ export function Listen({ lesson, groupFour, meter, bpm, frame, step, onError, au
       sound.current?.voice.stop();
       sound.current = undefined;
       if (audioClock) audioClock.current = null;
-      void ctx?.close().catch(() => {});
+      if (ctx) resetPracticeInput(ctx);
     };
-  }, [lesson, meter, step, frame.revision, frame.playing, onError, audioClock]);
+  }, [lesson, meter, step, frame.revision, frame.playing, onError, audioClock, getContext]);
   useEffect(() => {
     const s = sound.current;
     if (!s || !frame.playing) return;

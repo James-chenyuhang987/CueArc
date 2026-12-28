@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import { CameraIntentSource } from "../../lib/camera/cameraIntentSource";
+import { getLatencyMs } from "../../lib/teaching/latency";
 import { MIRROR_MIN_BEATS, MirrorTake, type MirrorFeedback } from "../../lib/teaching/mirrorFeedback";
 import { PracticeFeedback } from "../ScoreReport/PracticeFeedback";
 import { beginPracticeVideo, type PracticeVideo } from "../../lib/camera/practiceVideo";
@@ -21,10 +22,12 @@ interface Props {
   hands: Lesson["hands"];
   assessBeats: boolean;
   onClose: () => void;
+  getContext: () => AudioContext;
+  onReview: () => void;
 }
 
 /** Mounted by an explicit click. Samples stay in memory until the round ends. */
-export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats, onClose }: Props) {
+export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats, onClose, getContext, onReview }: Props) {
   const [round, setRound] = useState<Round>({ kind: "opening" });
   const [attempt, setAttempt] = useState(0);
   const [beats, setBeats] = useState(0);
@@ -131,10 +134,17 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
             onClick={() => {
               const stream = source?.tracker.videoElement?.srcObject;
               if (!(stream instanceof MediaStream)) return;
-              capture.current = beginPracticeVideo("对镜练习", stream.getVideoTracks()[0], true);
+              let context: AudioContext | undefined;
+              try {
+                context = getContext();
+                if (context.state === "suspended") void context.resume().catch(() => {});
+              } catch { /* The recorder can still capture video. */ }
+              capture.current = beginPracticeVideo("对镜练习", stream.getVideoTracks()[0], {
+                manual: true, context, calibrationMs: getLatencyMs(),
+              });
               setRecording(true);
             }}>本地录像 · 最长 2 分钟</button>}
-          <PracticeReplay active={recording} manual />
+          <PracticeReplay active={recording} manual onReview={onReview} />
           {!assessBeats && recording && <button type="button" onClick={() => finishRef.current?.()}>结束练习</button>}
           {assessBeats && <button type="button" disabled={!source} onClick={() => finishRef.current?.()}>结束并评分</button>}
         </div>
@@ -152,7 +162,7 @@ export const LessonMirror = memo(function LessonMirror({ bpm, hands, assessBeats
         </div>
       )}
       <div className={styles.mirrorActions}>
-        <PracticeReplay active={false} manual />
+        <PracticeReplay active={false} manual onReview={onReview} />
         <button type="button" onClick={() => {
           setRound({ kind: "opening" });
           setBeats(0);

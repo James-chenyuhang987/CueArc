@@ -260,7 +260,9 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
         try {
           audio.start(run.level, bpm, run.buffer, run.startBeat);
           if (run.capture) run.capture.resume();
-          else run.capture = beginPracticeVideo(run.level.title, run.track);
+          else run.capture = beginPracticeVideo(run.level.title, run.track, {
+            context: audio.recordingContext, calibrationMs: latency ?? 0,
+          });
           setCameraStatus("live");
         } catch {
           cancel();

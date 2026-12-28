@@ -54,6 +54,10 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   const [sound, setSound] = useState(false);
   const clock = useRef<AudioContext | null>(null);
   const audioClock = lesson.study && sound ? clock : undefined;
+  // Keep a single audio track for a mirror take, even if the user starts
+  // listening halfway through it, changes tempo, or replays the example.
+  const demoContext = useRef<AudioContext | null>(null);
+  const getDemoContext = useCallback(() => demoContext.current ??= new AudioContext(), []);
   const [groupFour, setGroupFour] = useState(false);
   const [soundError, setSoundError] = useState(false);
   const onSoundError = useCallback(() => { setSound(false); setSoundError(true); }, []);
@@ -62,6 +66,14 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
   const videosEnabled = usePluginEnabled("conducting-videos");
   const showExample = videosEnabled || !lessonFilm(lesson.id, meter);
   const [mirror, setMirror] = useState<"beat" | "hand" | false>(false);
+  const keepAudio = sound || mirror === "beat";
+  useEffect(() => {
+    if (!keepAudio) return;
+    return () => {
+      void demoContext.current?.close().catch(() => {});
+      demoContext.current = null;
+    };
+  }, [keepAudio]);
   const [inspect, setInspect] = useState(false);
   const mirrorRef = useRef<HTMLElement>(null);
   const closeMirror = useCallback(() => setMirror(false), []);
@@ -172,7 +184,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
           <DemoClock lessonId={lesson.id} meter={meter} bpm={bpm} playing={playing} step={step} replay={replay} audioClock={audioClock}>
           {frame => <>
           {sound && <Listen groupFour={groupFour} lesson={lesson} meter={meter} step={step} frame={frame} bpm={bpm}
-            onError={onSoundError} audioClock={audioClock} />}
+            onError={onSoundError} audioClock={audioClock} getContext={getDemoContext} />}
           {mirror ? <section ref={mirrorRef} tabIndex={-1} className={styles.mirror} aria-label="对镜练习">
             <div className={styles.demoHead}>
               {setup ? <h2>手型对照</h2> : (
@@ -190,7 +202,7 @@ function LessonStudy({ lesson }: { lesson: Lesson }) {
             </div>
             {mirror === "hand" ? <HandMirror onClose={closeMirror} onFreeze={freezeDemo} /> :
               <LessonMirror key={meter} bpm={bpm} hands={lesson.hands}
-                assessBeats={assessBeats} onClose={closeMirror} />}
+                assessBeats={assessBeats} onClose={closeMirror} getContext={getDemoContext} onReview={freezeDemo} />}
           </section> : lesson.study ? <StudyMusic study={lesson.study} step={step} frame={frame} />
             : showExample && <ConductingVideo localEnabled={videosEnabled} lesson={lesson} meter={meter} frame={frame} bpm={bpm} step={step} inspect={inspect} />}
 
