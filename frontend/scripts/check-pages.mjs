@@ -25,6 +25,13 @@ page.on("response", res => {
 try {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await text("v" + version).waitFor();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const headline = await page.getByRole("heading", { level: 1 }).boundingBox();
+  const trace = await page.getByRole("img", { name: /光点沿指挥拍型/ }).boundingBox();
+  assert.ok(trace.x > headline.x + headline.width);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.getByRole("main").evaluate(el => el.scrollWidth === el.clientWidth));
+  await page.setViewportSize({ width: 1512, height: 860 });
   await button("模型下载").click();
   await text("桌面版可用").waitFor();
   assert.equal(await button("下载并安装").count(), 0);
@@ -84,10 +91,25 @@ try {
   await page.evaluate(() => { delete navigator.mediaDevices.getUserMedia; });
   await button("训练").click();
   await text("模型训练").waitFor();
-  await button("打开助手").click();
+  const launcher = button("打开助手");
+  await launcher.focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.closest("[inert]") === null), true);
+  assert.notEqual(await page.evaluate(() => document.activeElement.ariaLabel), "收起助手");
+  await launcher.press("Enter");
+  const input = page.getByRole("textbox", { name: "给指挥助手提问" });
+  await input.fill("录像怎么回看？");
+  await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  assert.equal(await input.inputValue(), "录像怎么回看？");
   await button("四拍怎么打？").click();
   await text(/第二拍向内/).waitFor();
-  await button("收起助手").click();
+  assert.ok(await input.evaluate(el => el === document.activeElement));
+  assert.equal(await input.inputValue(), "录像怎么回看？");
+  await input.press("Enter");
+  await text(/不录麦克风/).waitFor();
+  await input.press("Escape");
+  assert.equal(await launcher.getAttribute("aria-expanded"), "false");
+  assert.ok(await launcher.evaluate(el => el === document.activeElement));
   await button(/^指挥体验/).click();
   await page.getByLabel("项目名称").fill("午后练习");
   await button(/中乐曲/).click();
@@ -99,7 +121,22 @@ try {
   await button("高级").click();
   await button("固定节拍").click();
   await page.getByLabel("速度（BPM）").fill("96");
-  await button("生成全部声部").click();
+  // 暂缓首件乐器的采样，保证快机器也能在第一轨完成前操作停止按钮。
+  const firstSample = Promise.withResolvers();
+  await page.route("**/samples/*.wav", async route => {
+    await firstSample.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await button("生成全部声部").click();
+    await button("本轨完成后停止").click();
+    assert.ok(await button("添加乐器").isDisabled());
+    assert.ok(await page.getByLabel("速度（BPM）").isDisabled());
+  } finally {
+    firstSample.resolve();
+  }
+  await text("1 / 4 条音轨").waitFor();
+  await button("补齐剩余 3 轨").click();
   await text("4 / 4 条音轨").waitFor();
   await button("生成全部声部").waitFor();
   const [download] = await Promise.all([page.waitForEvent("download"), button("导出 MIDI").click()]);

@@ -155,10 +155,10 @@ export function commitWebArrangement(p: StoredProject) {
   return { created, unmatched: unmatched.map(({ id, display_name }) => ({ id, display_name })) };
 }
 
-/** 晚到的渲染结果必须与当前音乐参数一致，另一轨同时完成不会导致误判。 */
+/** 同一轨在另一窗口已更新时不覆盖它。别的声部同时完成不影响本轨。 */
 export function webRenderPlan(p: Project, instrument: Instrument) {
   return JSON.stringify([
     p.project_id, totalDuration(p), p.key, p.bpm, p.time_signature, p.meter_changes,
-    p.formation, instrument.id, instrument.library_key, instrument.role, instrument.participation,
+    p.formation, instrument.id, instrument.current_take_id, instrument.library_key, instrument.role, instrument.participation,
   ]);
 }

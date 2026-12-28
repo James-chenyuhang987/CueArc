@@ -109,3 +109,15 @@ test("saving a second browser track never invalidates a concurrent render, chang
   changeWebSettings(p, { key: "G major" });
   assert.equal(p.instruments[1].current_take_id, "oboe");
 });
+
+test("a newer recording in another tab invalidates the same part, without cancelling other instruments", () => {
+  const p = project();
+  p.formation = webTemplate(p, template(["violin", "oboe"]));
+  commitWebArrangement(p);
+  const [a, b] = p.instruments;
+  const original = webRenderPlan(p, a);
+  b.current_take_id = "other";
+  assert.equal(webRenderPlan(p, a), original);
+  a.current_take_id = "newer";
+  assert.notEqual(webRenderPlan(p, a), original);
+});

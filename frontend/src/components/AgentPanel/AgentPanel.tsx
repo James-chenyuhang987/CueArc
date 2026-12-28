@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useAppStore } from "../../state/store";
 import { readPreference, savePreference } from "../../lib/preferences";
 import { staticSite } from "../../lib/site";
@@ -107,6 +107,20 @@ export function AgentPanel() {
   const setOpen = useAppStore((s) => s.setAgentOpen);
   const hasMessages = useAppStore((s) => s.agentMessages.length > 0);
   const clearAgent = useAppStore((s) => s.clearAgent);
+  const refreshConfig = useAppStore((s) => s.refreshAgentConfig);
+  const ball = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+
+  // 首页、课程和浮窗共用一次检测，设置页保存后直接同步最新状态。
+  useEffect(() => { void refreshConfig(); }, [refreshConfig]);
+  useLayoutEffect(() => {
+    const panel = body.current;
+    if (!panel) return;
+    if (!open && panel.contains(document.activeElement)) ball.current?.focus({ preventScroll: true });
+    panel.inert = !open;
+    if (open && document.activeElement === ball.current) close.current?.focus({ preventScroll: true });
+  }, [open]);
 
   /**
    * `null` = 用户还没自己放过，位置每次渲染按当前视口现算（右下角）。
@@ -189,31 +203,42 @@ export function AgentPanel() {
         但节点留着 —— 卸掉的话收起时它要重新挂载，淡入就没有起点了。
       */}
       <button
+        ref={ball}
         type="button"
         className={styles.ball}
+        tabIndex={open ? -1 : 0}
         title="打开助手（拖动可移动）"
         aria-label="打开助手"
         aria-expanded={open}
         onPointerDown={startDrag}
-        onClick={() => {
+        onClick={(e) => {
           // 拖完松手浏览器还会补一个 click，不拦住的话拖一下就顺带打开了
-          if (movedRef.current) return;
+          if (e.detail && movedRef.current) return;
           setOpen(true);
         }}
       >
         <AgentIcon size={22} />
       </button>
 
-      <div className={styles.body} aria-hidden={!open}>
+      <div ref={body} className={styles.body} onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}>
         <header className={styles.head}>
           <h2 className={styles.title}>指挥助手{staticSite && " · 课程问答"}</h2>
           <div className={styles.headActions}>
             {hasMessages && (
-              <button type="button" className={styles.textBtn} onClick={clearAgent}>
+              <button type="button" className={styles.textBtn} onClick={() => {
+                clearAgent();
+                close.current?.focus({ preventScroll: true });
+              }}>
                 清空对话
               </button>
             )}
             <button
+              ref={close}
               type="button"
               className={styles.iconBtn}
               aria-label="收起助手"

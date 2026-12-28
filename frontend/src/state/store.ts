@@ -15,6 +15,7 @@ import {
   type HealthInfo,
   type Instrument,
   type InstrumentLibrary,
+  type LLMStatus,
   type Project,
 } from "../lib/api";
 
@@ -103,6 +104,7 @@ function readConductMode(): ConductMode {
  * 进了 state 只会让每个订阅者白白多一次重渲染。
  */
 let agentEpoch = 0;
+let configRequest = 0;
 
 /** 点一级导航时落到哪一页。 */
 export const SECTION_HOME: Record<Exclude<Section, "global">, PageId> = {
@@ -180,15 +182,10 @@ interface AppState {
   /** 返回是否成功。失败时调用方可以把问题原文放回输入框。 */
   askAgent: (question: string) => Promise<boolean>;
   clearAgent: () => void;
-  /**
-   * 语言模型配置改过几次。设置页保存成功后 +1。
-   *
-   * 助手面板是**常驻挂载**的（App.tsx 里和页面平级，展开收起走 CSS），
-   * 它那句「还没配 key，问不了」只在挂载时查一次 —— 没有这个信号，
-   * 用户配好 key 回来看到的仍然是「问不了」，而其实已经能用了。
-   */
-  llmConfigRev: number;
-  bumpLlmConfig: () => void;
+  /** null 使用内置课程。切换模型时保留可见记录，只向当前模型发送切换后的对话。 */
+  agentModelRevision: string | null;
+  agentHistoryStart: number;
+  refreshAgentConfig: (saved?: LLMStatus) => Promise<void>;
 
   project: Project | null;
   setProject: (project: Project | null) => void;
@@ -285,6 +282,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   agentMessages: [],
   agentBusy: false,
   agentError: "",
+  agentModelRevision: null,
+  agentHistoryStart: 0,
+  refreshAgentConfig: async (saved) => {
+    if (staticSite) return;
+    const request = ++configRequest;
+    const status = saved ?? await api.llmConfig().catch(() => null);
+    const revision = status?.ready ? status.revision : null;
+    const s = get();
+    if (request !== configRequest || revision === s.agentModelRevision) return;
+    agentEpoch++;
+    const history = s.agentBusy ? s.agentMessages.slice(0, -1) : s.agentMessages;
+    set({
+      agentModelRevision: revision, agentHistoryStart: history.length, agentMessages: history,
+      agentBusy: false, agentError: saved ? "" : s.agentError,
+    });
+  },
   askAgent: async (question) => {
     const q = question.trim();
     const s = get();
@@ -298,9 +311,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ agentMessages: next, agentBusy: true, agentError: "" });
     try {
       // 上下文在这里现算：用户可能问到一半切了页，要以**发问那一刻**的位置为准
-      const reply = staticSite
-        ? answerFromGuide(q, s.activePage === "teach-lesson" ? s.activeLessonId : null)
-        : (await api.agentChat(next, buildAgentContext(s.activePage, s.project, s.activeLessonId))).reply;
+      const reply = s.agentModelRevision === null
+        ? answerFromGuide(q, s.activePage === "teach-lesson" ? s.activeLessonId : null, staticSite)
+        : (await api.agentChat(next.slice(s.agentHistoryStart),
+            buildAgentContext(s.activePage, s.project, s.activeLessonId), s.agentModelRevision)).reply;
       // 一个字段都不能碰：这时可能已经有新的一轮在飞，连 agentBusy 都是它的
       if (epoch !== agentEpoch) return false;
       set({ agentMessages: [...next, { role: "assistant", content: reply }], agentBusy: false });
@@ -313,6 +327,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         agentBusy: false,
         agentError: agentErrorMessage(e),
       });
+      if (e instanceof ApiError && e.status === 409) void get().refreshAgentConfig();
       return false;
     }
   },
@@ -320,10 +335,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     // 作废在飞的那一轮，并且**自己把 agentBusy 落下来** —— 那一轮回来时会
     // 直接 return，不再有人负责关掉「正在想…」。
     agentEpoch++;
-    set({ agentMessages: [], agentError: "", agentBusy: false });
+    set({ agentMessages: [], agentHistoryStart: 0, agentError: "", agentBusy: false });
   },
-  llmConfigRev: 0,
-  bumpLlmConfig: () => set((s) => ({ llmConfigRev: s.llmConfigRev + 1 })),
 
   project: null,
   setProject: (project) => {

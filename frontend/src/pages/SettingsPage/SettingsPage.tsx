@@ -42,7 +42,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Card({ title, note, children, wide }: {
+function Card({ id, title, note, children, wide }: {
+  id?: string;
   title: string;
   note?: ReactNode;
   children: ReactNode;
@@ -50,7 +51,7 @@ function Card({ title, note, children, wide }: {
   wide?: boolean;
 }) {
   return (
-    <div className={`${styles.card} ${wide ? styles.cardWide : ""}`}>
+    <div id={id} className={`${styles.card} ${wide ? styles.cardWide : ""}`}>
       <div className={styles.cardHead}>
         <h3 className={styles.cardTitle}>{title}</h3>
         {note && <p className={styles.note}>{note}</p>}
@@ -219,7 +220,7 @@ function DesktopSettings() {
   const setActivePage = useAppStore(s => s.setActivePage);
   const loraPath = useAppStore((s) => s.loraPath);
   const setLoraPath = useAppStore((s) => s.setLoraPath);
-  const bumpLlmConfig = useAppStore((s) => s.bumpLlmConfig);
+  const refreshAgentConfig = useAppStore((s) => s.refreshAgentConfig);
   const [lokrOptions, setLokrOptions] = useState<LokrOption[]>([]);
   const caps = health?.capabilities;
 
@@ -356,8 +357,7 @@ function DesktopSettings() {
       else if (llm?.has_key && !s.has_key) setLlmNotice("已保存，请填写新密钥");
       else setLlmNotice(automatic ? "已自动保存" : "已保存");
       if (s.ready) void testLlm(s);
-      // 告诉常驻的助手面板重新查一次 —— 它那句「还没配 key」只在收到这个信号时才更新
-      bumpLlmConfig();
+      void refreshAgentConfig(s);
       void refreshHealth();
     } catch (e) {
       setLlmError(e instanceof Error ? e.message : String(e));
@@ -371,8 +371,8 @@ function DesktopSettings() {
     <>
         <Section title="生成">
           <Card
-            title="语言模型"
-            note="连接 TrueMaaS 等服务后，可与助手对话、编配乐器或写谱。"
+            id="language-model" title="语言模型"
+            note="内置课程问答可直接使用。连接语言模型后可自由提问、编配乐器或写谱。"
           >
             <label className={styles.field}>
               <span className={styles.fieldLabel}>服务地址</span>

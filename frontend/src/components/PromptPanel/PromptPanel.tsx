@@ -53,7 +53,7 @@ export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptP
           <strong>{durationLabel(totalDuration(project))}</strong>
           {project.formation && <span>{project.formation.sections.length} 个段落</span>}
           <span>{meterSummary(project)}</span>
-          <button type="button" onClick={onAdjust}>调整时长与段落</button>
+          <button type="button" disabled={generating} onClick={onAdjust}>调整时长与段落</button>
         </div>
       </div>
 
@@ -78,7 +78,7 @@ export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptP
                 </option>
               ))}
             </select>
-            <button type="button" className={styles.meterLink} onClick={onAdjust}>安排换拍 →</button>
+            <button type="button" className={styles.meterLink} disabled={generating} onClick={onAdjust}>安排换拍 →</button>
           </div>
           <div className={styles.field}>
             <span className="field-label">速度（BPM）</span>
@@ -96,11 +96,11 @@ export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptP
           <div className={styles.field}>
             <span className="field-label">节拍选项</span>
             <div className={styles.tempoChoices} role="group" aria-label="节拍选项">
-              <button type="button" aria-pressed={!tempoLocked}
+              <button type="button" disabled={generating} aria-pressed={!tempoLocked}
                 className={!tempoLocked ? styles.choiceActive : ""} onClick={() => applyTempoMode(false)}>
                 自动节拍
               </button>
-              <button type="button" aria-pressed={tempoLocked}
+              <button type="button" disabled={generating} aria-pressed={tempoLocked}
                 className={tempoLocked ? styles.choiceActive : ""} onClick={() => applyTempoMode(true)}>
                 固定节拍
               </button>
@@ -111,7 +111,7 @@ export function PromptPanel({ project, onCommit, onAdjust, generating }: PromptP
       )}
 
       {!staticSite && <textarea
-        aria-label="乐曲风格"
+        aria-label="乐曲风格" disabled={generating}
         rows={2}
         value={desc}
         placeholder={PROMPT_PLACEHOLDER}

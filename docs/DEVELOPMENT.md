@@ -38,7 +38,7 @@ npm --prefix frontend run dev
 
 `GET /api/llm/config` 的 `ready` 表示配置已填写且服务地址已获允许。`POST /api/llm/test` 使用本机保存的配置发送一条固定短句，不携带项目、乐谱或对话记录。TrueMaaS 使用 Responses，其他服务使用 Chat Completions。测试超时为 20 秒，每次测试计入语言模型调用限额。
 
-设置页使用 `X-CueArc-Config` 标明配置版本，版本变化时忽略旧结果。测试结果 `last_test` 仅保留在本次服务运行中。打开设置或刷新页面只读取状态，不会自动产生新调用。
+设置页和助手用 `X-CueArc-Config` 标明配置版本，版本变化时忽略旧结果。助手只提交当前配置下的对话记录。若其他窗口已更改配置，`POST /api/agent/chat` 返回 409，前端更新状态，保留问题供用户重新发送。未配置模型时，内置问答使用课程和操作说明，无需调用助手接口。测试结果 `last_test` 仅保留在本次服务运行中。打开设置或刷新页面只读取状态，不会自动产生新调用。
 
 ### 本地 ACE-Step
 

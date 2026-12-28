@@ -33,6 +33,14 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
             side_effect=lambda **kwargs: original(transport=httpx.MockTransport(reply), **kwargs)))
         llm.save_config(base_url="https://truemaas.com/v1", model="sample", api_key="dummy-secret")
 
+    async def test_stale_chat_cannot_forward_history_to_a_changed_model(self):
+        revision = llm.config_revision()
+        llm.save_config(model="another-model")
+        response = await self.client.post("/api/agent/chat", headers={"X-CueArc-Config": revision},
+                                          json={"messages": [{"role": "user", "content": "四拍怎么打？"}]})
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(self.requests)
+
     async def test_truemaas_uses_real_protocol_and_does_not_return_model_text(self):
         self.response = httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=(
             b'data: {"type":"response.output_text.delta","delta":"dummy-secret"}\r\n\r\n'

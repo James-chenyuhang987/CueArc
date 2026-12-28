@@ -18,7 +18,7 @@ import { sharedAudioEngine } from "../../lib/audioEngine";
 import { useProjectDraft } from "../../lib/modelDownload";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { useInstrumentTrack } from "../../lib/useInstrumentTrack";
-import { currentTake, trackChange, trackCount } from "../../lib/projectFlow";
+import { currentTake, missingScoreParts, trackChange, trackCount } from "../../lib/projectFlow";
 import { clockTime, meterSummary, roundedSeconds, totalDuration } from "../../lib/duration";
 import { sectionStarts, sectionPosition } from "../../lib/formation";
 import { matchesTempo, meterPlan } from "../../lib/meter";
@@ -86,6 +86,9 @@ export function GeneratePage() {
   // 谱面跟着项目走：每次生成/重绘之后 project 会被 refreshProject 换掉，
   // 这里跟着重取一次，卷帘就不会停在上一版的音符上。
   const projectId = project?.project_id;
+  const queue = useRef<AbortController | null>(null);
+  const [batch, setBatch] = useState<{ label: string; stopping: boolean } | null>(null);
+  useEffect(() => () => queue.current?.abort(), [projectId]);
   const takeStamp = project?.instruments.map((i) => i.current_take_id ?? "-").join("|");
   useEffect(() => {
     if (!projectId || !isScoreMode) {
@@ -256,37 +259,58 @@ export function GeneratePage() {
     }
   };
 
-  const generating = project.instruments.some(i => pendingInstruments.has(i.id));
-  // 每条音轨完成就提交。离开项目或更改构型后不能把结果写入另一首乐曲。
-  const generateInBrowser = async (all: boolean) => {
-    if (generating || !instrument || !await settingsReady()) return;
+  const generating = !!batch || project.instruments.some(i => pendingInstruments.has(i.id));
+  const canBatch = isScoreMode && project.instruments.length > 1 && (staticSite || health?.score?.composer === "algorithmic");
+  // 一次只生成一轨，完成后立即保存。停止或离开本页时让当前轨收尾，不再启动下一轨。
+  const generateScoreTracks = async (mode: "one" | "missing" | "all") => {
+    if (generating || queue.current || !instrument || !await settingsReady()) return;
     const id = project.project_id;
     const state = useAppStore.getState();
     const source = state.project;
-    if (!source || source.project_id !== id || source.instruments.some(i => state.pendingInstruments.has(i.id))) return;
-    const parts = source.instruments.filter(i => all || i.id === instrument.id);
+    if (state.activePage !== "generate" || !source || source.project_id !== id ||
+        source.instruments.some(i => state.pendingInstruments.has(i.id))) return;
+    const parts = mode === "missing" ? missingScoreParts(source)
+      : source.instruments.filter(i => mode === "all" || i.id === instrument.id);
+    const run = new AbortController();
+    queue.current = run;
     setOperationError("");
-    for (const item of parts) beginPending(item.id);
     try {
-      for (const part of parts) {
-        if (useAppStore.getState().project?.project_id !== id) break;
-        const wav = await renderWebTrack(source, part);
-        await writeProject(id, async () => {
-          const next = await saveWebTrack(id, part.id, wav, source);
-          if (useAppStore.getState().project?.project_id === id) setProject(next);
-          else releaseWebProject(id);
-        });
-        endPending(part.id);
+      for (const [index, part] of parts.entries()) {
+        const current = useAppStore.getState();
+        if (run.signal.aborted || current.activePage !== "generate" || current.project?.project_id !== id) break;
+        if (mode !== "one") {
+          setBatch({ label: `正在生成 ${part.display_name} · ${index + 1} / ${parts.length}`, stopping: false });
+        }
+        beginPending(part.id);
+        try {
+          if (staticSite) {
+            const wav = await renderWebTrack(source, part);
+            await writeProject(id, async () => {
+              const next = await saveWebTrack(id, part.id, wav, source);
+              if (useAppStore.getState().project?.project_id === id) setProject(next);
+              else releaseWebProject(id);
+            });
+          } else {
+            await api.fillMissingScore(id, part.id);
+            if (useAppStore.getState().project?.project_id === id) await refreshProject();
+          }
+        } catch (e) {
+          setOperationError(`${part.display_name}生成失败。${(e as Error).message}`);
+          if (!staticSite) void refreshHealth();
+          if (useAppStore.getState().project?.project_id === id) await refreshProject().catch(() => {});
+          break;
+        } finally {
+          endPending(part.id);
+        }
       }
-    } catch (e) {
-      setOperationError("音轨生成失败。" + (e as Error).message);
     } finally {
-      for (const part of parts) endPending(part.id);
+      queue.current = null;
+      setBatch(null);
     }
   };
 
   const handleGenerate = async () => {
-    if (staticSite) return generateInBrowser(false);
+    if (staticSite) return generateScoreTracks("one");
     if (!instrument || isPending || (modelBlocked && !demo)) return;
     beginPending(instrument.id);
     try {
@@ -354,7 +378,7 @@ export function GeneratePage() {
     <div>
       <PageHeader eyebrow={project.name || "CueArc"} title="生成" step="generate"
         meta={<span className="mono-chip">{readyCount} / {project.instruments.length} 条音轨</span>}
-        actions={readyCount > 0 && <Button disabled={staticSite && generating} onClick={async () => { if (await settingsReady()) setActivePage("browse"); }}>去试听 →</Button>}
+        actions={readyCount > 0 && <Button disabled={!!batch || (staticSite && generating)} onClick={async () => { if (await settingsReady()) setActivePage("browse"); }}>去试听 →</Button>}
       />
 
       <div className={styles.body}>
@@ -381,10 +405,22 @@ export function GeneratePage() {
             <span className={styles.backendName}>
               {staticSite ? "乐队采样" : health?.score ? rendererNames[health.score.renderer] : "检测中…"}
             </span>
-            {staticSite && project.instruments.length > 1 &&
-              <Button disabled={generating} onClick={() => void generateInBrowser(true)}>
-                {generating ? `生成中 · 剩余 ${project.instruments.filter(i => pendingInstruments.has(i.id)).length} 轨` : "生成全部声部"}
-              </Button>}
+            {batch ? <div className={styles.batchActions}>
+              <span role="status">{batch.label}</span>
+              <Button disabled={batch.stopping} onClick={() => {
+                queue.current?.abort();
+                setBatch({ ...batch, stopping: true });
+              }}>{batch.stopping ? "正在收尾…" : "本轨完成后停止"}</Button>
+            </div> : canBatch && (staticSite || readyCount < project.instruments.length) && <div className={styles.batchActions}>
+              {readyCount > 0 && readyCount < project.instruments.length &&
+                <Button disabled={generating} onClick={() => void generateScoreTracks("missing")}>
+                  补齐剩余 {project.instruments.length - readyCount} 轨
+                </Button>}
+              {(staticSite || !readyCount) &&
+                <Button disabled={generating} onClick={() => void generateScoreTracks(staticSite ? "all" : "missing")}>
+                  生成全部声部
+                </Button>}
+            </div>}
           </div>
         ) : (
           <div className={styles.backendBar} role="status">
@@ -424,6 +460,7 @@ export function GeneratePage() {
             instruments={project.instruments}
             selectedId={selectedInstrumentId}
             pendingIds={pendingInstruments}
+            locked={!!batch}
             library={library}
             onSelect={setSelectedInstrumentId}
             onAdd={handleAdd}
@@ -532,11 +569,11 @@ export function GeneratePage() {
                 )}
                 {/* 天琴等纯文生乐后端没有局部重绘能力，藏起来而不是让用户点了才报错 */}
                 {take && repaintSupported && (
-                  <Button variant="ghost" disabled={isPending || modelBlocked || blockedRepaint} onClick={() => setRepaintOpen((v) => !v)}>
+                  <Button variant="ghost" disabled={!!batch || isPending || modelBlocked || blockedRepaint} onClick={() => setRepaintOpen((v) => !v)}>
                     局部重绘
                   </Button>
                 )}
-                <Button variant="primary" disabled={isPending || (staticSite && generating) || (modelBlocked && !demo)} onClick={handleGenerate}>
+                <Button variant="primary" disabled={!!batch || isPending || (staticSite && generating) || (modelBlocked && !demo)} onClick={handleGenerate}>
                   {isPending ? "生成中…" : demo ? "生成演示音频" : take ? "重新生成" : "生成"}
                 </Button>
               </div>
@@ -609,7 +646,7 @@ export function GeneratePage() {
                     <span className="field-label">结束（秒）</span>
                     <input aria-label="重绘结束（秒）" type="number" min={0} max={total} step="any" value={repaintEnd} onChange={(e) => setRepaintEnd(Number(e.target.value))} />
                   </div>
-                  <Button variant="primary" disabled={isPending || modelBlocked || !rangeValid || !repaintPrompt.trim()} onClick={handleRepaint}>
+                  <Button variant="primary" disabled={!!batch || isPending || modelBlocked || !rangeValid || !repaintPrompt.trim()} onClick={handleRepaint}>
                     开始重绘
                   </Button>
                 </div>

@@ -609,6 +609,12 @@ export const api = {
       body: JSON.stringify({ lora_path: loraPath || null, demo }),
     }),
 
+  fillMissingScore: (projectId: string, instrumentId: string) =>
+    req<Take>(`/api/projects/${projectId}/instruments/${instrumentId}/generate`, {
+      method: "POST",
+      body: JSON.stringify({ fill_missing_score: true }),
+    }),
+
   setEnsemble: (projectId: string, takeIds: string[], enabled: boolean) =>
     req<Project>(`/api/projects/${projectId}/ensemble`, {
       method: "POST",
@@ -675,9 +681,10 @@ export const api = {
   repertoireSourceUrl: (itemId: string) => `/api/repertoire/${itemId}/source.mid`,
 
   // ---- 对话式 Agent ----
-  agentChat: (messages: AgentMessage[], context: AgentContext) =>
+  agentChat: (messages: AgentMessage[], context: AgentContext, revision: string) =>
     req<{ reply: string }>("/api/agent/chat", {
       method: "POST",
+      headers: { "X-CueArc-Config": revision },
       body: JSON.stringify({ messages, context }),
     }),
 

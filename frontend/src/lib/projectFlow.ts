@@ -7,7 +7,7 @@ export const projectSteps = [
   { id: "formation", label: "构型", purpose: "安排段落与配器", title: "在全曲里安排起伏",
     instruction: "选模板，拖动分界或输入每段结束时间。调好强弱和高潮，再点「应用到生成页」。", action: "去安排段落" },
   { id: "generate", label: "生成", purpose: "制作音轨", title: "让乐器逐一加入",
-    instruction: "选中一件乐器，点「生成」。想听合奏，就换一件乐器继续生成。", action: "去制作音轨" },
+    instruction: "选中乐器，点「生成」。使用规则作曲时，可一次生成全部声部，或补齐缺少的音轨。", action: "去制作音轨" },
   { id: "browse", label: "浏览", purpose: "试听与调整", title: "听听乐器合在一起的效果",
     instruction: "点「播放全部」听合奏。也可以单独试听，点「编辑」调整某一轨。", action: "去试听" },
   { id: "output", label: "输出", purpose: "现场指挥", title: "让乐队跟着你演奏",
@@ -23,6 +23,20 @@ export function currentTake(instrument: Instrument | null) {
 
 export function trackCount(project: Project | null) {
   return project?.instruments.filter(currentTake).length ?? 0;
+}
+
+/** 只补当前缺少的声部。沿用配器顺序，新加的乐器排在后面。 */
+export function missingScoreParts(project: Project) {
+  const missing = new Map(project.instruments.filter(i => !currentTake(i)).map(i => [i.id, i]));
+  const ordered = [];
+  for (const id of project.generation_order ?? []) {
+    const part = missing.get(id);
+    if (part) {
+      ordered.push(part);
+      missing.delete(id);
+    }
+  }
+  return [...ordered, ...missing.values()];
 }
 
 export function modelTracks(project: Project) {

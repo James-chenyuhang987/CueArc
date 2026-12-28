@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Instrument, Project, Take } from "../src/lib/api";
-import { currentTake, modelTracks, projectSteps, resumeStep, stepDestination, trackChange, trackCount } from "../src/lib/projectFlow";
+import { currentTake, missingScoreParts, modelTracks, projectSteps, resumeStep, stepDestination, trackChange, trackCount } from "../src/lib/projectFlow";
 
 const take: Take = {
   take_id: "v1", created_at: "", audio_file: "voice.wav", url: "/voice.wav",
@@ -90,4 +90,11 @@ test("only current model tracks join the version switch and the new phrasing sup
   assert.equal(trackChange(song, model), "formation");
   assert.equal(trackChange(song, aligned), null);
   assert.equal(trackChange({ ...song, bpm: 88 }, aligned), "settings");
+});
+
+test("filling missing parts keeps current tracks, respects orchestration order and includes manual additions once", () => {
+  const p = project(violin, cello, { ...cello, id: "flute" }, { ...cello, id: "oboe" });
+  p.generation_order = ["flute", "removed", "v", "flute", "c"];
+  assert.deepEqual(missingScoreParts(p).map(i => i.id), ["flute", "c", "oboe"]);
+  assert.deepEqual(missingScoreParts(project(violin)), []);
 });

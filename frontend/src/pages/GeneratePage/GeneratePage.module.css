@@ -193,6 +193,17 @@
   border: 1px solid var(--line);
 }
 
+.batchActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-inline-start: auto;
+  color: var(--accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .backendDot {
   width: 7px;
   height: 7px;
@@ -343,6 +354,7 @@
 }
 
 @media (max-width: 860px) {
+  .batchActions { width: 100%; }
   .body { padding: 20px 16px 60px; gap: 16px; }
   .panelCard, .tabsCard, .trackCard { padding: 14px; }
   .field input { width: 100%; min-width: 0; }

@@ -145,6 +145,10 @@ async def ensure_blueprint(project: dict, composer: composerlib.Composer) -> dic
 
 # ---------------- 生成 ----------------
 
+class ScoreConflict(RuntimeError):
+    """批量补齐过程中，别的窗口已修改音轨或配置。"""
+
+
 def _beat_grid(bp: dict) -> dict:
     return {"bpm": bp["bpm"], "beats_per_bar": bp["beats_per_bar"], "beat_unit": bp.get("beat_unit", 4),
             "meter_changes": bp.get("meter_changes") or [], "offset": 0.0}
@@ -153,13 +157,18 @@ def _beat_grid(bp: dict) -> dict:
 async def generate_instrument_score(project: dict, instrument_id: str,
                                     composer: composerlib.Composer,
                                     renderer: renderlib.ScoreRenderer,
-                                    seed: Optional[int] = None) -> dict:
+                                    seed: Optional[int] = None, *, fill_missing: bool = False) -> dict:
     """为一件乐器写谱 + 渲染成音轨，追加一个 take。
 
     和 `project_gen.generate_instrument` 一样，同一函数服务「首次生成」和
     「重新生成」：永远只参照除它自己之外、当前已有谱子的声部。
     """
     instrument = projectlib.get_instrument(project, instrument_id)
+    if fill_missing:
+        if composer.name != "algorithmic":
+            raise ScoreConflict("作曲器已更改。批量补齐仅使用规则作曲。")
+        if instrument.get("current_take_id"):
+            raise ScoreConflict("这件乐器已有音轨，请查看最新版本。")
     bp = await ensure_blueprint(project, composer)
     others = current_parts(project, exclude_instrument_id=instrument_id)
 
@@ -177,6 +186,14 @@ async def generate_instrument_score(project: dict, instrument_id: str,
     # 直接在事件循环里跑会把整个后端卡住 —— 摄像头指挥的 WebSocket 也在这个循环上。
     # practice.py / repertoire.py 一直是这么包的，主链路这里之前漏了。
     audio = await asyncio.to_thread(renderer.render_part, part, bp)
+
+    # 渲染时可在另一个窗口完成同一轨。写入前再次检查，保留对方的选择。
+    if fill_missing:
+        latest = projectlib.load_project(project["project_id"])
+        if (projectlib.get_instrument(latest, instrument_id) != instrument
+                or latest.get("formation") != project.get("formation")
+                or composerlib.skeleton(latest) != composerlib.skeleton(project)):
+            raise ScoreConflict("乐曲或音轨已更改，已停止补齐。请确认最新项目后再继续。")
 
     # 实际写这一条的是谁。LLM 通路失败会退到规则作曲，这里如实记下来 ——
     # 让退化后的结果冒充模型输出，用户就再也判断不了模型到底行不行。

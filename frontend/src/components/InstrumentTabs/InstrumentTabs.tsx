@@ -9,13 +9,14 @@ interface InstrumentTabsProps {
   instruments: Instrument[];
   selectedId: string | null;
   pendingIds: Set<string>;
+  locked?: boolean;
   library: InstrumentLibrary | null;
   onSelect: (id: string) => void;
   onAdd: (libraryKey: string) => void;
   onClose: (id: string) => void;
 }
 
-export function InstrumentTabs({ instruments, selectedId, pendingIds, library, onSelect, onAdd, onClose }: InstrumentTabsProps) {
+export function InstrumentTabs({ instruments, selectedId, pendingIds, locked, library, onSelect, onAdd, onClose }: InstrumentTabsProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [customMode, setCustomMode] = useState(false);
   const [customName, setCustomName] = useState("");
@@ -47,17 +48,17 @@ export function InstrumentTabs({ instruments, selectedId, pendingIds, library, o
             <span className={`${styles.dot} ${status(inst)}`} />
             {inst.display_name}
           </button>
-          <button type="button" disabled={pendingIds.has(inst.id)} className={styles.closeBtn} title={`移除${inst.display_name}`} onClick={() => onClose(inst.id)}>
+          <button type="button" disabled={locked || pendingIds.has(inst.id)} className={styles.closeBtn} title={`移除${inst.display_name}`} onClick={() => onClose(inst.id)}>
             <CloseIcon />
           </button>
         </div>
       ))}
 
-      <button type="button" className={styles.addBtn} title="添加乐器" onClick={() => (pickerOpen ? closePicker() : setPickerOpen(true))}>
+      <button type="button" className={styles.addBtn} title="添加乐器" disabled={locked} onClick={() => (pickerOpen ? closePicker() : setPickerOpen(true))}>
         <PlusIcon />
       </button>
 
-      {pickerOpen && library && !customMode && (
+      {!locked && pickerOpen && library && !customMode && (
         <div className={styles.picker} onMouseLeave={closePicker}>
           {Object.entries(library.library).map(([key, spec]) => (
             <button
@@ -78,7 +79,7 @@ export function InstrumentTabs({ instruments, selectedId, pendingIds, library, o
         </div>
       )}
 
-      {pickerOpen && customMode && (
+      {!locked && pickerOpen && customMode && (
         <div className={styles.picker}>
           <div className={styles.customRow}>
             <input
@@ -87,7 +88,7 @@ export function InstrumentTabs({ instruments, selectedId, pendingIds, library, o
               placeholder="乐器名称，如萨克斯管"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submitCustom()}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && submitCustom()}
             />
             <Button variant="primary" disabled={!customName.trim()} onClick={submitCustom}>
               添加

@@ -614,6 +614,7 @@ class AddInstrumentRequest(BaseModel):
 class GenerateInstrumentRequest(BaseModel):
     lora_path: Optional[str] = None
     demo: bool = False
+    fill_missing_score: bool = False
 
 
 class EnsembleRequest(BaseModel):
@@ -739,8 +740,10 @@ class AgentChatRequest(BaseModel):
 
 
 @app.post("/api/agent/chat")
-async def agent_chat(req: AgentChatRequest):
+async def agent_chat(req: AgentChatRequest, revision: Optional[str] = Header(default=None, alias="X-CueArc-Config")):
     """对话式 Agent。和构型页共用一条 BYOK 通路，因此同样受隧道令牌与限流保护。"""
+    if revision is not None and revision != llmlib.config_revision():
+        raise HTTPException(409, "语言模型配置已更改，请确认后重新发送。")
     try:
         reply = await agentlib.answer(req.messages, req.context)
     except llmlib.LLMError as e:
@@ -1257,10 +1260,16 @@ async def generate_instrument_endpoint(project_id: str, instrument_id: str,
 
     # 模式三走完全不同的流水线（作曲 → 渲染），但**返回结构一模一样**，
     # 所以前端、浏览页、指挥链路都不用知道这件事。
-    if (project.get("generation_mode") or "").lower() == "score":
+    score_mode = (project.get("generation_mode") or "").lower() == "score"
+    if req.fill_missing_score and not score_mode:
+        raise HTTPException(409, "只支持批量补齐标准模式的音轨。")
+    if score_mode:
         try:
             take = await score_gen.generate_instrument_score(
-                project, instrument_id, composerlib.get_composer(), renderlib.get_renderer())
+                project, instrument_id, composerlib.get_composer(), renderlib.get_renderer(),
+                fill_missing=req.fill_missing_score)
+        except score_gen.ScoreConflict as e:
+            raise HTTPException(409, detail=str(e))
         except KeyError:
             raise HTTPException(status_code=404, detail="项目中找不到这件乐器，请重新选择乐器。")
         except composerlib.ComposerError as e:

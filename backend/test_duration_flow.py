@@ -49,6 +49,57 @@ class DurationFlow(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(s["duration"] > 0 for s in fm["sections"]))
         self.assertTrue(all(len(i["participation"]) == len(fm["sections"]) for i in fm["instruments"]))
 
+    async def test_batch_only_fills_missing_local_score_parts(self):
+        p = project.create_project("", generation_mode="score")
+        part = project.add_instrument(p, "violin")
+        path = f"/{p['project_id']}/instruments/{part['id']}/generate"
+        data = {"fill_missing_score": True}
+        with patch.object(composer, "get_composer", return_value=composer.AlgorithmicComposer()), \
+                patch.object(app.renderlib, "get_renderer") as renderer:
+            renderer.return_value.name = "builtin"
+            renderer.return_value.render_part.return_value = wav(16)
+            first = await self.request("POST", path, data)
+            duplicate = await self.client.post("/api/projects" + path, json=data)
+            self.assertEqual(duplicate.status_code, 409)
+            renderer.return_value.render_part.assert_called_once()
+            # 手动重做仍可以追加版本。
+            second = await self.request("POST", path, {})
+            latest = project.load_project(p["project_id"])["instruments"][0]
+            self.assertEqual([t["take_id"] for t in latest["takes"]], [first["take_id"], second["take_id"]])
+
+    async def test_batch_cannot_start_a_model_when_configuration_changes(self):
+        for mode in ("score", "multitrack"):
+            p = project.create_project("", generation_mode=mode)
+            part = project.add_instrument(p, "cello")
+            path = f"/api/projects/{p['project_id']}/instruments/{part['id']}/generate"
+            with patch.object(composer, "get_composer", return_value=composer.LLMComposer()), \
+                    patch.object(composer.LLMComposer, "blueprint", new_callable=AsyncMock) as blueprint, \
+                    patch.object(app, "get_backend") as backend:
+                response = await self.client.post(path, json={"fill_missing_score": True})
+                self.assertEqual(response.status_code, 409)
+                blueprint.assert_not_called()
+                backend.assert_not_called()
+
+    async def test_batch_does_not_replace_another_windows_recording(self):
+        p = project.create_project("", generation_mode="score")
+        part = project.add_instrument(p, "violin")
+        path = f"/api/projects/{p['project_id']}/instruments/{part['id']}/generate"
+
+        def finish_other_take(*_):
+            other = project.load_project(p["project_id"])
+            project.add_take(other, part["id"], wav(16), "score", {"seed": 42})
+            return wav(16)
+
+        with patch.object(composer, "get_composer", return_value=composer.AlgorithmicComposer()), \
+                patch.object(app.renderlib, "get_renderer") as renderer:
+            renderer.return_value.render_part.side_effect = finish_other_take
+            response = await self.client.post(path, json={"fill_missing_score": True})
+            self.assertEqual(response.status_code, 409)
+            latest = project.load_project(p["project_id"])["instruments"][0]
+            self.assertEqual(len(latest["takes"]), 1)
+            self.assertEqual(latest["takes"][0]["params"]["seed"], 42)
+            self.assertEqual(latest["current_take_id"], latest["takes"][0]["take_id"])
+
     async def test_every_template_and_duration_survive_apply_and_reopen(self):
         for total in (16, 48, 120, 180, 37.5):
             path = await self.create(total)
