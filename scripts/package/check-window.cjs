@@ -22,6 +22,8 @@ async function main() {
         throw new Error('Desktop update preference was ignored');
       }
       await button('设置').click();
+      // Compact windows put updates on a separate tab.
+      await page.getByRole('tab', { name: /^(设备与更新|版本更新)$/ }).click();
       await page.getByRole('switch', { name: '自动更新' }).waitFor();
       await page.getByRole('navigation').getByRole('button', { name: '模型下载', exact: true }).click();
       await button('用标准模式创作 →').click();
