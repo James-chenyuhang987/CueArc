@@ -3,7 +3,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 420px;
+  height: min(420px, 100dvh);
   overflow: hidden;
   pointer-events: none;
   z-index: 0;

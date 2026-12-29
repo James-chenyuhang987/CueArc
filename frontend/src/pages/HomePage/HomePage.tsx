@@ -1,4 +1,3 @@
-import { AgentChat } from "../../components/AgentChat/AgentChat";
 import { ConductingTrace } from "../../components/ConductingTrace/ConductingTrace";
 import { ExperienceTutorial } from "../../components/ExperienceTutorial/ExperienceTutorial";
 import { LESSONS, UNITS } from "../../lib/teaching/curriculum";
@@ -19,19 +18,12 @@ import styles from "./HomePage.module.css";
  * 门厅，页眉在这里只会把招牌视觉挤下去。
  */
 
-const SUGGESTIONS = [
-  "怎样指挥自己制作的乐曲？",
-  "第一次练指挥，从哪开始？",
-  "「构型」和「生成」有什么区别？",
-  "指挥需要什么设备？",
-];
-
 export function HomePage() {
   const setActivePage = useAppStore((s) => s.setActivePage);
   const openLesson = useAppStore((s) => s.openLesson);
 
   return (
-    <div className={styles.page} data-web={staticSite}>
+    <div className={styles.page}>
       <header className={styles.hero}>
         <div className={styles.heroText}>
           <p className="eyebrow">拍弧 CueArc{staticSite && " · 网页版"}</p>
@@ -130,16 +122,8 @@ export function HomePage() {
           </section>
         </div>
 
-        {/*
-          首页的助手入口。和右侧侧栏、课程页内嵌的是**同一段对话**（状态在 store 里）——
-          在首页问完「这软件能做什么」，进到课程页接着追问，上下文是连着的。
-        */}
-        <aside className={styles.askCard}>
-          <p className="eyebrow">{staticSite ? "指挥助手 · 课程问答" : "问助手"}</p>
-          <AgentChat suggestions={SUGGESTIONS} maxHeight={300} />
-        </aside>
         {staticSite && <aside className={styles.webLinks}>
-          <p>想用 ACE-Step 生成音乐或用手机指挥？<a href={downloadsUrl}>下载桌面版 ↗</a></p>
+          <p><span>想用 ACE-Step 生成音乐或用手机指挥？</span><a href={downloadsUrl}>下载桌面版 ↗</a></p>
           <div><a href={repositoryUrl}>GitHub</a><a href={repositoryUrl + "/blob/main/THIRD_PARTY_NOTICES.md"}>素材与许可</a></div>
         </aside>}
       </div>

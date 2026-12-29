@@ -11,3 +11,6 @@
 .options button[aria-pressed="true"] span::before { content: "✓ "; }
 .caption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-76); }
 .caption button { padding: 4px; border: 0; background: none; color: var(--accent); font: inherit; min-height: 36px; cursor: pointer; }
+@media (max-height: 500px) and (min-width: 521px) {
+  .options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

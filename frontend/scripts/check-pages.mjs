@@ -29,8 +29,17 @@ try {
   const headline = await page.getByRole("heading", { level: 1 }).boundingBox();
   const trace = await page.getByRole("img", { name: /光点沿指挥拍型/ }).boundingBox();
   assert.ok(trace.x > headline.x + headline.width);
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await page.getByRole("main").evaluate(el => el.scrollWidth === el.clientWidth));
+  const main = page.getByRole("main");
+  assert.equal(await main.getByText("问助手").count(), 0);
+  assert.equal(await main.getByRole("textbox").count(), 0);
+  for (const [width, height] of [[1366, 768], [1024, 768], [390, 844], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    assert.ok(await main.evaluate(el => el.scrollWidth === el.clientWidth && el.scrollHeight === el.clientHeight
+      && [...el.querySelectorAll("button, a")].every(action => {
+        const box = action.getBoundingClientRect();
+        return box.width > 0 && box.bottom <= innerHeight && box.top >= 0;
+      })), `homepage must fit ${width}×${height}`);
+  }
   await page.setViewportSize({ width: 1512, height: 860 });
   await button("模型下载").click();
   await text("桌面版可用").waitFor();
@@ -166,7 +175,25 @@ try {
   await button("手势作曲").click();
   await button("开始关卡").waitFor();
   await button("设置").click();
-  await text("音画延迟校准").waitFor();
+  const tab = name => page.getByRole("tab", { name, exact: true });
+  const panel = page.getByRole("tabpanel");
+  assert.equal(await tab("外观").getAttribute("aria-selected"), "true");
+  assert.equal(await panel.getByText("音画延迟校准").count(), 0);
+  await tab("指挥").click();
+  await panel.getByText("音画延迟校准").waitFor();
+  assert.equal(await panel.getByText("主题").count(), 0);
+  await tab("指挥").press("ArrowDown");
+  assert.equal(await tab("插件").getAttribute("aria-selected"), "true");
+  assert.ok(await tab("插件").evaluate(el => el === document.activeElement));
+  await button("上一页").click();
+  await button("现场指挥").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("延迟校准").click();
+  assert.equal(await tab("音画延迟校准").getAttribute("aria-selected"), "true");
+  await button("开始校准").waitFor();
+  await page.setViewportSize({ width: 1512, height: 860 });
+  await tab("指挥").waitFor();
+  assert.equal(await tab("指挥").getAttribute("aria-selected"), "true");
   await page.route("**/?cuearc-check=*", async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace(/index-[\w-]+\.js/, "index-newbuild.js") });

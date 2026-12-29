@@ -337,7 +337,7 @@ export function FormationPage() {
           <summary>用语言模型生成构型（可选）</summary>
           <div className={styles.card}>
             {!llmReady && (
-              <button type="button" className={styles.link} onClick={() => setActivePage("settings")}>
+              <button type="button" className={styles.link} onClick={() => useAppStore.getState().openSettings("language")}>
                 去设置连接语言模型
               </button>
             )}

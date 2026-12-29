@@ -1,43 +1,121 @@
+.page {
+  --inset: clamp(20px, 3vw, 44px);
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.header, .pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.header {
+  justify-content: space-between;
+  padding: clamp(16px, 3.5vh, 40px) var(--inset) 20px;
+}
+.header h1 {
+  margin: 4px 0 0;
+  font: 600 clamp(32px, 5vh, 52px)/1.1 var(--font-display);
+}
 .body {
-  padding: 32px 40px 72px;
-  max-width: 1080px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--inset);
+  width: min(100%, 1250px);
+  padding: clamp(12px, 3vh, 32px) var(--inset) 0;
+}
+
+/* 每段可点击的刻度占一整行，长短随与当前页的距离变化。 */
+.ruler {
   display: flex;
   flex-direction: column;
-  gap: 40px;
+  min-height: 0;
+  padding: 4px 0;
 }
-
-/* ---------- 分组 ---------- */
-
-.section {
+.ruler button {
+  --tick: 7px;
+  --color: var(--ink-30);
   display: flex;
-  flex-direction: column;
-  gap: 14px;
+  position: relative;
+  align-items: center;
+  flex: 0 1 48px;
+  min-height: 0;
+  padding: 0 4px 0 46px;
+  background: none;
+  border: 0;
+  color: var(--ink-66);
+  font-size: 14px;
+  border-radius: 6px;
 }
-
-/* 组标题靠一条贯穿的细线撑起层级，不靠加大字号 —— 卡片标题已经是 15px，
-   组标题再往上加就成了三级字号阶梯，页面反而更吵。 */
-.sectionHead {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line-strong);
+.ruler button::before, .ruler button::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  width: var(--tick);
+  height: 2px;
+  background: var(--color);
 }
-
-.sectionTitle {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+.ruler button::after {
+  top: calc(16.667% - 1px);
+  width: 24px;
+  height: calc(66.667% + 2px);
+  background:
+    linear-gradient(var(--ink-30), var(--ink-30)) top left / var(--above, 7px) 2px no-repeat,
+    linear-gradient(var(--ink-30), var(--ink-30)) bottom left / var(--below, 7px) 2px no-repeat;
+}
+.ruler button[data-distance="-1"] { --tick: 11px; --below: 16px; }
+.ruler button[data-distance="1"] { --tick: 11px; --above: 16px; }
+.ruler button[aria-selected="true"] {
+  --tick: 30px;
+  --above: 22px;
+  --below: 22px;
+  --color: var(--ink);
   color: var(--ink);
+  font-weight: 600;
 }
-
+.ruler button:hover { --color: var(--accent); color: var(--accent); }
+.content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+.pager { padding-bottom: 12px; }
+.pager h2 {
+  margin: 0 auto 0 0;
+  font: 600 22px/1.25 var(--font-display);
+}
+.pager span { color: var(--ink-62); font: 13px var(--font-mono); }
+.pager button {
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 17px;
+}
+.pager button:disabled { opacity: .35; }
+.pager button:hover:enabled { border-color: var(--accent); color: var(--accent); }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
   align-items: start;
+  gap: 18px;
+  padding-block: 20px;
+  /* 放大字体或出现长错误信息时，只在当前页内提供溢出空间。 */
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.page[data-compact=true] .grid { grid-template-columns: minmax(0, 1fr); }
+.page[data-compact=true] .ruler button { flex-basis: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ruler button::before { transition: width .2s ease, background-color .2s; }
+  .ruler button::after { transition: background-size .2s ease; }
+  .card { animation: enter .18s ease-out; }
+  @keyframes enter { from { opacity: .35; transform: translateY(3px); } }
 }
 
 /* ---------- 卡片 ---------- */
@@ -47,7 +125,8 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   min-width: 0;
-  padding: 20px 22px 18px;
+  padding: clamp(14px, 1.55vw, 22px);
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -92,7 +171,7 @@
   margin: 0;
   font-size: 11.5px;
   line-height: 1.65;
-  color: var(--ink-38);
+  color: var(--ink-55);
 }
 
 .fineprint strong {
@@ -175,7 +254,6 @@
 }
 
 @media (max-width: 550px) {
-  .body { padding: 24px 16px 52px; }
   .field input { min-width: 0; }
   .fieldLabel { flex-wrap: wrap; }
 }
@@ -294,6 +372,12 @@
 
 /* ---------- 单选组（指挥方式 / 音源 / 作曲器共用）---------- */
 
+.composers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
 .optionList {
   display: flex;
   flex-direction: column;
@@ -301,6 +385,7 @@
 }
 
 .option {
+  min-width: 0;
   border: 1px solid var(--line);
   background: var(--surface-2);
   border-radius: 10px;
@@ -323,7 +408,7 @@
 }
 
 .option:disabled {
-  opacity: 0.42;
+  opacity: .68;
 }
 
 .optionLabel {
@@ -334,7 +419,7 @@
 .optionHint {
   font-size: 12px;
   line-height: 1.55;
-  color: var(--ink-45);
+  color: var(--ink-62);
 }
 
 .pluginToggle {
@@ -355,3 +440,69 @@
 .summary small { color: var(--ink-62); }
 .summary a { color: var(--ink); }
 .cardFoot { flex-wrap: wrap; }
+
+@media (max-width: 1179px), (max-height: 760px) {
+  .page { --inset: 20px; }
+  .header { padding-block: 15px; }
+  .body { padding-top: 12px; }
+  .grid { gap: 12px; padding-block: 12px; }
+  .card { padding: 15px; gap: 10px; }
+  .cardFoot { padding-top: 10px; }
+  .option { padding: 8px 10px; }
+}
+@media (max-width: 850px), (max-height: 570px) {
+  .page { --inset: 12px; }
+  .ruler button { width: 36px; padding: 0; }
+  .ruler span, .header p { display: none; }
+  .header h1 { font-size: 26px; margin: 0; }
+  .header { padding-block: 10px; }
+  .pager { gap: 6px; padding-bottom: 8px; }
+  .pager h2 { font-size: 18px; }
+}
+@media (max-width: 520px) {
+  .body { padding-left: 4px; gap: 4px; }
+  .header span { font-size: 10px; padding: 4px 6px; }
+  .pager span { font-size: 11px; }
+  .card { padding: 12px; }
+  .grid { padding-bottom: 84px; }
+  .composers .option { padding: 6px; }
+  .urlRow, .llmActions { flex-wrap: wrap; gap: 6px; }
+  .urlRow button { padding-inline: 8px; }
+  .llmActions button { padding-inline: 8px; }
+}
+@media (max-width: 385px) {
+  .pager h2 { font-size: 15px; }
+  .pager span { display: none; }
+  .statRow { flex-wrap: wrap; gap: 2px; }
+}
+
+@media (max-width: 520px), (max-height: 620px) {
+  .grid { padding-top: 8px; }
+  .card, .statGrid, .cardFoot, .field { gap: 6px; }
+  .cardFoot { padding-top: 6px; }
+  .cardFoot button, .urlRow button { padding: 6px 9px; min-height: 34px; font-size: 12px; }
+  .field input, .field select { padding: 7px; }
+  .fineprint, .note, .optionHint { line-height: 1.45; }
+  .statLabel, .statValue { font-size: 12px; }
+  .option { padding: 6px 8px; }
+}
+@media (max-width: 370px), (max-height: 500px) {
+  .page { grid-template-rows: minmax(0, 1fr); }
+  .header { position: absolute; width: 1px; height: 1px; overflow: hidden; padding: 0; }
+  .card { padding: 9px; }
+  .body { padding-top: 6px; }
+  .statGrid { gap: 4px; }
+}
+/* 横屏小窗口让表单标签与输入框并排，给右下角的悬浮按钮留空间。 */
+@media (max-height: 500px) and (min-width: 521px) {
+  .body { padding-right: 78px; }
+  .card { gap: 5px; }
+  .grid { gap: 6px; padding-bottom: 6px; }
+  .field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .fieldLabel { flex-wrap: wrap; max-width: 125px; }
+  .field input { min-width: 0; }
+  .optionList, .statGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+  .card[data-topic="sound"] .cardHead, .card[data-topic="composer"] .cardHead { display: none; }
+  .card[data-topic="composer"] .option { padding: 4px 7px; gap: 0; }
+  .card[data-topic="composer"] .cardFoot { border: none; padding-top: 0; }
+}

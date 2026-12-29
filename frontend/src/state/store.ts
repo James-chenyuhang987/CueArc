@@ -1,3 +1,4 @@
+import type { SettingsTopic } from "../lib/settingsPages";
 import { projectApi } from "../lib/projectApi";
 import { releaseWebProject } from "../lib/webProjects";
 import { staticSite } from "../lib/site";
@@ -137,6 +138,8 @@ function pushNav(stack: NavEntry[], entry: NavEntry): NavEntry[] {
 
 interface AppState {
   activePage: PageId;
+  settingsTopic: SettingsTopic;
+  openSettings: (topic: SettingsTopic) => void;
   setActivePage: (page: PageId) => void;
   /**
    * 侧栏当前展开的一级。跳到训练/设置这种 global 页时**保持不变** —— 从「输出」点
@@ -214,6 +217,11 @@ let healthRequest = 0;
 export const useAppStore = create<AppState>((set, get) => ({
   // 第一眼看到的是首页而不是「文件」——「文件」假设了你已经知道这软件是干什么的。
   activePage: "home",
+  settingsTopic: staticSite ? "theme" : "device",
+  openSettings: (topic) => {
+    set({ settingsTopic: topic });
+    get().setActivePage("settings");
+  },
   // 首页是 global 页，不会改 navSection，所以这里的初值决定了侧栏二级默认展开哪一条。
   navSection: "perform",
   navHistory: [],

@@ -68,7 +68,7 @@ export function UpdateNotice() {
   if (state?.phase === "ready" && state.version !== dismissed && (page === "home" || page === "models")) {
     return <aside className={styles.notice} aria-label="CueArc 更新">
       <span role="status">{message}</span>
-      <Button onClick={() => useAppStore.getState().setActivePage("settings")}>查看更新</Button>
+      <Button onClick={() => useAppStore.getState().openSettings("updates")}>查看更新</Button>
       <Button onClick={() => setDismissed(state.version)}>稍后</Button>
     </aside>;
   }

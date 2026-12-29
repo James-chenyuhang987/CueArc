@@ -368,7 +368,7 @@ export function OutputPage() {
                   partial ? <span role="status" className={styles.skipped} title={failedTracks.join("、") + " 未载入"}>
                     {failedTracks.length === 1 ? failedTracks[0] : failedTracks.length + " 条音轨"}未载入
                   </span> : modeLabel + (mode === "stage" ? ` · ${remoteCount} 台手机` : "")}
-                <button type="button" className={styles.modeLink} onClick={() => setActivePage("settings")}>
+                <button type="button" className={styles.modeLink} onClick={() => useAppStore.getState().openSettings(staticSite || live ? "latency" : "conduct")}>
                   {staticSite || live ? "延迟校准" : "更换指挥方式"}
                 </button>
               </span>

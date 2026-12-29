@@ -55,6 +55,7 @@ function isDebugConduct(): boolean {
 export function App() {
   const activePage = useAppStore((s) => s.activePage);
   const Page = PAGES[activePage];
+  const fixed = activePage === "home" || activePage === "settings";
   const main = useRef<HTMLElement>(null);
   // 切换制作步骤时，上一页滚动到的段落不应把下一页的操作挤出视野。
   useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [activePage]);
@@ -69,11 +70,11 @@ export function App() {
   }
 
   return (
-    <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
+    <div style={{ display: "flex", height: fixed ? "100dvh" : "100vh", overflow: "hidden" }}>
       <Sidebar />
-      <main ref={main} style={{ flex: 1, overflowY: "auto", position: "relative", minWidth: 0 }}>
+      <main ref={main} style={{ flex: 1, overflow: fixed ? "clip" : "auto", position: "relative", minWidth: 0 }}>
         <WaveBackdrop />
-        <div style={{ position: "relative", zIndex: 1 }}>
+        <div style={{ position: "relative", zIndex: 1, height: fixed ? "100%" : undefined }}>
           <Page key={activePage} />
         </div>
       </main>

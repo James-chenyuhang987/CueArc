@@ -112,7 +112,7 @@ export function AgentPanel() {
   const body = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
 
-  // 首页、课程和浮窗共用一次检测，设置页保存后直接同步最新状态。
+  // 课程和浮窗共用一次检测，设置页保存后直接同步最新状态。
   useEffect(() => { void refreshConfig(); }, [refreshConfig]);
   useLayoutEffect(() => {
     const panel = body.current;

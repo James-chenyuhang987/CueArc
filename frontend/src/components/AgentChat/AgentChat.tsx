@@ -24,7 +24,7 @@ export function AgentChat({ suggestions, maxHeight }: Props) {
   const busy = useAppStore((s) => s.agentBusy);
   const error = useAppStore((s) => s.agentError);
   const askAgent = useAppStore((s) => s.askAgent);
-  const setActivePage = useAppStore((s) => s.setActivePage);
+  const openSettings = useAppStore((s) => s.openSettings);
 
   const [input, setInput] = useState("");
   const local = useAppStore((s) => s.agentModelRevision === null);
@@ -87,8 +87,7 @@ export function AgentChat({ suggestions, maxHeight }: Props) {
           <span>{local ? "内置课程问答 · 本机回答" : "语言模型回答"}</span>
           {local && <button type="button" className={styles.textBtn} onClick={() => {
             useAppStore.getState().setAgentOpen(false);
-            setActivePage("settings");
-            requestAnimationFrame(() => document.getElementById("language-model")?.scrollIntoView({ block: "start" }));
+            openSettings("language");
           }}>配置语言模型</button>}
         </div>}
         <textarea
