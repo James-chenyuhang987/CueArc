@@ -128,6 +128,16 @@ function accentGrade(samples: Sample[], action: LevelAction): LevelGrade | null 
   if (!before.length) return null;
   const raised = apex.y - Math.min(...before.map(sample => sample.y));
   const landing = apex.y - point.y;
+  if (action.hand === "left") {
+    // A four-beat entrance should rise and fall around the midpoint. A short
+    // flick followed by a held pose must not count as a slow preparation.
+    const duration = action.at - action.from;
+    const phase = (apex.beat - action.from) / duration;
+    if (samples[0].beat > action.from + duration * .25 || phase < .25 || phase > .75) return null;
+    // Keep one broad crest. Repeated right-hand-style rebounds dip back to
+    // the starting height on every beat, even when one peak is well timed.
+    if (prep.some(p => Math.abs(p.beat - apex.beat) <= duration * .2 && p.y < apex.y - raised * .65)) return null;
+  }
   const closing = action.kind === "cutoff";
   const requiredLanding = closing ? Math.max(.032, raised * .38) : Math.max(.05, raised * .60);
   const inward = apex.x - point.x;
@@ -141,12 +151,33 @@ function accentGrade(samples: Sample[], action: LevelAction): LevelGrade | null 
   return "close";
 }
 
-function dynamicsMotion(samples: Sample[], sign: number): number | null {
+function meanHeight(points: Sample[]) {
+  return points.reduce((sum, p) => sum + p.y, 0) / points.length;
+}
+
+function dynamicsMotion(samples: Sample[], action: LevelAction, sign: number) {
   if (samples.length < 8) return null;
-  const mean = (points: Sample[]) => points.reduce((sum, p) => sum + p.y, 0) / points.length;
-  const change = mean(samples.slice(-4)) - mean(samples.slice(0, 4));
-  // Average across four frames at each end. A wrist lift of about 11% is enough.
-  return Math.max(0, (change * sign - 0.018) / 0.125);
+  // Allow a slightly late landing to settle before measuring an eight-beat
+  // swell. A fixed frame count would capture only that landing at high fps.
+  const start = meanHeight(action.hand === "left"
+    ? samples.filter(p => p.beat <= samples[0].beat + .8) : samples.slice(0, 4));
+  const end = meanHeight(samples.slice(-4));
+  const progress = Math.max(0, ((end - start) * sign - 0.018) / 0.125);
+  return { start, end, progress };
+}
+
+function gradualChange(samples: Sample[], action: LevelAction, sign: number, start: number, end: number) {
+  if (samples[0].beat > action.from + .8) return false;
+  const duration = action.at - action.from;
+  const middle = samples.filter(p => p.beat >= action.from + duration * .25 && p.beat <= action.at - duration * .25);
+  if (action.hand === "right") {
+    return middle.some(p => (p.y - samples[0].y) * sign > .015 && (samples[samples.length - 1].y - p.y) * sign > .015);
+  }
+  // Check progress across both halves of an eight-beat phrase. Averaging
+  // around each milestone tolerates small variations in wrist position.
+  const early = meanHeight(middle.filter(p => p.beat < action.from + duration * .45));
+  const late = meanHeight(middle.filter(p => p.beat > action.from + duration * .55));
+  return (early - start) * sign > .01 && (late - early) * sign > .01 && (end - late) * sign > .01;
 }
 
 export interface LevelUpdate {
@@ -161,12 +192,14 @@ export class LevelJudgment {
   private readonly phases: readonly number[];
   private readonly patternGrace: number;
   private readonly maxGap: number;
+  private readonly maxLeftGap: number;
   private state: LevelResults = {};
   dynamics: { kind: "crescendo" | "diminuendo"; progress: number } | null = null;
 
   constructor(private readonly level: ConductingLevel, bpm = 60) {
     // 快板中偶尔漏一两帧，仍保留相邻两侧的动作。最多跨过半拍。
     this.maxGap = level.id === "concert" ? Math.min(.5, Math.max(.40, bpm * 250 / 60000)) : .40;
+    this.maxLeftGap = Math.max(.42, bpm * 250 / 60000);
     const maxShift = bpm * 340 / 60000;
     this.phases = [...PHASES, ...LATE_PHASES.filter(shift => shift <= maxShift)];
     this.patternGrace = this.phases[this.phases.length - 1] + .06;
@@ -192,20 +225,23 @@ export class LevelJudgment {
 
   update(frame: HandFrame, beat: number): LevelUpdate[] {
     if (!Number.isFinite(beat) || beat <= this.lastBeat) return [];
-    if (beat - this.lastBeat > Math.max(.42, this.maxGap) + 1e-8) this.history.clear();
     this.lastBeat = beat;
     this.dynamics = null;
     const results: LevelUpdate[] = [];
     for (const action of this.level.actions) {
-      if (this.state[action.id] || beat < action.from - JUDGMENT_GRACE_BEATS || beat > this.deadline(action)) continue;
+      // Adjacent left-hand phrases share an endpoint. Never use the tail of a
+      // previous entrance as the starting height of the next swell.
+      const start = action.hand === "left" ? action.from : action.from - JUDGMENT_GRACE_BEATS;
+      if (this.state[action.id] || beat < start || beat > this.deadline(action)) continue;
       const hand = frame[action.hand];
-      const samples = this.history.get(action.id) ?? [];
-      if (!hand || !Number.isFinite(hand.x) || !Number.isFinite(hand.y)) {
-        if (samples.length && beat - samples[samples.length - 1].beat > (this.level.id === "concert" ? this.maxGap : .30)) this.history.delete(action.id);
-        continue;
-      }
+      if (!hand || !Number.isFinite(hand.x) || !Number.isFinite(hand.y)) continue;
       const point = { x: 1 - hand.x, y: 1 - hand.y, beat };
+      const samples = this.history.get(action.id) ?? [];
       const previous = samples[samples.length - 1];
+      // Check each hand against its own last valid frame, even if the other
+      // hand was visible throughout the gap.
+      const maxGap = action.hand === "left" ? this.maxLeftGap : Math.max(.42, this.maxGap);
+      if (previous && beat - previous.beat > maxGap + 1e-8) samples.length = 0;
       if (this.resuming.delete(action.id) && previous) {
         // A hand repositioned while paused must not count as a lift, landing or change of dynamics.
         const gap = beat - previous.beat;
@@ -225,18 +261,13 @@ export class LevelJudgment {
         }
         case "crescendo":
         case "diminuendo": {
-          const rising = action.kind === "crescendo";
-          const motion = dynamicsMotion(samples, rising ? 1 : -1);
-          if (motion !== null) this.dynamics = { kind: action.kind, progress: Math.min(1, motion) };
-          // A brief lift in the last beat is an accent, not a four-beat swell.
-          const middle = samples.filter(p => p.beat >= action.from + 1 && p.beat <= action.at - 1);
-          const complete = beat >= action.at - .26 && motion !== null && samples[0].beat <= action.from + .8 &&
-            middle.some(p => {
-              const sign = rising ? 1 : -1;
-              return (p.y - samples[0].y) * sign > .015 && (point.y - p.y) * sign > .015;
-            });
-          grade = complete && motion >= .73 ? "standard"
-            : complete && beat >= action.at && motion >= .30 ? "close" : null;
+          const sign = action.kind === "crescendo" ? 1 : -1;
+          const motion = dynamicsMotion(samples, action, sign);
+          if (motion !== null) this.dynamics = { kind: action.kind, progress: Math.min(1, motion.progress) };
+          const complete = beat >= action.at - .26 && motion !== null &&
+            gradualChange(samples, action, sign, motion.start, motion.end);
+          grade = complete && motion.progress >= .73 ? "standard"
+            : complete && beat >= action.at && motion.progress >= .30 ? "close" : null;
           break;
         }
         default:

@@ -43,20 +43,21 @@ function bars(meter: GameMeter, count: number): LevelAction[] {
     at: (index + 1) * meter,
     hand: "right",
     title: patternNames[meter],
-    hint: meter === 2 ? "右手向右带、向左回，每拍轻落再回弹。"
-      : meter === 4 ? "右手按下、内、外、上挥四拍，每拍轻轻回弹。" : "按编号轻落、回弹，回到第 1 拍。",
+    hint: meter === 2 ? "向右带，向左回，每拍轻轻回弹。"
+      : meter === 4 ? "下、内、外、上，每拍轻轻回弹。" : "按编号轻落、回弹，回到第 1 拍。",
   }));
 }
 
-function entrance(id: string, title: string, at: number, voice?: LevelVoice): LevelAction {
-  return { id, title, voice, kind: "entrance", hand: "left", from: at - 1, at,
-    hint: "前一拍轻提手腕，在下一小节第 1 拍原位落下。" };
+function entrance(id: string, title: string, at: number, voice?: LevelVoice, hand: LevelAction["hand"] = "left"): LevelAction {
+  return { id, title, voice, kind: "entrance", hand, from: at - (hand === "left" ? 4 : 1), at,
+    hint: hand === "left" ? "两拍慢提，两拍缓落。" : "前一拍轻提手腕，在下一小节第 1 拍原位落下。" };
 }
 
-function dynamics(kind: "crescendo" | "diminuendo", from: number): LevelAction {
+function dynamics(kind: "crescendo" | "diminuendo", from: number, hand: LevelAction["hand"] = "left"): LevelAction {
   const rising = kind === "crescendo";
-  return { id: kind, title: rising ? "渐强" : "渐弱", kind, hand: "left", from, at: from + 4,
-    hint: rising ? "用四拍从胸前缓缓托起，逐拍加强。" : "用四拍缓缓下压，逐拍减弱。" };
+  const duration = hand === "left" ? 8 : 4;
+  return { id: kind, title: rising ? "渐强" : "渐弱", kind, hand, from, at: from + duration,
+    hint: rising ? `用 ${duration} 拍从胸前缓缓托起。` : `用 ${duration} 拍缓缓下压。` };
 }
 
 function cutoff(at: number): LevelAction {
@@ -64,19 +65,22 @@ function cutoff(at: number): LevelAction {
     title: "全团收拍", hint: "最后一拍轻提，向内一收，在小节结束时停住。" };
 }
 
-const REHEARSAL_ACTIONS = [
-  ...bars(4, 2),
-  entrance("woodwind", "木管进入", 12, "woodwind"),
-  entrance("brass", "铜管进入", 16, "brass"),
-  dynamics("crescendo", 20), dynamics("diminuendo", 24), cutoff(32),
-];
+function rehearsalActions(rightOnly: boolean): LevelAction[] {
+  const hand = rightOnly ? "right" : "left";
+  return [
+    ...bars(4, 2),
+    entrance("woodwind", "木管进入", 12, "woodwind", hand),
+    entrance("brass", "铜管进入", 16, "brass", hand),
+    dynamics("crescendo", rightOnly ? 20 : 16, hand), dynamics("diminuendo", 24, hand), cutoff(32),
+  ];
+}
 
 // The last bar replaces the usual downbeat return with a cutoff. Earlier
 // left-hand cues overlap the pulse and are graded independently of it.
 const CONCERT_ACTIONS = [
   ...bars(2, 31),
-  entrance("entry", "提示进入", 16), dynamics("crescendo", 24),
-  dynamics("diminuendo", 36), entrance("return", "再进入", 48), cutoff(64),
+  entrance("entry", "提示进入", 16), dynamics("crescendo", 20),
+  dynamics("diminuendo", 32), entrance("return", "再进入", 48), cutoff(64),
 ].sort((a, b) => a.at - b.at);
 
 export function createLevel(mode: LevelMode, meter: GameMeter, rightOnly = false): ConductingLevel {
@@ -90,7 +94,7 @@ export function createLevel(mode: LevelMode, meter: GameMeter, rightOnly = false
       totalBeats: 64.65, actions: CONCERT_ACTIONS };
   }
   return { id: mode, meter: 4, signature: "4/4", title: "乐团排练", totalBeats: 32.65,
-    actions: rightOnly ? REHEARSAL_ACTIONS.map(action => ({ ...action, hand: "right" })) : REHEARSAL_ACTIONS };
+    actions: rehearsalActions(rightOnly) };
 }
 
 export const JUDGMENT_GRACE_BEATS = 0.36;
@@ -106,11 +110,14 @@ export function levelBarAt(level: ConductingLevel, beat: number): number {
 }
 
 export function levelActionAt(level: ConductingLevel, beat: number): LevelAction {
-  // Bring up the auxiliary gesture one beat early without breaking the pulse.
-  const cue = level.actions.find(action => action.kind !== "pattern" && beat >= action.from - 1 &&
-    beat < action.at + (action.kind === "entrance" ? JUDGMENT_GRACE_BEATS : 0));
+  // The right-hand cutoff can overlap the final two beats of a left-hand diminuendo.
+  const final = level.actions[level.actions.length - 1];
+  if (final.kind === "cutoff" && beat >= final.from - 1) return final;
+  // A landing can linger briefly, but never cover the next gesture.
+  const cue = level.actions.find(action => action.kind !== "pattern" && beat >= action.from - 1 && beat < action.at)
+    ?? level.actions.find(action => action.kind === "entrance" && beat >= action.at && beat < action.at + JUDGMENT_GRACE_BEATS);
   return cue ?? level.actions.find(action => action.kind === "pattern" && beat < action.at)
-    ?? level.actions.find(action => beat < action.at) ?? level.actions[level.actions.length - 1];
+    ?? level.actions.find(action => beat < action.at) ?? final;
 }
 
 /** Some cameras provide no capture timestamp, or a placeholder outside the performance clock. */

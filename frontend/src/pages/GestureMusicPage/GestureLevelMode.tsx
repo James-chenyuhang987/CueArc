@@ -1,18 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MeteorTrail, type TrailHandle } from "../../components/MeteorTrail/MeteorTrail";
+import { MeteorTrail, useTrail, type TrailHandle } from "../../components/MeteorTrail/MeteorTrail";
 import { beginPracticeVideo, type PracticeVideo } from "../../lib/camera/practiceVideo";
 import { PracticeReplay } from "../../components/PracticeReplay/PracticeReplay";
-import { poseLabel } from "../../lib/camera/handPosture";
+import { poseLabel, type HandPosture } from "../../lib/camera/handPosture";
 import { HandTracker, STALE_FRAME_MS } from "../../lib/camera/handTracker";
 import { TeachingHandTracker } from "../../lib/camera/teachingHands";
 import { useAppStore } from "../../state/store";
 import { gradeText } from "../../lib/conductJudge";
 import { readLatencyMs } from "../../lib/teaching/latency";
 import {
-  cameraFrameTime, createLevel, HAND_LABEL, levelActionAt, levelBarAt,
+  cameraFrameTime, createLevel, HAND_LABEL, levelBarAt,
   LEVELS, LEVEL_MAX_FRAME_AGE_MS, musicEndBeat,
   type ConductingLevel, type GameMeter, type LevelAction, type LevelMode,
 } from "../../lib/gestureMusic/levelChart";
+import { levelGuides } from "../../lib/gestureMusic/levelGuide";
 import { LevelAudio } from "../../lib/gestureMusic/levelAudio";
 import { levelScoring, LevelJudgment, levelProgress, type LevelGrade, type LevelResults, type LevelUpdate } from "../../lib/gestureMusic/levelJudgment";
 import { OrchestraScene } from "../../components/OrchestraScene/OrchestraScene";
@@ -40,16 +41,9 @@ interface Run {
 }
 
 const grades: Record<LevelGrade, string> = { standard: gradeText.perfect, close: gradeText.hit, miss: gradeText.miss };
-const NO_HANDS = { left: false, right: false };
-
-function cueInstruction(action: LevelAction, beat: number) {
-  if (beat < action.from) return `${Math.ceil(action.from - beat)} 拍后开始`;
-  if (action.kind === "entrance" || action.kind === "cutoff") {
-    if (beat < action.from + .5) return "轻提";
-    return action.kind === "entrance" ? "落下" : "收住";
-  }
-  return `还剩 ${Math.max(1, Math.ceil(action.at - beat))} 拍`;
-}
+const SIDES = ["left", "right"] as const;
+type HandStatus = HandPosture | "已识别" | null;
+const NO_HANDS: Record<LevelAction["hand"], HandStatus> = { left: null, right: null };
 
 function CueSymbol({ action, meter }: { action: LevelAction; meter: GameMeter }) {
   switch (action.kind) {
@@ -70,11 +64,12 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
   const page = useRef<HTMLElement>(null);
   const trail = useRef<TrailHandle>(null);
   const leftTrail = useRef<TrailHandle>(null);
+  const leftStyle = useTrail(s => s.style === "stardust" ? "aurora" : "stardust");
   const list = useRef<HTMLOListElement>(null);
   const [corrected, setCorrected] = useState(false);
   const [rightOnly, setRightOnly] = useState(false);
-  const [posture, setPosture] = useState({ left: "", right: "" });
   const videoMount = useRef<HTMLDivElement>(null);
+  const markers = useRef<Record<LevelAction["hand"], HTMLSpanElement | null>>({ left: null, right: null });
   const runRef = useRef<Run | null>(null);
   const [audio] = useState(() => new LevelAudio());
   const [latency] = useState(readLatencyMs);
@@ -99,28 +94,23 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
   const steps = level.actions.filter((step, index, all) =>
     step.kind !== "pattern" || all.findIndex(other => other.kind === "pattern") === index);
   const position = Math.max(startBeat, beat);
-  const active = preview
-    ? steps.find((step) => step.id === previewId) ?? steps[0]
-    : levelActionAt(level, position);
+  const selected = preview ? steps.find((step) => step.id === previewId) ?? steps[0] : undefined;
+  const guides = levelGuides(level, position, selected);
+  const { active, dual, secondary } = guides;
   const endBeat = musicEndBeat(level);
-  const paired = mode === "concert" && active.hand === "left";
-  const missing = !hands[active.hand] ? active.hand : paired && !hands.right ? "right" : null;
-  const cameraPrompt = state === "starting" ? "正在等待识别画面…" : cameraBlocked ? "摄像头画面已暂停"
-    : missing ? `请让${HAND_LABEL[missing]}入镜` : paired ? "已识别双手"
-    : posture[active.hand] ? `${HAND_LABEL[active.hand]} · ${posture[active.hand]}` : `已识别${HAND_LABEL[active.hand]}`;
-  const next = level.actions.find(action => action.kind !== "pattern" && action.at > active.at);
+  const cameraPrompt = cameraBlocked ? "摄像头画面已暂停" : state === "paused" && !dual ? "识别暂停"
+    : state === "starting" ? "正在等待识别画面…" : "";
   const barCount = endBeat / level.meter;
   const stepNumber = (action: LevelAction) => levelBarAt(level, action.kind === "entrance" ? action.at : action.from);
-  const pulse = paired && !preview ? level.actions.find(action => action.kind === "pattern" && position >= action.from && position < action.at) : undefined;
   const { hits, combo, bestCombo, points: score, stars } = levelProgress(level, results);
   const total = level.actions.length;
   const scoring = levelScoring(level);
   const maxScore = total * scoring.standard;
+
   function resetDisplay() {
     trail.current?.clear();
     leftTrail.current?.clear();
     setHands(NO_HANDS);
-    setPosture({ left: "", right: "" });
   }
 
   function clearPresentation() {
@@ -197,7 +187,7 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
   // unfinished bar, keeping grades and streaks earned before the interruption.
   function cameraStalled(run: Run) {
     if (run.paused || run.switching || run.lastFrameAt === null) return;
-    // A four-beat crescendo may have begun before the current two-beat bar.
+    // A slow gesture may have begun several bars before the current beat.
     const pending = run.level.actions.filter(action => !run.result[action.id]);
     if (!pending.length) return;
     const from = Math.min(...pending.map(action => action.from));
@@ -248,12 +238,12 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
       const now = performance.now();
       if (run.track?.muted || now - at > STALE_FRAME_MS || document.hidden) return;
       if (run.lastFrameAt !== null && now - run.lastFrameAt > STALE_FRAME_MS) cameraStalled(run);
+      if (run.switching || (!run.paused && at < run.accepting)) return;
       if (run.paused) {
         run.lastFrameAt = now;
         setCameraStatus(run.retryFrom === undefined ? "live" : "recovered");
-        return;
+        if (!dual) return;
       }
-      if (at < run.accepting || run.switching) return;
       if (run.lastFrameAt === null) {
         // Start the count-in only after MediaPipe has actually processed a
         // fresh frame. An empty frame is valid, a connected track alone isn't.
@@ -273,22 +263,30 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
       }
       run.lastFrameAt = now;
       const frame = run.roles.resolve(raw);
-      const value = audio.beat(latency ?? 0, now - at);
       const display = run.roles.preview(frame, now);
-      const left = !!display.left, right = !!display.right;
-      setHands(old => old.left === left && old.right === right ? old : { left, right });
-      const side = levelActionAt(run.level, Math.max(run.startBeat, value)).hand;
-      const draw = (name: "left" | "right", target: TrailHandle | null, visible: boolean) => {
+      const draw = (name: LevelAction["hand"], target: TrailHandle | null): HandStatus => {
         const hand = frame[name];
-        if (visible && hand) target?.move({ x: 1 - hand.x, y: hand.y, t: now }, name);
-        else if (!visible || !display[name]) target?.clear();
+        if (!run.paused && hand) target?.move({ x: 1 - hand.x, y: hand.y, t: now }, name);
+        const point = display[name];
+        if (!point) {
+          target?.clear();
+          return null;
+        }
+        // The preview is mirrored. Only its labels may persist across a missed frame.
+        const marker = markers.current[name];
+        if (marker) {
+          marker.style.left = `${(1 - point.x) * 100}%`;
+          marker.style.top = `${point.y * 100}%`;
+        }
+        return point.posture ?? "已识别";
       };
-      draw("right", trail.current, side === "right" || run.level.id === "concert");
-      draw("left", leftTrail.current, side === "left");
-      const leftPose = display.left?.posture ? poseLabel(display.left.posture) : "";
-      const rightPose = display.right?.posture ? poseLabel(display.right.posture) : "";
-      setPosture(old => old.left === leftPose && old.right === rightPose ? old : { left: leftPose, right: rightPose });
+      const right = draw("right", trail.current);
+      const left = dual ? draw("left", leftTrail.current) : null;
+      setHands(old => old.left === left && old.right === right ? old : { left, right });
+      // Allow framing and left/right correction in the paused preview only.
+      if (run.paused) return;
       // Never expire a cue against a clock that has run ahead of the camera.
+      const value = audio.beat(latency ?? 0, now - at);
       const updates = run.judge.update(frame, value);
       updates.push(...run.judge.expire(value));
       const dynamics = run.judge.dynamics;
@@ -400,8 +398,12 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
     const host = list.current;
     if (!host || ready) return;
     const row = host.querySelector<HTMLElement>('[data-current="true"]');
-    if (row) host.scrollTop = Math.max(0, row.offsetTop - row.offsetHeight * 3 - 9);
-  }, [active.id, ready]);
+    if (!row) return;
+    // A swell spans four bars. Keep the current pulse in view alongside the cue.
+    const other = host.querySelector<HTMLElement>('[data-pulse="true"]') ?? row;
+    const middle = (row.offsetTop + other.offsetTop + row.offsetHeight) / 2;
+    host.scrollTop = Math.max(0, middle - host.clientHeight / 2);
+  }, [active.id, secondary?.id, ready]);
 
   useLayoutEffect(() => { page.current?.closest("main")?.scrollTo({ top: 0 }); }, []);
 
@@ -485,7 +487,7 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
       </nav>}
 
       <div className={styles.console}>
-        <section className={styles.playArea} aria-label="指挥台">
+        <section className={styles.playArea} aria-label="指挥台" data-camera={video && dual ? "dual" : undefined}>
           <div className={styles.stageHeader}>
             <div>
               <h2>{level.title}</h2>
@@ -494,16 +496,27 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
             <span className={styles.stageStatus}>{state === "starting" ? (video ? "等待画面…" : "正在准备…") : state === "paused" ? "已暂停"
               : state === "finished" ? "已完成" : state === "playing" && beat < startBeat ? `预备 · ${Math.min(level.meter, Math.ceil(startBeat - beat))}`
               : state === "playing" ? `第 ${levelBarAt(level, position)} / ${barCount} 小节` : "准备就绪"}</span>
+            <div className={styles.camera} hidden={!video} data-dual={dual}>
+              <div ref={videoMount} className={styles.cameraMount} aria-label="摄像头预览">
+                {dual && SIDES.map(side => <span key={side} data-hand={side} aria-hidden="true"
+                  className={styles.marker} hidden={!hands[side] || !!cameraPrompt}
+                  ref={node => { markers.current[side] = node; }}>{HAND_LABEL[side][0]}</span>)}
+              </div>
+              {cameraPrompt ? <p>{cameraPrompt}</p> : dual ? (
+                <p className={styles.handStatus} aria-label="双手识别">
+                  {SIDES.map(side => <span key={side} data-hand={side} data-visible={!!hands[side]}>
+                    <b>{HAND_LABEL[side]}</b>{hands[side] ?? "未入镜"}
+                  </span>)}
+                </p>
+              ) : <p>{!hands.right ? "请让右手入镜"
+                : hands.right === "已识别" ? "已识别右手" : `右手 · ${poseLabel(hands.right)}`}</p>}
+            </div>
           </div>
 
           <div className={styles.stage}>
             <OrchestraScene region="full" cue={hits} />
             <MeteorTrail ref={trail} />
-            <MeteorTrail ref={leftTrail} variant="stardust" />
-            <div className={styles.camera} hidden={!video}>
-              <div ref={videoMount} className={styles.cameraMount} aria-label="摄像头预览" />
-              <p>{state === "paused" && !cameraBlocked ? "识别暂停" : cameraPrompt}</p>
-            </div>
+            <MeteorTrail ref={leftTrail} variant={leftStyle} />
 
             {last && state === "playing" && beat - last.action.at < 1.3 &&
               <div className={styles.hitStamp} key={last.action.id} data-grade={last.grade} aria-hidden="true">
@@ -524,27 +537,10 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
               })}
             </div>
           </div>
-          {state !== "finished" ? <div className={styles.demoCard}>
-            <LevelMotionDemo key={`${mode}-${level.meter}-${active.id}-${preview}`} action={active} meter={level.meter} bpm={bpm}
-              beat={beat} preview={preview} animate={preview ? animate : state === "playing"} />
-            <div className={styles.demoText}>
-              <div className={styles.demoHead}>
-                <h3>{active.title}</h3>
-                <span>{HAND_LABEL[active.hand]}{paired && " · 右手保持两大拍"}</span>
-                {!preview && active.kind !== "pattern" && <strong className={styles.entryBeat}>
-                  {cueInstruction(active, beat)}
-                </strong>}
-              </div>
-              <p>{active.hint}</p>
-              {preview && mode === "rehearsal" && active.kind === "pattern" &&
-                <small>{rightOnly ? "先挥两小节，再用右手提示进入和力度。" : "右手先挥两小节，左手在胸前提示进入和力度。"}</small>}
-              {preview && mode === "concert" && active.kind === "pattern" &&
-                <small>右手稳拍，左手提示进入和力度。最后一小节用右手收拍。</small>}
-              {!preview && next && <small>接下来　第 {stepNumber(next)} 小节 · {HAND_LABEL[next.hand]}{next.title}</small>}
-            </div>
-            {pulse && <LevelMotionDemo action={pulse} meter={level.meter} bpm={bpm} beat={beat}
-              preview={false} animate={state === "playing"} />}
-          </div> : <div className={styles.outcome} role="status">
+          {state !== "finished" ? (
+            <LevelMotionDemo key={`${mode}-${level.meter}-${dual}-${selected?.id ?? "live"}`}
+              level={level} guides={guides} bpm={bpm} beat={beat} startBeat={startBeat} preview={preview} animate={animate} />
+          ) : <div className={styles.outcome} role="status">
             <div>
               <strong>{["再试一次", "完成演奏", "合奏默契", "精彩演出"][stars]}</strong>
               <p>得分 {score} / {maxScore} · 命中 {hits} / {total} · 最高连击 {bestCombo}</p>
@@ -554,7 +550,7 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
         </section>
 
         <aside className={styles.panel} aria-label="关卡设置与进度">
-          <div className={styles.controls}>
+          <div className={styles.controls} data-live={state === "playing" || state === "paused"}>
             {ready && mode === "patterns" && <div className={styles.meters} role="group" aria-label="拍号">
               {([2, 3, 4] as const).map(value => <button key={value} type="button" aria-pressed={meter === value}
                 disabled={!ready} onClick={() => { setMeter(value); setPreviewId(""); clearPresentation(); setState("ready"); }}>{value}/4</button>)}
@@ -608,7 +604,8 @@ export function GestureLevelMode({ initialMeter, onExit }: { initialMeter: GameM
           {(!preview || steps.length > 1) && <ol ref={list} className={styles.steps} aria-label="关卡动作">
             {(preview ? steps : level.actions).map(action => {
               const grade = results[action.id];
-              return <li key={action.id} data-current={active.id === action.id && state !== "finished"} data-pulse={pulse?.id === action.id} data-grade={grade}>
+              return <li key={action.id} data-current={active.id === action.id && state !== "finished"}
+                data-pulse={!ready && secondary?.id === action.id} data-grade={grade}>
                 <button type="button" disabled={!preview} onClick={() => setPreviewId(action.id)}>
                   <span className={styles.symbol} aria-hidden="true"><CueSymbol action={action} meter={level.meter} /></span>
                   <span>{action.title}{(!preview || action.kind !== "pattern") && ` · 第 ${stepNumber(action)} 小节`}</span>

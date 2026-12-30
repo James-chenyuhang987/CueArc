@@ -36,6 +36,25 @@ test("scoring grace does not delay the next cue or create an extra bar", () => {
   }
 });
 
+test("左手四拍进入、八拍渐变，保留双手排练和右手单练各自的节奏", () => {
+  const windows = (level: ConductingLevel) => level.actions.filter(action => action.kind !== "pattern")
+    .map(({ id, from, at }) => [id, from, at]);
+  assert.deepEqual(windows(createLevel("concert", 2)), [
+    ["entry", 12, 16], ["crescendo", 20, 28], ["diminuendo", 32, 40], ["return", 44, 48], ["cutoff", 63, 64],
+  ]);
+  const pair = createLevel("rehearsal", 4);
+  assert.deepEqual(windows(pair), [
+    ["woodwind", 8, 12], ["brass", 12, 16], ["crescendo", 16, 24], ["diminuendo", 24, 32], ["cutoff", 31, 32],
+  ]);
+  assert.deepEqual([11.99, 12, 16, 24, 29.99, 30].map(beat => levelActionAt(pair, beat).id),
+    ["woodwind", "brass", "crescendo", "diminuendo", "diminuendo", "cutoff"]);
+  const single = createLevel("rehearsal", 4, true);
+  assert.ok(single.actions.every(action => action.hand === "right"));
+  assert.deepEqual(windows(single), [
+    ["woodwind", 11, 12], ["brass", 15, 16], ["crescendo", 20, 24], ["diminuendo", 24, 28], ["cutoff", 31, 32],
+  ]);
+});
+
 test("camera timestamps fall back to receipt time when unavailable or invalid", () => {
   assert.equal(cameraFrameTime(500, 465), 465);
   for (const missing of [undefined, 0, -1, NaN, Infinity, 1000]) {
@@ -69,6 +88,14 @@ function trial(level: ConductingLevel, action: LevelAction, path: (beat: number)
   results.push(...judge.expire(action.at + 0.40));
   assert.equal(results.length, 1);
   return { grade: results[0].grade, motion };
+}
+
+function cuePhase(action: LevelAction, beat: number) {
+  return Math.max(0, Math.min(1, (beat - action.from) / (action.at - action.from)));
+}
+
+function liftHeight(action: LevelAction, beat: number) {
+  return 1 - 2 * Math.abs(cuePhase(action, beat) - .5);
 }
 
 test("a temporary zero device delay on resume does not jump forward or drop a 144 BPM bar", () => {
@@ -151,12 +178,9 @@ test("repositioning the hand during a pause cannot supply a missing entrance lan
     const beat = action.from + phase;
     return judge.update(input({ left: { x: 0.25, y } }, beat), beat);
   };
-  emit(0, 0.3);
-  emit(0.30, 0.5);
-  emit(0.6, 0.75);
-  emit(0.85, 0.72);
+  for (let i = 0; i <= 38; i++) emit(i / 10, .3 + .45 * Math.min(i / 20, 1));
   judge.interrupt();
-  assert.deepEqual(emit(0.91, 0.3), []);
+  assert.deepEqual(emit(3.91, 0.3), []);
   assert.deepEqual(judge.expire(Infinity), [{ action, grade: "miss" }]);
 });
 
@@ -174,8 +198,7 @@ test("entrances need a lift and a timed landing, without crossing to a screen ta
   const level = createLevel("rehearsal", 4);
   for (const action of level.actions.filter(a => a.kind === "entrance")) {
     const position = .32;
-    const lift = (beat: number) => Math.max(0, 1 - Math.abs(beat - (action.from + 0.55)) / 0.47);
-    const prep = (beat: number) => ({ x: position, y: 0.40 + lift(beat) * 0.22 });
+    const prep = (beat: number) => ({ x: position, y: 0.40 + liftHeight(action, beat) * 0.22 });
     assert.equal(trial(level, action, prep).grade, "standard");
     assert.equal(trial(level, action, beat => ({ ...prep(beat), x: 1 - position })).grade, "standard");
     assert.equal(trial(level, action, () => ({ x: position, y: 0.65 })).grade, "miss");
@@ -187,7 +210,7 @@ test("height drives dynamics and a lift followed by an inward movement releases 
   const rising = level.actions.find(a => a.kind === "crescendo")!;
   const falling = level.actions.find(a => a.kind === "diminuendo")!;
   const travel = (action: LevelAction, sign: number) => (beat: number) => ({
-    x: 0.32, y: 0.50 + sign * (beat - action.from) * 0.07,
+    x: 0.32, y: 0.50 + sign * cuePhase(action, beat) * 0.28,
   });
   assert.ok(trial(level, rising, travel(rising, 1)).motion! > 0.8);
   assert.ok(trial(level, falling, travel(falling, -1)).motion! > 0.7);
@@ -203,13 +226,13 @@ test("height drives dynamics and a lift followed by an inward movement releases 
   assert.equal(trial(level, cutoff, beat => ({ ...closing(beat), x: 0.70 })).grade, "miss");
 });
 
-test("a distinct four-frame prep and landing can still score at a low frame rate", () => {
-  const level = createLevel("rehearsal", 4);
+test("a distinct four-frame prep and landing can still score in right-only rehearsal at a low frame rate", () => {
+  const level = createLevel("rehearsal", 4, true);
   const action = level.actions.find(a => a.id === "woodwind")!;
   const judge = new LevelJudgment({ ...level, actions: [action] });
   const samples = [[0, 0.42], [0.30, 0.53], [0.58, 0.66], [0.95, 0.42]];
   const grades = samples.flatMap(([phase, y]) =>
-    judge.update(input({ left: { x: 0.32, y } }, action.from + phase), action.from + phase),
+    judge.update(input({ right: { x: 0.68, y } }, action.from + phase), action.from + phase),
   );
   assert.deepEqual(grades, [{ action, grade: "standard" }]);
 });
@@ -271,13 +294,13 @@ test("small expressive gestures earn partial credit only in the intended directi
   for (const action of level.actions.filter(a => a.kind === "crescendo" || a.kind === "diminuendo")) {
     const sign = action.kind === "crescendo" ? 1 : -1;
     const path = (direction: number) => (beat: number) => ({
-      x: .32, y: .45 + direction * (beat - action.from) * .025,
+      x: .32, y: .45 + direction * cuePhase(action, beat) * .10,
     });
     assert.equal(trial(level, action, path(sign)).grade, "close");
     assert.equal(trial(level, action, path(-sign)).grade, "miss");
   }
   const entry = level.actions.find(a => a.id === "woodwind")!;
-  const small = (beat: number) => ({ x: .3, y: .4 + .052 * Math.max(0, 1 - Math.abs(beat - entry.from - .5) / .45) });
+  const small = (beat: number) => ({ x: .3, y: .4 + .052 * liftHeight(entry, beat) });
   assert.equal(trial(level, entry, small).grade, "close");
   assert.equal(trial(level, entry, b => ({ ...small(b), x: .8 })).grade, "close");
 });
@@ -429,7 +452,7 @@ test("双手配合与右手单练使用同一拍点，所有提示都能在胸�
       assert.equal(action.hand, single ? "right" : "left");
       assert.equal(action.at % 4, 0);
       const path = (beat: number) => ({
-        x: single ? .67 : .32, y: .38 + .09 * Math.max(0, 1 - 2 * Math.abs(beat - action.from - .5)),
+        x: single ? .67 : .32, y: .38 + .09 * liftHeight(action, beat),
       });
       assert.equal(trial(level, action, path).grade, "standard");
       assert.equal(trial(level, action, path, single ? "left" : "right").grade, "miss");
@@ -438,6 +461,45 @@ test("双手配合与右手单练使用同一拍点，所有提示都能在胸�
       const sign = a.kind === "crescendo" ? 1 : -1;
       assert.equal(trial(level, a, b => ({ x: .48, y: .5 + (b > a.at - .3 ? sign * .2 : 0) })).grade, "miss");
     }
+  }
+});
+
+test("左手一拍急提、半途突变或整拍出镜不能代替慢动作", () => {
+  const level = createLevel("concert", 2);
+  const entry = level.actions.find(a => a.kind === "entrance")!;
+  for (const center of [.5, 2, 3.5]) {
+    const flick = (beat: number) => ({ x: .3, y: .35 + .2 * Math.max(0, 1 - 2 * Math.abs(beat - entry.from - center)) });
+    assert.equal(trial(level, entry, flick).grade, "miss");
+  }
+  const repeated = (beat: number) => ({ x: .3, y: .35 + lessonPointAt(2, beat).y * (.20 + .04 * liftHeight(entry, beat)) });
+  assert.equal(trial(level, entry, repeated).grade, "miss");
+  const swell = level.actions.find(a => a.kind === "crescendo")!;
+  assert.equal(trial(level, swell, b => ({ x: .3, y: .35 + .2 * Math.min(1, Math.max(0, b - swell.from - 3.5)) })).grade, "miss");
+  assert.equal(trial(level, swell, b => b > swell.from + 2 && b < swell.from + 3 ? null
+    : { x: .3, y: .35 + .2 * cuePhase(swell, b) }).grade, "miss");
+});
+
+test("双手排练接受左手轻微滞后与短暂漏帧，最后渐弱与收拍独立计分", () => {
+  const level = createLevel("rehearsal", 4);
+  const [woodwind, brass, swell, fade] = level.actions.filter(action => action.hand === "left");
+  for (const bpm of [60, 84, 119, 144]) for (const fps of [12, 30]) for (const lag of [0, .22]) {
+    const judge = new LevelJudgment(level, bpm);
+    const updates: LevelUpdate[] = [];
+    const step = bpm / 60 / fps;
+    for (let beat = -.5; beat < level.totalBeats; beat += step) {
+      let right = lessonPointAt(4, beat);
+      if (beat >= 31) {
+        const phase = Math.min(1, beat - 31);
+        right = { x: .71 - .17 * Math.max(0, 2 * phase - 1), y: .35 + .16 * Math.sin(phase * Math.PI) };
+      }
+      const b = beat - lag * bpm / 60;
+      const hidden = beat >= 13 && beat < 13 + step * 2;
+      const left = hidden ? undefined : { x: .3, y: .35 + .16 * (liftHeight(woodwind, b) + liftHeight(brass, b)
+        + cuePhase(swell, b) - cuePhase(fade, b)) + .002 * Math.sin(beat * 19) };
+      updates.push(...judge.update(input({ left, right }, beat), beat), ...judge.expire(beat));
+    }
+    assert.equal(updates.length, 7);
+    assert.deepEqual(updates.filter(u => u.grade === "miss").map(u => u.action.id), [], JSON.stringify({ bpm, fps, lag }));
   }
 });
 
@@ -456,9 +518,8 @@ test("进行曲全段双手独立判定，按乐句预告并以收拍替换最�
         const phase = Math.min(1, beat - 63);
         right = { x: .71 - .17 * Math.max(0, 2 * phase - 1), y: .35 + .16 * Math.sin(phase * Math.PI) };
       }
-      const lift = (at: number) => Math.max(0, 1 - 2 * Math.abs(beat - at + .5));
-      const rise = (from: number) => Math.min(1, Math.max(0, (beat - from) / 4));
-      const left = { x: .3, y: .36 + .16 * (lift(16) + lift(48) + rise(24) - rise(36)) };
+      const left = { x: .3, y: .36 + .16 * (liftHeight(cues[0], beat) + liftHeight(cues[3], beat)
+        + cuePhase(cues[1], beat) - cuePhase(cues[2], beat)) };
       updates.push(...judge.update(input({ left, right }, beat), beat), ...judge.expire(beat));
     }
     assert.equal(new Set(updates.map(u => u.action.id)).size, 36);

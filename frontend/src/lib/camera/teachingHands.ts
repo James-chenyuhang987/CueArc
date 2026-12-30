@@ -145,13 +145,21 @@ export class TeachingHandTracker {
       else right = duplicate;
     }
     if (left && right) {
-      if (distance(left, right) < .045) return empty;
-      const direct = this.gap("left", left, t) + this.gap("right", right, t);
-      const crossed = this.gap("left", right, t) + this.gap("right", left, t);
-      if (duplicate && (Math.min(direct, crossed) >= .34 || Math.abs(direct - crossed) < .06)) return empty;
+      const separation = distance(left, right);
+      if (separation < .045) return empty;
+      const leftGap = this.gap("left", left, t), rightGap = this.gap("right", right, t);
+      const leftCross = this.gap("left", right, t), rightCross = this.gap("right", left, t);
+      // 另一只手刚入镜或遮挡较久时，只用仍在跟踪的一侧匹配同标签的两掌。
+      // 必须有两处明确分开的实测点，且其中一处紧邻已知轨迹。
+      const oneTrack = this.hands === "both" && duplicate && (Number.isFinite(leftGap) !== Number.isFinite(rightGap));
+      if (oneTrack && separation < .12) return empty;
+      const direct = oneTrack ? Math.min(leftGap, rightGap) : leftGap + rightGap;
+      const crossed = oneTrack ? Math.min(leftCross, rightCross) : leftCross + rightCross;
+      const limit = oneTrack ? .12 : .34;
+      if (duplicate && (Math.min(direct, crossed) >= limit || Math.abs(direct - crossed) < .06)) return empty;
       // 两手间距变化比两次标签都翻转更常见，只有连续轨迹足够明确才覆盖标签。
       const margin = duplicate ? 0 : .04 + .12 * Math.min(left.score, right.score);
-      if (crossed < .34 && crossed + margin < direct) [left, right] = [right, left];
+      if (crossed < limit && crossed + margin < direct) [left, right] = [right, left];
     } else if (left || right) {
       const point = (left ?? right)!;
       const same = this.gap(left ? "left" : "right", point, t);

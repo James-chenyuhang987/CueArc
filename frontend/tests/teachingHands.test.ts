@@ -265,6 +265,38 @@ test("brief label swaps, duplicate labels, crossing and occlusion retain hand ro
   src.stop();
 });
 
+test("one tracked palm anchors a new or returning hand even when both labels match", () => {
+  for (const [first, second] of [[left, right], [right, left]]) {
+    const tracker = new TeachingHandTracker("both");
+    tracker.reset("ready");
+    tracker.resolve({ t: 0, left: null, right: point(.25, .39) });
+    const joined = tracker.resolve({ t: 40, capturedAt: 20, left: null, right: first, duplicate: second });
+    assert.deepEqual(joined, { t: 40, capturedAt: 20, left, right });
+
+    // After a manual correction the raw labels are reversed. Only the left track survives.
+    tracker.swapDirection();
+    tracker.resolve({ t: 80, left: right, right: left });
+    tracker.resolve({ t: 440, left: null, right: point(.75, .61) });
+    const returned = tracker.resolve({ t: 480, capturedAt: 460, left: null, right: first, duplicate: second });
+    assert.deepEqual(returned, { t: 480, capturedAt: 460, left, right });
+  }
+});
+
+test("duplicate labels need a recent unambiguous match to two distinct palms", () => {
+  for (const [t, a, b] of [
+    [40, point(.26, .38), point(.29, .46)], // two detections of the same palm
+    [40, point(.17, .375), point(.33, .375)], // equally likely matches
+    [40, point(.48, .375), left], // neither close to the last position
+    [400, right, left], // expired
+  ] as const) {
+    const tracker = new TeachingHandTracker("both");
+    tracker.reset("ready");
+    tracker.resolve({ t: 0, left: null, right });
+    const frame = tracker.resolve({ t, capturedAt: t - 15, left: null, right: a, duplicate: b });
+    assert.deepEqual(frame, { t, capturedAt: t - 15, left: null, right: null });
+  }
+});
+
 test("right-hand rhythm and free conducting still work with a single visible hand", async () => {
   for (const mode of ["right", undefined] as const) {
     const { src, feed } = await simulated(mode);

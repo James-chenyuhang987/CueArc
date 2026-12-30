@@ -110,6 +110,8 @@ export class LevelAudio {
   }
 
   dynamics(kind: "crescendo" | "diminuendo", progress: number): void {
+    // A late frame of the left-hand diminuendo must not undo the right-hand cutoff.
+    if (this.volume === 0) return;
     if (this.dynamicsAnchor?.kind !== kind) this.dynamicsAnchor = { kind, volume: this.volume };
     const from = this.dynamicsAnchor.volume;
     const target = kind === "crescendo" ? 1 : 0.38;
