@@ -135,7 +135,7 @@ npm --prefix frontend run build
 - **动作识别**　React、TypeScript 和 Vite 构建界面。MediaPipe Hand Landmarker 在浏览器内跟踪双手，CueArc 根据运动轨迹、拍点时机和手所在的区域判断动作。摄像头画面留在本机，不采集麦克风声音。
 - **实时演奏**　Web Audio API 调节已加载音轨的速度和力度。蓝牙耳机听起来慢半拍时，在「设置 → 指挥 → 音画延迟校准」跟拍校准。
 - **本地服务**　Python 和 FastAPI 提供网页、项目管理、分轨生成与导出。手机指挥时，WebSocket 把手机传感器数据交给电脑，声音从电脑播放。
-- **音乐生成**　可用内置规则写谱并通过 SoundFont 演奏，也可连接 ACE-Step 或腾讯音乐天琴生成音频。模型生成的音轨可在本机[对比原音和降噪版](docs/USER_GUIDE.md#对比原音和降噪版)。TrueMaaS 等语言模型服务可用于助手、编配与写谱。详见[模型配置](docs/DEVELOPMENT.md#音乐与模型)。
+- **音乐生成**　可用内置规则写谱并通过 SoundFont 演奏，也可连接 ACE-Step 或腾讯音乐天琴生成音频。模型生成的音轨可在本机[对比原音和降噪版](docs/USER_GUIDE.md#对比原音和降噪版)。桌面版可[接入 ChatGPT 或 Gemini 订阅](docs/USER_GUIDE.md#使用-chatgpt-或-gemini-订阅)，也可用 TrueMaaS 等 API 服务进行助手问答、编配与写谱。详见[模型配置](docs/DEVELOPMENT.md#音乐与模型)。
 
 源码版将作品保存在 `output/projects/`，将模型密钥保存在本机 `.secrets/`。两者都已加入忽略列表。使用云端模型时，相关提示词或乐谱会发送给所选服务商。
 

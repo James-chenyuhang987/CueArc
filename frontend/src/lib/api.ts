@@ -109,7 +109,6 @@ export interface FormationSkeleton {
   template_id?: string;
 }
 
-/** 「设置」页看到的 BYOK 状态。**永远不含明文 key。** */
 // ---------------- 对话式 Agent ----------------
 
 export interface AgentMessage {
@@ -136,7 +135,17 @@ export interface LLMConnectionTest {
   checked_at: number;
 }
 
+export type Subscription = "chatgpt" | "gemini";
+export type LLMProvider = "api" | "builtin" | Subscription;
+export interface SubscriptionStatus {
+  installed: boolean;
+  signed_in: boolean;
+  message: string;
+}
+
 export interface LLMStatus {
+  provider: LLMProvider;
+  subscription_models: Record<Subscription, string>;
   revision: string;
   last_test: LLMConnectionTest | null;
   testing?: boolean;
@@ -627,16 +636,23 @@ export const api = {
       body: JSON.stringify({ take_id: takeId, enabled }),
     }),
 
-  // ---- BYOK 语言模型 ----
+  // ---- 语言模型 ----
   llmConfig: () => req<LLMStatus>("/api/llm/config", { cache: "no-store" }),
+  subscriptionStatus: (provider: Subscription) =>
+    req<SubscriptionStatus>(`/api/llm/subscriptions/${provider}`, { cache: "no-store" }),
+  loginSubscription: (provider: Subscription) =>
+    req<SubscriptionStatus>(`/api/llm/subscriptions/${provider}/login`, { method: "POST" }),
   testLlmConnection: (revision: string) =>
     req<LLMConnectionTest>("/api/llm/test", {
       method: "POST",
       headers: { "X-CueArc-Config": revision },
     }),
-  saveLlmConfig: (body: { base_url?: string; model?: string; api_key?: string }) =>
+  saveLlmConfig: (body: { provider: "api"; base_url: string; model: string; api_key: string }
+    | { provider: Subscription; subscription_model: string }
+    | { provider: "builtin" }, revision: string) =>
     req<LLMStatus>("/api/llm/config", {
       method: "POST",
+      headers: { "X-CueArc-Config": revision },
       body: JSON.stringify(body),
     }),
 

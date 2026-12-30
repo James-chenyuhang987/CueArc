@@ -4,7 +4,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 import asyncio
 import io
 import json
@@ -39,6 +39,7 @@ try:
     from .netinfo import network_info, cert_directory
     from .tunnel import manager as tunnel_manager
     from . import llm as llmlib
+    from . import subscriptions
     from . import configuration as configlib
     from . import agent as agentlib
 except Exception:
@@ -64,6 +65,7 @@ except Exception:
     from netinfo import network_info, cert_directory
     from tunnel import manager as tunnel_manager
     import llm as llmlib
+    import subscriptions
     import configuration as configlib
     import agent as agentlib
 
@@ -677,9 +679,11 @@ async def get_instrument_library():
     return {"default_instruments": DEFAULT_INSTRUMENTS, "library": INSTRUMENT_LIBRARY}
 
 
-# ---------------- BYOK 语言模型 ----------------
+# ---------------- 语言模型 ----------------
 
 class LLMConfigRequest(BaseModel):
+    provider: Literal["api", "builtin", "chatgpt", "gemini"] = "api"
+    subscription_model: str = Field(default="", max_length=88)
     base_url: Optional[str] = None
     model: Optional[str] = None
     # 同一服务内，空字符串沿用已保存的密钥。显式传 null 清除。
@@ -700,16 +704,52 @@ class FormationRefineRequest(BaseModel):
 
 
 _llm_tests: set[str] = set()
+_connecting: set[str] = set()
+
+
+@app.get("/api/llm/subscriptions/{provider}")
+async def subscription_status(provider: subscriptions.Provider):
+    try:
+        return await subscriptions.status(provider)
+    except subscriptions.SubscriptionError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@app.post("/api/llm/subscriptions/{provider}/login")
+async def login_subscription(provider: subscriptions.Provider):
+    try:
+        return await subscriptions.login(provider)
+    except subscriptions.SubscriptionError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.get("/api/llm/config")
 async def get_llm_config():
+    provider = llmlib.load_config()["provider"]
+    if provider in subscriptions.CLIENTS:
+        try:
+            await subscriptions.status(provider)
+        except subscriptions.SubscriptionError:
+            pass  # 保留配置，仍允许切回 API 或内置问答。
     status = llmlib.public_status()
     return {**status, "testing": status["revision"] in _llm_tests}
 
 
 @app.post("/api/llm/config")
-async def set_llm_config(req: LLMConfigRequest):
+async def set_llm_config(req: LLMConfigRequest, revision: Optional[str] = Header(default=None, alias="X-CueArc-Config")):
+    current = llmlib.config_revision()
+    if revision is not None and revision != current:
+        raise HTTPException(409, "配置已更改，请重新打开设置后保存。")
+    if req.provider in subscriptions.CLIENTS:
+        if current in _connecting:
+            raise HTTPException(409, "正在测试订阅，请稍后再试。")
+        _connecting.add(current)
+        try:
+            return await llmlib.connect_subscription(req.provider, req.subscription_model.strip())
+        except (llmlib.LLMError, subscriptions.SubscriptionError) as exc:
+            raise HTTPException(400, str(exc)) from None
+        finally:
+            _connecting.discard(current)
     llmlib.save_config(**req.model_dump(exclude_unset=True))
     return llmlib.public_status()
 
@@ -741,7 +781,7 @@ class AgentChatRequest(BaseModel):
 
 @app.post("/api/agent/chat")
 async def agent_chat(req: AgentChatRequest, revision: Optional[str] = Header(default=None, alias="X-CueArc-Config")):
-    """对话式 Agent。和构型页共用一条 BYOK 通路，因此同样受隧道令牌与限流保护。"""
+    """对话式 Agent 和构型页共用语言模型配置和限流。"""
     if revision is not None and revision != llmlib.config_revision():
         raise HTTPException(409, "语言模型配置已更改，请确认后重新发送。")
     try:

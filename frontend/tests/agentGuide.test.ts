@@ -9,6 +9,17 @@ import { useAppStore } from "../src/state/store";
 const status = (revision: string) => ({ revision, ready: !!revision }) as LLMStatus;
 const state = useAppStore.getState;
 
+test("subscription help explains desktop sign-in and identifies the active provider", async () => {
+  assert.match(answerFromGuide("Gemini 订阅怎么登录？", null, true), /需要桌面版/);
+  assert.match(answerFromGuide("GPT 订阅", null, false), /Codex CLI.*测试并启用/);
+  for (const provider of ["chatgpt", "gemini"] as const) {
+    await state().refreshAgentConfig({ ...status(provider), provider });
+    assert.equal(state().agentProvider, provider);
+  }
+  await state().refreshAgentConfig(status(""));
+  assert.equal(state().agentProvider, "builtin");
+});
+
 test("guide uses the current lesson for each suggested question", () => {
   for (const lesson of [...LESSONS, ...ADVANCED_LESSONS]) {
     const answer = (q: string) => answerFromGuide(q, lesson.id, false);

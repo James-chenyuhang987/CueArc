@@ -8,6 +8,9 @@ export function answerFromGuide(question: string, lessonId: string | null, web: 
   if (/每一拍朝|每拍方向/.test(q) && lesson) return [lesson.title, ...lesson.points].join("\n");
   if (/出错|误区|难点/.test(q) && lesson) return [lesson.goal, ...lesson.pitfalls].join("\n");
   if (/先注意|先练|注意什么/.test(q) && lesson) return [lesson.goal, lesson.points[0], lesson.standard].join("\n");
+  if (/订阅|GPT|Gemini|语言模型|Codex|Antigravity/i.test(q)) return web
+    ? "订阅接入需要桌面版。在「设置 → 模型与权重 → 语言模型」选择 ChatGPT 订阅或 Gemini 订阅。"
+    : "在「设置 → 模型与权重 → 语言模型」选择 ChatGPT 订阅或 Gemini 订阅。分别使用 Codex CLI 和 Antigravity CLI 登录，再点「测试并启用」。模型名可留空。写谱时请在「作曲与音源」选择「语言模型写谱」。";
   if (/录像|录制|录影|录屏|回看|回放/.test(q))
     return "课程跟练和指挥关卡默认录像，结束后点「回看录像」。对镜时切到「动作练习」，点「本地录像」，最长录 2 分钟。只录画面和应用伴奏，不录麦克风。最近一段暂存在当前页面，刷新或关闭后清除。";
   if (/延迟|校准|晚了|蓝牙/.test(q)) return "打开「设置 → 指挥 → 音画延迟校准」，按听到的声音打拍。换耳机后可以重新校准。";

@@ -221,6 +221,53 @@
 }
 
 /* 语言模型的保存状态与实际连接结果分开显示。 */
+.card[data-topic="language"] { container-type: inline-size; }
+
+.providers {
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 1.35fr 1fr;
+  gap: 3px;
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--surface-2);
+}
+
+.providers button, .recheck {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-78);
+  font-size: 12px;
+  padding: 8px 2px;
+}
+
+.providers button:hover:enabled, .recheck { color: var(--accent); }
+.providers button[aria-pressed=true] {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), .11);
+  border-color: rgba(var(--accent-rgb), .45);
+  font-weight: 600;
+}
+
+@container (max-width: 328px) {
+  .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.subscription {
+  display: grid;
+  gap: 10px;
+  color: var(--ink-66);
+  font-size: 12px;
+}
+
+.subscription strong { font-weight: 600; color: var(--ink); font-size: 13px; }
+.subscription > button { min-height: 38px; padding: 8px; font-size: 13px; }
+.recheck { margin-left: auto; padding: 4px 0; }
+.recheck:disabled { opacity: .5; }
+.help { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; }
+.help a { color: var(--accent); }
+.help code { font-family: var(--font-mono); color: var(--ink); user-select: all; }
+
 .llmFoot, .llmActions, .testSummary {
   display: flex;
   flex-wrap: wrap;
@@ -490,6 +537,8 @@
   .grid { padding-bottom: 84px; }
   .composers .option { padding: 6px; }
   .urlRow, .llmActions { flex-wrap: wrap; gap: 6px; }
+  .llmFoot { padding-right: 52px; }
+  .llmActions { margin-left: 0; }
   .urlRow button { padding-inline: 8px; }
   .llmActions button { padding-inline: 8px; }
 }

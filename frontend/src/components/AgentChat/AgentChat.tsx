@@ -28,6 +28,7 @@ export function AgentChat({ suggestions, maxHeight }: Props) {
 
   const [input, setInput] = useState("");
   const local = useAppStore((s) => s.agentModelRevision === null);
+  const provider = useAppStore((s) => s.agentProvider);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -84,11 +85,12 @@ export function AgentChat({ suggestions, maxHeight }: Props) {
 
       <div className={styles.composer}>
         {!staticSite && <div className={styles.notice}>
-          <span>{local ? "内置课程问答 · 本机回答" : "语言模型回答"}</span>
-          {local && <button type="button" className={styles.textBtn} onClick={() => {
+          <span>{local ? "内置课程问答 · 本机回答" : provider === "chatgpt" ? "ChatGPT 订阅"
+            : provider === "gemini" ? "Gemini 订阅" : "语言模型回答"}</span>
+          <button type="button" className={styles.textBtn} onClick={() => {
             useAppStore.getState().setAgentOpen(false);
             openSettings("language");
-          }}>配置语言模型</button>}
+          }}>{local ? "配置语言模型" : "切换模型"}</button>
         </div>}
         <textarea
           ref={inputRef}

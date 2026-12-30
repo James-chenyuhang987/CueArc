@@ -31,12 +31,19 @@ npm --prefix frontend run dev
 | --- | --- | --- |
 | 本地写谱演奏 | 无可用本地 AI 时默认「标准模式」。在「设置 → 作曲与音源」选规则作曲和内置音源。 | 本机生成音符，读 SoundFont 渲染每条 WAV。可导出 MIDI。 |
 | 本地音频生成 | 在「模型下载」安装 ACE-Step，新建项目选「本地 AI 模式」。 | CueArc 把提示词与所需参考音轨交给指定的 ACE-Step 服务。 |
-| 语言模型 | 在「设置 → 模型与权重 → 语言模型」填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
+| 订阅模型 | 在「设置 → 模型与权重 → 语言模型」[选择 ChatGPT 或 Gemini 订阅](USER_GUIDE.md#使用-chatgpt-或-gemini-订阅)，登录并测试。 | 通过本机 Codex CLI 或 Antigravity CLI 发送对话、项目摘要或谱面。凭据由客户端管理。 |
+| 语言模型 API | 选择「API 密钥」，填写地址、模型名和专用 API 密钥。TrueMaaS 的地址为 `https://truemaas.com/v1`。 | 启用助手、编配或语言模型写谱时，相应的对话、项目摘要或谱面会发给该服务。 |
 | 天琴音频生成 | 启动前设置 `GENERATION_BACKEND=tme`、`TME_APP_ID` 与 `TME_APP_KEY`，按需覆盖 `TME_API_URL`。 | 提示词与音乐参数发送至天琴。优先用 ffmpeg 转码，也可用支持 MP3 的 libsndfile。天琴模式不支持局部重绘。 |
 
 ### 语言模型连接测试
 
-`GET /api/llm/config` 的 `ready` 表示配置已填写且服务地址已获允许。`POST /api/llm/test` 使用本机保存的配置发送一条固定短句，不携带项目、乐谱或对话记录。TrueMaaS 使用 Responses，其他服务使用 Chat Completions。测试超时为 20 秒，每次测试计入语言模型调用限额。
+`GET /api/llm/config` 返回当前接入方式 `provider`。旧配置默认使用 `api`。切到 `chatgpt`、`gemini` 或 `builtin` 时保留 API 配置，两个订阅的模型名分开保存。API 模式的 `ready` 要求配置完整且地址获准。订阅模式检查本机客户端及登录状态，实际权限和额度以请求结果为准。
+
+订阅使用支持非交互模式的新版 [Codex CLI](https://developers.openai.com/codex/noninteractive/) 或 [Antigravity CLI](https://antigravity.google/docs/cli/headless/)。将对应的 `codex` 或 `agy` 可执行文件安装到 PATH、用户的 `.local/bin` 或项目虚拟环境的可执行文件目录，Windows 使用原生 `.exe`。Mac 也会检查常见应用目录。登录后，CueArc 通过标准输入传入请求。每次使用独立的临时工作目录，限制命令和工具权限。客户端本身的账号设置、额度和记录策略仍适用。
+
+`GET /api/llm/subscriptions/{provider}` 只检查登录状态，`POST /api/llm/subscriptions/{provider}/login` 启动官方授权流程。保存订阅时先测试，最多等待 60 秒。测试失败不会启用候选模型，也不会改用已保存的 API 密钥。
+
+`POST /api/llm/test` 使用本机保存的配置发送一条固定短句，不携带项目、乐谱或对话记录。API 密钥模式下，TrueMaaS 使用 Responses，其他服务使用 Chat Completions，测试超时为 20 秒。所有接入方式的测试都计入语言模型调用限额。
 
 设置页和助手用 `X-CueArc-Config` 标明配置版本，版本变化时忽略旧结果。助手只提交当前配置下的对话记录。若其他窗口已更改配置，`POST /api/agent/chat` 返回 409，前端更新状态，保留问题供用户重新发送。未配置模型时，内置问答使用课程和操作说明，无需调用助手接口。测试结果 `last_test` 仅保留在本次服务运行中。打开设置或刷新页面只读取状态，不会自动产生新调用。
 

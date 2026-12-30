@@ -4,7 +4,7 @@ import { Button } from "../../components/Button/Button";
 import { TrailPicker } from "../../components/MeteorTrail/MeteorTrail";
 import { VolumeSettings } from "./VolumeSettings";
 import { LatencyCalibration } from "../../components/LatencyCalibration/LatencyCalibration";
-import { api, ApiError, type LokrOption, type LLMStatus, type ScoreStatus } from "../../lib/api";
+import { api, ApiError, type LokrOption, type LLMProvider, type LLMStatus, type ScoreStatus } from "../../lib/api";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
 import { CONDUCT_MODES } from "../../lib/conductMode";
 import { composerNames, rendererNames } from "../../lib/musicLabels";
@@ -15,6 +15,7 @@ import { useAppStore } from "../../state/store";
 import { useDesktopUpdates } from "../../lib/desktopUpdates";
 import { useModelDownload } from "../../lib/modelDownload";
 import { hardwareText, qualitySummary } from "../../lib/quality";
+import { SubscriptionAccess, useSubscriptionAccess } from "./SubscriptionAccess";
 import styles from "./SettingsPage.module.css";
 
 const ActiveSettings = createContext<SettingsPageSpec | null>(null);
@@ -256,6 +257,10 @@ export function SettingsPage() {
   );
 }
 
+const providers = {
+  api: "API 密钥", chatgpt: "ChatGPT 订阅", gemini: "Gemini 订阅", builtin: "内置问答",
+} as const;
+
 function DesktopSettings() {
   const { health, refreshHealth, status } = useGenerationHealth();
   const setActivePage = useAppStore(s => s.setActivePage);
@@ -292,7 +297,11 @@ function DesktopSettings() {
     }
   };
 
-  // BYOK 语言模型。key 只存后端，这里拿到的永远是掩码，没有明文。
+  // 接入方式各自保留草稿。切换选项不会发起模型请求或更改已生效的配置。
+  const [provider, setProvider] = useState<LLMProvider>("api");
+  const [models, setModels] = useState({ chatgpt: "", gemini: "" });
+  const subscription = provider === "chatgpt" || provider === "gemini" ? provider : null;
+  const access = useSubscriptionAccess(subscription);
   const [llm, setLlm] = useState<LLMStatus | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -302,7 +311,11 @@ function DesktopSettings() {
   const llmBusy = llmLoading || llmSaving;
   const origin = serviceOrigin(baseUrl);
   const canReuseKey = llm?.has_key && origin && origin === serviceOrigin(llm.base_url);
-  const llmEdited = llm && (baseUrl.trim() !== llm.base_url || model.trim() !== llm.model || !!apiKey.trim());
+  const apiEdited = llm && (baseUrl.trim() !== llm.base_url || model.trim() !== llm.model || !!apiKey.trim());
+  const llmEdited = llm && (provider !== llm.provider || (provider === "api" && apiEdited)
+    || (subscription && (!llm.ready || models[subscription].trim() !== llm.subscription_models[subscription])));
+  const canConnect = !subscription || (!access.busy && access.session?.signed_in);
+  const activeLabel = llm?.ready ? providers[llm.provider] : providers.builtin;
   const [llmError, setLlmError] = useState<string | null>(null);
   const [llmNotice, setLlmNotice] = useState<string | null>(null);
   const llmSaveInFlight = useRef(false);
@@ -361,10 +374,16 @@ function DesktopSettings() {
     api.lokrOptions().then((r) => { if (active) setLokrOptions(r.options); }).catch(() => {});
     api.llmConfig().then((s) => {
       if (!active) return;
+      if (!s.provider || !s.subscription_models) {
+        setLlmError("本机服务版本较旧，请重新打开 CueArc 后使用订阅。");
+        return;
+      }
       setLlm(s);
+      setProvider(s.provider);
+      setModels(s.subscription_models);
       setBaseUrl(s.base_url);
       setModel(s.model);
-      if (!s.host_allowed) setLlmError(s.host_reason);
+      if (s.provider === "api" && !s.host_allowed) setLlmError(s.host_reason);
     }).catch(() => {
       if (active) setLlmError("未能读取配置，请检查本地服务。");
     }).finally(() => {
@@ -374,8 +393,8 @@ function DesktopSettings() {
   }, []);
 
   const saveLlm = async (automatic = false) => {
-    if (llmLoading || llmSaveInFlight.current || !llmEdited) return;
-    if (!origin && (apiKey.trim() || baseUrl.trim())) {
+    if (!llm || llmLoading || llmSaveInFlight.current || !llmEdited || !canConnect) return;
+    if (provider === "api" && !origin && (apiKey.trim() || baseUrl.trim())) {
       setLlmError("请先填写完整的 http:// 或 https:// 服务地址。");
       return;
     }
@@ -384,20 +403,26 @@ function DesktopSettings() {
     setLlmError(null);
     setLlmNotice(null);
     try {
-      // 在同一服务上切换模型时，可以留空沿用已保存的 key。
-      const s = await api.saveLlmConfig({ base_url: baseUrl, model, api_key: apiKey });
-      // 保存完成立即清空密钥输入框。测试失败不会撤销保存，也不会覆盖新配置。
+      const s = await api.saveLlmConfig(
+        provider === "api" ? { provider, base_url: baseUrl, model, api_key: apiKey }
+          : provider === "builtin" ? { provider }
+          : { provider, subscription_model: models[provider].trim() }, llm.revision);
+      // 订阅已在写入前完成测试，不能再扣一次额度。
       testingRevision.current = null;
       setLlmTesting(false);
       setTestError("");
       setLlm(s);
-      setBaseUrl(s.base_url);
-      setModel(s.model);
-      setApiKey("");
-      if (!s.host_allowed) setLlmError(s.host_reason);
-      else if (llm?.has_key && !s.has_key) setLlmNotice("已保存，请填写新密钥");
-      else setLlmNotice(automatic ? "已自动保存" : "已保存");
-      if (s.ready) void testLlm(s);
+      if (provider === "api") {
+        setBaseUrl(s.base_url);
+        setModel(s.model);
+        setApiKey("");
+        if (!s.host_allowed) setLlmError(s.host_reason);
+        else if (llm.has_key && !s.has_key) setLlmNotice("已保存，请填写新密钥");
+        else setLlmNotice(automatic ? "已自动保存" : "已保存");
+        if (s.ready) void testLlm(s);
+      } else {
+        setLlmNotice("已启用");
+      }
       void refreshAgentConfig(s);
       void refreshHealth();
     } catch (e) {
@@ -412,60 +437,91 @@ function DesktopSettings() {
     <>
       <Card
         topic="language" title="语言模型"
-        note="内置课程问答可直接使用。连接语言模型后可自由提问、编配乐器或写谱。"
+        note={<>连接模型后可自由提问、编配乐器或写谱。{llm && <>当前使用<strong>{activeLabel}</strong>。</>}</>}
       >
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>服务地址</span>
-          <input value={baseUrl} disabled={llmBusy} onChange={(e) => {
-            setBaseUrl(e.target.value);
-            setLlmNotice(null);
-            setLlmError(null);
-          }}
-            placeholder="https://truemaas.com/v1" />
-        </label>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>模型名称</span>
-          <input value={model} disabled={llmBusy} onChange={(e) => {
-            setModel(e.target.value);
-            setLlmNotice(null);
-            setLlmError(null);
-          }} placeholder="填写服务商提供的模型名称" />
-        </label>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>
-            API 密钥 {canReuseKey && llm && <span className={styles.masked}>已保存 · {llm.key_masked}</span>}
-          </span>
-          <input type="password" disabled={llmBusy} value={apiKey}
-            onBlur={() => { if (apiKey.trim()) void saveLlm(true); }}
-            onChange={(e) => {
-              setApiKey(e.target.value);
+        <div className={styles.providers} role="group" aria-label="接入方式">
+          {(Object.keys(providers) as LLMProvider[]).map(id => (
+            <button type="button" key={id} aria-pressed={provider === id} disabled={llmBusy || !llm}
+              onClick={() => {
+                if (provider === id) return;
+                setProvider(id);
+                setLlmNotice(null);
+                setLlmError(id === "api" && !apiEdited && !llm?.host_allowed ? llm?.host_reason ?? null : null);
+              }}>{providers[id]}</button>
+          ))}
+        </div>
+
+        {subscription ? <>
+          <SubscriptionAccess provider={subscription} access={access} disabled={llmBusy || llmTesting} />
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>模型名称（选填）</span>
+            <input value={models[subscription]} disabled={llmBusy} maxLength={88}
+              placeholder={subscription === "chatgpt" ? "默认使用 Codex 推荐的 GPT 模型" : "默认使用 Gemini Helium"}
+              onChange={e => {
+                setModels({ ...models, [subscription]: e.target.value });
+                setLlmNotice(null);
+                setLlmError(null);
+              }} />
+          </label>
+          <p className={styles.fineprint}>测试只发送一句短消息，会使用订阅额度。启用后，对话和相关项目内容会发给所选服务。原 API 配置会保留。</p>
+        </> : provider === "builtin" ? (
+          <p className={styles.note}>在本机回答课程和使用问题，停用模型编配与写谱。保留 API 配置和客户端登录。</p>
+        ) : <>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>服务地址</span>
+            <input value={baseUrl} disabled={llmBusy} onChange={(e) => {
+              setBaseUrl(e.target.value);
               setLlmNotice(null);
               setLlmError(null);
             }}
-            placeholder={canReuseKey ? "同一服务可留空沿用密钥" : "粘贴服务商提供的 API 密钥"} />
-        </label>
+              placeholder="https://truemaas.com/v1" />
+          </label>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>模型名称</span>
+            <input value={model} disabled={llmBusy} onChange={(e) => {
+              setModel(e.target.value);
+              setLlmNotice(null);
+              setLlmError(null);
+            }} placeholder="填写服务商提供的模型名称" />
+          </label>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>
+              API 密钥 {canReuseKey && llm && <span className={styles.masked}>已保存 · {llm.key_masked}</span>}
+            </span>
+            <input type="password" disabled={llmBusy} value={apiKey}
+              onBlur={() => { if (llm?.provider === "api" && apiKey.trim()) void saveLlm(true); }}
+              onChange={(e) => {
+                setApiKey(e.target.value);
+                setLlmNotice(null);
+                setLlmError(null);
+              }}
+              placeholder={canReuseKey ? "同一服务可留空沿用密钥" : "粘贴服务商提供的 API 密钥"} />
+          </label>
+          <p className={styles.fineprint}>{llm?.has_key && !canReuseKey
+            ? "更换服务后需填写新密钥，保存时会清除旧密钥。"
+            : (llm?.provider === "api" ? "移开光标后自动保存密钥。" : "") + "保存完整配置后自动测试，可能消耗少量 API 额度。"}</p>
+        </>}
 
         {llmError && <p className={styles.errorNote} role="alert">{llmError}</p>}
-
-        <p className={styles.fineprint}>{llm?.has_key && !canReuseKey
-          ? "更换服务后需填写新密钥，保存时会清除旧密钥。"
-          : "移开光标后自动保存密钥。配置完整后会自动测试，可能消耗少量 API 额度。"}</p>
-
         <div className={`${styles.cardFoot} ${styles.llmFoot}`}>
           <span role="status" className={styles.saveStatus}>
-            {llmLoading ? "正在读取…" : llmSaving ? "保存中…" : llmEdited ? "尚未保存"
-              : llmNotice || (llm?.ready ? "已保存" : llm ? "待配置" : "配置状态未知")}
+            {llmLoading ? "正在读取…" : llmSaving ? subscription ? "正在测试…" : "保存中…"
+              : llmEdited ? subscription && !canConnect ? "等待连接" : "尚未保存"
+              : llmNotice || (llm?.ready || provider === "builtin" ? "已启用" : llm ? "待配置" : "配置状态未知")}
           </span>
           <div className={styles.llmActions}>
-            <Button onClick={() => llm && void testLlm(llm)}
-              disabled={llmBusy || llmTesting || !!llmEdited || !llm?.ready}>
-              {llmTesting && !llmEdited ? "测试中…" : lastTest || (testError && !llmEdited) ? "重新测试" : "测试连接"}
-            </Button>
-            <Button variant={llmEdited ? "primary" : "ghost"}
-              onClick={() => void saveLlm()} disabled={llmBusy || !llmEdited}>保存配置</Button>
+            {(provider === "api" || (subscription && !llmEdited)) &&
+              <Button onClick={() => llm && void testLlm(llm)}
+                disabled={llmBusy || llmTesting || !!llmEdited || !llm?.ready || !canConnect}>
+                {llmTesting && !llmEdited ? "测试中…" : lastTest || (testError && !llmEdited) ? "重新测试" : "测试连接"}
+              </Button>}
+            {(provider === "api" || llmEdited) && <Button variant={llmEdited ? "primary" : "ghost"}
+              onClick={() => void saveLlm()} disabled={llmBusy || !llmEdited || !canConnect}>
+              {subscription ? "测试并启用" : provider === "builtin" ? "使用内置问答" : "保存配置"}
+            </Button>}
           </div>
         </div>
-        {llm?.ready && !llmEdited && !llmSaving && (
+        {llm?.ready && !llmEdited && !llmSaving && canConnect && (
           <div className={styles.testResult} role="status" aria-live="polite" aria-atomic="true">
             <div className={styles.testSummary}>
               <span className={`${styles.dot} ${llmTesting ? styles.testing

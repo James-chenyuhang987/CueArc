@@ -187,6 +187,7 @@ interface AppState {
   clearAgent: () => void;
   /** null 使用内置课程。切换模型时保留可见记录，只向当前模型发送切换后的对话。 */
   agentModelRevision: string | null;
+  agentProvider: LLMStatus["provider"];
   agentHistoryStart: number;
   refreshAgentConfig: (saved?: LLMStatus) => Promise<void>;
 
@@ -291,6 +292,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   agentBusy: false,
   agentError: "",
   agentModelRevision: null,
+  agentProvider: "builtin",
   agentHistoryStart: 0,
   refreshAgentConfig: async (saved) => {
     if (staticSite) return;
@@ -303,6 +305,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const history = s.agentBusy ? s.agentMessages.slice(0, -1) : s.agentMessages;
     set({
       agentModelRevision: revision, agentHistoryStart: history.length, agentMessages: history,
+      agentProvider: status?.ready ? status.provider : "builtin",
       agentBusy: false, agentError: saved ? "" : s.agentError,
     });
   },

@@ -1,10 +1,4 @@
-"""BYOK 语言模型接入：用户自带 key，用来生成音乐构型的结构化数据。
-
-只做 **OpenAI 兼容层 + 自定义 base_url** 这一条路径。查证结果：DeepSeek、智谱、
-Kimi、OpenRouter、Ollama、OpenAI 本身都有官方兼容端点，换 base_url 即用，覆盖八成
-以上常见 provider。Anthropic 的兼容层官方自称「仅测试、非生产可用」，response_format
-和 tools.strict 都会被忽略 —— 用 Claude 时拿不到严格 JSON 保证，只能靠提示词内嵌
-schema + 校验重试兜底，这是已知取舍。
+"""语言模型接入。订阅使用本机官方客户端，API 密钥使用已允许的服务地址。
 
 使用 httpx 调用兼容接口。TrueMaaS 使用 Responses API，其余服务使用 Chat Completions。
 
@@ -27,6 +21,7 @@ import re
 import tempfile
 import time
 from collections import deque
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
@@ -34,8 +29,10 @@ from urllib.parse import urlparse
 import httpx
 
 try:
+    from . import subscriptions
     from .config import LLM_CONFIG_PATH
-except Exception:
+except ImportError:
+    import subscriptions
     from config import LLM_CONFIG_PATH
 
 logger = logging.getLogger(__name__)
@@ -65,6 +62,7 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 REQUEST_TIMEOUT = 90.0
 PROBE_TIMEOUT = 20.0
+SUBSCRIPTION_PROBE_TIMEOUT = 60.0
 # 测试结果只保留在本次运行中，配置文件变更后即失效。
 _last_probe: tuple[str, dict] | None = None
 MAX_JSON_RETRIES = 2
@@ -83,6 +81,8 @@ class LLMError(RuntimeError):
 
 def _default_config() -> dict:
     return {
+        "provider": "api",
+        "subscription_models": {p: "" for p in subscriptions.CLIENTS},
         "base_url": "",
         "model": "",
         "api_key": "",
@@ -102,6 +102,14 @@ def load_config() -> dict:
     merged = _default_config()
     if not isinstance(cfg, dict):
         return merged
+    # 缺省值兼容旧版。遇到未知接入方式时停用，不能自动改用存量密钥。
+    provider = cfg.get("provider", "api")
+    merged["provider"] = provider if provider in ("api", *subscriptions.CLIENTS) else "builtin"
+    models = cfg.get("subscription_models")
+    if isinstance(models, dict):
+        for name in subscriptions.CLIENTS:
+            if isinstance(models.get(name), str):
+                merged["subscription_models"][name] = models[name]
     for name in ("base_url", "model", "api_key"):
         if isinstance(cfg.get(name), str):
             merged[name] = cfg[name]
@@ -114,11 +122,22 @@ def load_config() -> dict:
 def save_config(**fields) -> dict:
     """只有同一协议、主机和端口可以沿用密钥。显式传入 None 可清除密钥。"""
     cfg = load_config()
+    provider = fields.get("provider", "api")
+    if provider not in ("api", "builtin", *subscriptions.CLIENTS):
+        raise LLMError("不支持的模型接入方式。")
+    cfg["provider"] = provider
+    if provider in subscriptions.CLIENTS:
+        model = fields.get("subscription_model", "").strip()
+        subscriptions.validate_model(provider, model)
+        cfg["subscription_models"][provider] = model
+    if provider != "api":
+        # 订阅与内置问答只切换接入方式，不改动原 API 配置。
+        fields = {}
     old_origin = _service_origin(cfg["base_url"])
     for k in ("base_url", "model"):
         if fields.get(k) is not None:
             cfg[k] = str(fields[k]).strip()
-    if old_origin is None or old_origin != _service_origin(cfg["base_url"]):
+    if provider == "api" and (old_origin is None or old_origin != _service_origin(cfg["base_url"])):
         cfg["api_key"] = ""
     if "api_key" in fields:
         v = fields["api_key"]
@@ -163,8 +182,14 @@ def public_status() -> dict:
     """给「设置」页看的状态。**绝不包含明文 key。**"""
     cfg = load_config()
     host_ok, host_reason = (True, "") if not cfg["base_url"] else _check_host(cfg["base_url"])
+    provider = cfg["provider"]
+    ready = provider == "api" and bool(cfg["api_key"] and cfg["base_url"] and cfg["model"] and host_ok)
+    if provider in subscriptions.CLIENTS:
+        ready = subscriptions.available(provider)
     revision = config_revision()
     return {
+        "provider": provider,
+        "subscription_models": cfg["subscription_models"],
         "revision": revision,
         "last_test": _last_probe[1] if _last_probe and _last_probe[0] == revision else None,
         "has_key": bool(cfg["api_key"]),
@@ -173,7 +198,7 @@ def public_status() -> dict:
         "model": cfg["model"],
         "host_allowed": host_ok,
         "host_reason": host_reason,
-        "ready": bool(cfg["api_key"] and cfg["base_url"] and cfg["model"] and host_ok),
+        "ready": ready,
         "allowed_hosts": sorted(ALLOWED_HOSTS | set(cfg.get("extra_allowed_hosts") or [])),
     }
 
@@ -255,13 +280,15 @@ def _extract_json(text: str) -> dict:
     raise ValueError("模型输出里找不到 JSON")
 
 
-def _prepare_call() -> tuple[dict, str]:
-    """校验配置、限流并选择服务端点。
-
-    每条 LLM 通路都必须走这里，尤其是 `_check_host` 和 `_check_rate_limit`：
-    绕过前者等于把用户的 key 发给任意主机，绕过后者等于给白嫖开一扇窗。
-    """
-    cfg = load_config()
+def _prepare_call(candidate: dict | None = None) -> tuple[dict, str]:
+    """订阅只传接入方式和模型名。HTTP 请求必须验证主机。两条通路共用限流。"""
+    cfg = candidate or load_config()
+    provider = cfg["provider"]
+    if provider in subscriptions.CLIENTS:
+        _check_rate_limit()
+        return {"provider": provider, "model": cfg["subscription_models"][provider]}, ""
+    if provider != "api":
+        raise LLMError("当前使用内置问答，请先连接语言模型。")
     if not cfg["api_key"]:
         raise LLMError("还没有配置语言模型的 API key。")
     if not cfg["base_url"] or not cfg["model"]:
@@ -378,8 +405,20 @@ async def _truemaas_response(client: httpx.AsyncClient, cfg: dict, messages: lis
         return _responses_text(json.loads(buffer), [])
 
 
-async def _request_text(client: httpx.AsyncClient, cfg: dict, url: str, messages: list[dict],
+def _client(url: str, timeout: float):
+    return httpx.AsyncClient(timeout=timeout, follow_redirects=False) if url else nullcontext()
+
+
+async def _request_text(client: httpx.AsyncClient | None, cfg: dict, url: str, messages: list[dict],
                         temperature: float, max_tokens: int, *, json_mode: bool = False) -> str:
+    if cfg["provider"] in subscriptions.CLIENTS:
+        try:
+            return await subscriptions.complete(cfg["provider"], cfg["model"], messages,
+                                                json_mode=json_mode, max_tokens=max_tokens,
+                                                timeout=REQUEST_TIMEOUT)
+        except subscriptions.SubscriptionError as exc:
+            raise LLMError(str(exc)) from None
+    assert client is not None
     if url == TRUEMAAS_RESPONSES_URL:
         return await _truemaas_response(client, cfg, messages, max_tokens, json_mode)
 
@@ -410,21 +449,24 @@ def _probe_http_message(code: int) -> str:
     return f"{hint}（HTTP {code}）"
 
 
-async def test_connection() -> dict:
+async def test_connection(candidate: dict | None = None) -> dict:
     """用已保存的配置做一次独立短对话，复用正常对话的白名单、限流和协议。"""
     global _last_probe
     revision = config_revision()
-    cfg, url = _prepare_call()
+    cfg, url = _prepare_call(candidate)
+    timeout = PROBE_TIMEOUT if url else SUBSCRIPTION_PROBE_TIMEOUT
     started = time.monotonic()
     error = ""
     try:
-        async with httpx.AsyncClient(timeout=PROBE_TIMEOUT, follow_redirects=False) as client:
+        async with _client(url, timeout) as client:
             text = await asyncio.wait_for(
                 _request_text(client, cfg, url, [{"role": "user", "content": "Reply only with OK."}],
                               temperature=0.4, max_tokens=128),
-                timeout=PROBE_TIMEOUT,
+                timeout=timeout,
             )
-            if not text.strip():
+            if not url and text.strip().rstrip(".。").upper() != "OK":
+                error = "订阅模型未按要求回复，请检查模型名称或重试。"
+            elif not text.strip():
                 error = "模型返回了空回复，请检查模型名称或重试。"
     except (asyncio.TimeoutError, httpx.TimeoutException):
         error = "连接超时，请检查网络或稍后重试。"
@@ -443,9 +485,24 @@ async def test_connection() -> dict:
         "latency_ms": round((time.monotonic() - started) * 1000),
         "checked_at": int(time.time()),
     }
-    if revision == config_revision():
+    if candidate is None and revision == config_revision():
         _last_probe = (revision, result)
     return result
+
+
+async def connect_subscription(provider: subscriptions.Provider, model: str) -> dict:
+    """先用固定短句测试候选模型，失败或其他窗口已修改时保留原配置。"""
+    global _last_probe
+    subscriptions.validate_model(provider, model)
+    revision = config_revision()
+    result = await test_connection({"provider": provider, "subscription_models": {provider: model}})
+    if revision != config_revision():
+        raise LLMError("配置已更改，请重新打开设置。")
+    if not result["ok"]:
+        raise LLMError(result["message"])
+    save_config(provider=provider, subscription_model=model)
+    _last_probe = (config_revision(), result)
+    return public_status()
 
 
 async def chat_text(messages: list[dict], *, temperature: float = 0.4,
@@ -457,7 +514,7 @@ async def chat_text(messages: list[dict], *, temperature: float = 0.4,
     """
     cfg, url = _prepare_call()
 
-    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
+    async with _client(url, REQUEST_TIMEOUT) as client:
         try:
             return await _request_text(client, cfg, url, messages, temperature, max_tokens)
         except httpx.HTTPStatusError as e:
@@ -490,12 +547,17 @@ async def chat_json(system: str, user: str, *, temperature: float = 0.35,
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     last_err = ""
 
-    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
+    async with _client(url, REQUEST_TIMEOUT) as client:
         for attempt in range(MAX_JSON_RETRIES + 1):
+            if attempt and not url:
+                _check_rate_limit()
             try:
                 content = await _request_text(client, cfg, url, messages, temperature,
                                               max_tokens, json_mode=True)
-                return _extract_json(content)
+                value = _extract_json(content)
+                if not isinstance(value, dict):
+                    raise ValueError("模型未返回 JSON 对象")
+                return value
             except httpx.HTTPStatusError as e:
                 body = _scrub(e.response.text[:300], cfg["api_key"])
                 last_err = f"HTTP {e.response.status_code}: {body}"
