@@ -4,6 +4,7 @@ import {
   tapTime, type CalibrationResult,
 } from "../../lib/teaching/latency";
 import { Button } from "../Button/Button";
+import { useVolumeStore } from "../../lib/volume";
 import styles from "./LatencyCalibration.module.css";
 
 /**
@@ -18,6 +19,7 @@ import styles from "./LatencyCalibration.module.css";
 const UNRELIABLE_SPREAD_MS = 60;
 
 export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
+  const { level, muted, setVolume } = useVolumeStore();
   const [saved, setSaved] = useState(readLatencyMs);
   const [manual, setManual] = useState(() => String(saved ?? 0));
   const manualValid = !!manual.trim() && Number.isInteger(Number(manual)) && Math.abs(Number(manual)) <= MAX_LATENCY_MS;
@@ -174,9 +176,10 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
         </div>
       ) : (
         <div className={styles.actions}>
-          <Button variant="primary" onClick={start} disabled={starting}>
+          {muted ? <Button onClick={() => setVolume(level)}>取消静音（{level}%）</Button>
+          : <Button variant="primary" onClick={start} disabled={starting}>
             {starting ? "正在启动…" : saved === null ? "开始校准" : "重新校准"}
-          </Button>
+          </Button>}
         </div>
       )}
 

@@ -25,6 +25,12 @@ function key(ctx: AudioContext, at: number, midi: number, volume: number, length
   }
 }
 
+/** 设置页试听与课程示范使用相同的钢琴音色和输出路径。 */
+export function playVolumeSample(ctx: AudioContext) {
+  const start = ctx.currentTime + .03;
+  [60, 64, 67, 72].forEach((note, i) => key(ctx, start + i * .32, note, .14, i === 3 ? .7 : .43));
+}
+
 export function pianoBeat(ctx: AudioContext, at: number, lesson: Lesson, meter: Meter,
   beat: number, seconds: number, lastBar = false) {
   const bar = Math.floor(beat / meter);

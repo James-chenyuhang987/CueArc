@@ -137,6 +137,29 @@
   grid-column: 1 / -1;
 }
 
+.volumeHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.volumeHeading output {
+  font: 500 20px/1.2 var(--font-mono);
+  color: var(--accent);
+}
+.volumeSlider {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.card[data-topic="volume"] .pluginToggle { align-self: center; }
+
 /* 标题和说明是一组，它们之间的距离必须比它们到正文的距离小，否则说明会读成
    下一段内容的引子。所以单独包一层、内部只留 6px。 */
 .cardHead {

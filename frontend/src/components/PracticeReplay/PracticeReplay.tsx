@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { bindMediaVolume } from "../../lib/volume";
 import { clearPracticeVideo, usePracticeVideo, type PracticeClip } from "../../lib/camera/practiceVideo";
 import { Button } from "../Button/Button";
 import styles from "./PracticeReplay.module.css";
@@ -12,9 +13,11 @@ function Player({ clip, close }: { clip: PracticeClip; close: () => void }) {
   useEffect(() => {
     const modal = dialog.current!, player = video.current!;
     const url = URL.createObjectURL(clip.video);
+    const unbind = bindMediaVolume(player);
     player.src = url;
     modal.showModal();
     return () => {
+      unbind();
       player.pause();
       player.removeAttribute("src");
       player.load();

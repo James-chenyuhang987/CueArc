@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { bindMediaVolume } from "../../lib/volume";
 import { canSwapFilm, filmBuffered, filmCue, filmPlayback, lessonFilm, type DemoFrame, type FilmCue, type LessonFilm } from "../../lib/teaching/lessonVideos";
 import type { Lesson } from "../../lib/teaching/curriculum";
 import type { Meter } from "../../lib/teaching/patterns";
@@ -24,8 +25,10 @@ function LocalPlayer({ file }: { file: File }) {
     if (!player) return;
     setFailed(false);
     const url = URL.createObjectURL(file);
+    const unbind = bindMediaVolume(player);
     player.src = url;
     return () => {
+      unbind();
       player.pause();
       player.removeAttribute("src");
       URL.revokeObjectURL(url);

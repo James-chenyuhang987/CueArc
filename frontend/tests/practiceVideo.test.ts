@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { practiceInput, resetPracticeInput } from "../src/lib/practiceAudio";
+import { useVolumeStore } from "../src/lib/volume";
 import { beginPracticeVideo, clearPracticeVideo, usePracticeVideo } from "../src/lib/camera/practiceVideo";
 
 const state = usePracticeVideo.getState;
@@ -91,6 +92,10 @@ test("无视频轨、编码失败或空片段时不显示旧录像", () => {
 
 function musicGraph() {
   class Output {
+    gain = {
+      value: 1, cancelScheduledValues() {}, setValueAtTime() {},
+      linearRampToValueAtTime(value: number) { this.value = value; },
+    };
     connections = new Set<Output>();
     connect(node: Output) { this.connections.add(node); return node; }
     disconnect(node?: Output) { if (node) this.connections.delete(node); else this.connections.clear(); }
@@ -100,6 +105,7 @@ function musicGraph() {
   const speakers = new Output();
   const destination = Object.assign(new Output(), { stream: { getAudioTracks: () => [music] } });
   const context = {
+    addEventListener() {},
     outputLatency: .078, destination: speakers, createGain: () => new Output(),
     createDelay: () => delay, createMediaStreamDestination: () => destination,
   } as unknown as AudioContext;
@@ -107,16 +113,22 @@ function musicGraph() {
   return { context, music, input, delay, speakers, destination };
 }
 
-test("同一条伴奏分别送往扬声器和录像，只有录像补偿输出延迟，暂停和重播不换轨", () => {
+test("同一条伴奏分别送往扬声器和录像，静音不影响录像，暂停和重播不换轨", t => {
   const { context, music, input, delay, speakers, destination } = musicGraph();
   const initial = input();
   const [mix] = initial.connections;
   const run = beginPracticeVideo("关卡", track, { context });
   const encoder = Encoder.last;
   assert.deepEqual(encoder.stream.tracks, [track, music]);
-  assert.deepEqual([...mix.connections], [speakers, delay]);
+  const [volume] = mix.connections;
+  assert.deepEqual([...mix.connections], [volume, delay]);
+  assert.deepEqual([...volume.connections], [speakers]);
   assert.equal(delay.delayTime.value, .078);
   assert.ok(delay.connections.has(destination));
+  t.after(() => useVolumeStore.setState({ muted: false }));
+  useVolumeStore.setState({ muted: true });
+  assert.equal(volume.gain.value, 0);
+  assert.equal(mix.gain.value, 1);
   run.pause();
   resetPracticeInput(context);
   assert.equal(initial.connections.size, 0);
@@ -127,7 +139,7 @@ test("同一条伴奏分别送往扬声器和录像，只有录像补偿输出�
   encoder.flush("music");
   assert.equal(state().clip?.audioUnavailable, false);
   assert.equal(music.readyState, "ended");
-  assert.deepEqual([...mix.connections], [speakers]);
+  assert.deepEqual([...mix.connections], [volume]);
   assert.equal(track.readyState, "live");
 });
 
@@ -136,7 +148,7 @@ test("回看沿用本轮的音画校准，正负补偿只作用于录像且不�
     const { context, delay, speakers, input } = musicGraph();
     const run = beginPracticeVideo("跟练", track, { context, calibrationMs });
     const [mix] = input().connections;
-    assert.ok(mix.connections.has(speakers));
+    assert.ok([...mix.connections].some(node => node.connections.has(speakers)));
     assert.ok(Math.abs(delay.delayTime.value - expected) < 1e-6);
     run.cancel();
   }

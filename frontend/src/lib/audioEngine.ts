@@ -2,9 +2,10 @@
  * 移植自 legacy/js/audio-engine.js，扩展了多轨 solo 预览和"统一起播时钟"
  * （浏览页"播放全部"要用），并加入按 track 查询当前播放位置的能力
  * （波形组件画播放头要用）。核心 Web Audio 图结构不变：
- * source -> gain -> panner -> mixGain -> masterGain -> 移调 -> destination。
+ * source -> gain -> panner -> mixGain -> masterGain -> 移调 -> 播放音量 -> destination。
  */
 import { VOLUME_TIME_CONSTANT } from "./gestureConstants";
+import { playbackOutput } from "./volume";
 import { looksLikeWav } from "./wavDecode";
 import { PlaybackClock, RATE_GLIDE_SECONDS } from "./playbackClock";
 import { outputLatency } from "./teaching/metronome";
@@ -84,6 +85,7 @@ export class AudioEngine {
   private async attachPitchShifter(): Promise<void> {
     const ctx = this.ctx!;
     const master = this.masterGain!;
+    const output = playbackOutput(ctx);
     try {
       const url = new URL("./pitchShifter.worklet.js", import.meta.url);
       await ctx.audioWorklet.addModule(url);
@@ -91,11 +93,11 @@ export class AudioEngine {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
       master.connect(this.pitchNode);
-      this.pitchNode.connect(ctx.destination);
+      this.pitchNode.connect(output);
     } catch (e) {
       console.warn("移调节点没装上，变速时音高会跟着变", e);
       this.pitchNode = null;
-      master.connect(ctx.destination);
+      master.connect(output);
     }
   }
 

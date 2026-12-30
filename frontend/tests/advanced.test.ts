@@ -96,7 +96,7 @@ test("the backing plays a bass on each intended landing and leaves the fermata a
     gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
     frequency: { value: 0 }, connect() { return this; }, start(t: number) { attacks.push(t); }, stop() {},
   };
-  const ctx = { createOscillator: () => node, createGain: () => node } as unknown as AudioContext;
+  const ctx = { createOscillator: () => node, createGain: () => node, addEventListener() {} } as unknown as AudioContext;
   for (const { study: s, hands } of ADVANCED_LESSONS) {
     const strong = [], silent = [];
     for (let i = 0; i < s.pulses; i++) {

@@ -139,6 +139,7 @@ test("the audio voice enters after the gesture, follows the lifted left hand, th
   };
   const audio = {
     currentTime: 0,
+    addEventListener() {},
     createOscillator() { return node; },
     createPeriodicWave() {},
     createGain() {

@@ -1,4 +1,6 @@
-/** The speakers and the recorder hear the same mix. Each player owns its context. */
+import { playbackOutput } from "./volume";
+
+/** The recorder taps the mix before the listener's volume control. */
 const outputs = new WeakMap<AudioContext, GainNode>();
 const inputs = new WeakMap<AudioContext, GainNode>();
 
@@ -6,7 +8,7 @@ function practiceOutput(ctx: AudioContext) {
   let output = outputs.get(ctx);
   if (!output) {
     output = ctx.createGain();
-    output.connect(ctx.destination);
+    output.connect(playbackOutput(ctx));
     outputs.set(ctx, output);
   }
   return output;

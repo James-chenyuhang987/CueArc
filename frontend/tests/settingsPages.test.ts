@@ -6,12 +6,13 @@ import { useAppStore } from "../src/state/store";
 test("each setting is reachable once at both widths, with desktop services excluded on the web", () => {
   for (const web of [false, true]) {
     const topics = web
-      ? ["theme", "trail", "conduct", "latency", "plugins", "storage"]
-      : ["device", "updates", "theme", "trail", "conduct", "latency", "plugins",
+      ? ["theme", "trail", "volume", "conduct", "latency", "plugins", "storage"]
+      : ["device", "updates", "theme", "trail", "volume", "conduct", "latency", "plugins",
          "language", "weights", "composer", "sound", "system"];
     for (const compact of [false, true]) {
       const pages = settingsPages(web, compact);
       assert.deepEqual(pages.flatMap(page => page.topics), topics);
+      assert.deepEqual(pages.find(page => page.title === "声音")?.topics, ["volume"]);
       assert.ok(pages.every(page => page.topics.length <= (compact ? 1 : 2)));
       assert.equal(new Set(pages.map(page => page.title)).size, pages.length);
     }

@@ -44,6 +44,7 @@ test("saving and clearing calibration report blocked browser storage", (t) => {
 
 test("calibration disregards duplicate and out-of-range taps before estimating offset", async (t) => {
   class AudioStub {
+    addEventListener() {}
     currentTime = 0;
     outputLatency = 0.02;
     state = "running";

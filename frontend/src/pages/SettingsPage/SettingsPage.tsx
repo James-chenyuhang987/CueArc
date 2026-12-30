@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { settingsPages, type SettingsPageSpec, type SettingsTopic } from "../../lib/settingsPages";
 import { Button } from "../../components/Button/Button";
 import { TrailPicker } from "../../components/MeteorTrail/MeteorTrail";
+import { VolumeSettings } from "./VolumeSettings";
 import { LatencyCalibration } from "../../components/LatencyCalibration/LatencyCalibration";
 import { api, ApiError, type LokrOption, type LLMStatus, type ScoreStatus } from "../../lib/api";
 import { useGenerationHealth } from "../../lib/useGenerationHealth";
@@ -204,6 +205,10 @@ export function SettingsPage() {
       </Card>
       <Card topic="trail" title="挥拍尾焰" note="教学、游戏和演奏使用同一款尾焰。">
         <TrailPicker />
+      </Card>
+
+      <Card topic="volume" title="声音" wide>
+        <VolumeSettings />
       </Card>
 
       {staticSite ? <Card topic="conduct" title="指挥方式" note="用摄像头单手或双手指挥，画面在本机处理。">
