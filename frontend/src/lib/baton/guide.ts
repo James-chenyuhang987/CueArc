@@ -1,5 +1,5 @@
 import { lessonPointAt } from "../teaching/wristPatterns";
-import { targetEnd, targetIndex, type BatonChart, type Target } from "./chart";
+import { holdEnd, targetEnd, targetIndex, type BatonChart, type Target } from "./chart";
 import { clamp01, strokePower } from "./motion";
 
 // 约 45° 手腕转动覆盖示范区。下行动画按半个余弦走，峰值角速度为转角 × π / (2 × 时长)。
@@ -22,6 +22,19 @@ export function countDown(chart: BatonChart, ms: number) {
 
 const ease = (n: number) => .5 - .5 * Math.cos(Math.PI * n);
 
+export function batonCue(chart: BatonChart, ms: number, i = targetIndex(chart,ms)) {
+  const t = chart.targets[i], next = chart.targets[i+1];
+  const period = 60000 / chart.bpm;
+  const span = targetEnd(chart,i) - t.at;
+  const progress = clamp01((ms - t.at) / span);
+  const resume = t.hold && next && ms >= holdEnd(chart,i);
+  const prepare = ms < 0 || resume || (!t.hold && next?.prepare && next.at - ms < period * .55);
+  const instruction = ms < -period ? "听预备拍" : prepare ? "提腕预备" :
+    t.hold && progress > .24 ? "稳住棒尖" : t.cue;
+  const destination = next && (resume || (!t.hold && progress > .52)) ? next : t;
+  return { instruction, destination, progress };
+}
+
 /** 指挥者视角，y 向上。分解动作、播放示范和计分时的引导共用一条时间线。 */
 export function batonPointAt(chart: BatonChart, ms: number) {
   const i = targetIndex(chart,ms);
@@ -36,7 +49,7 @@ export function batonPointAt(chart: BatonChart, ms: number) {
   const u = clamp01((ms-t.at)/span);
   if (!next) return t.hold ? start : { x: start.x, y: start.y + .19 * ease(Math.min(1,u * 2)) };
 
-  const wait = t.hold === "sustain" ? 1 - period/span : t.hold === "end" ? .61 : 0;
+  const wait = (holdEnd(chart,i) - t.at) / span;
   const progress = clamp01((u-wait)/(1-wait));
   const peak = next.touch === "short" ? .81 : next.touch === "long" ? .42 : .56;
   const v = progress < peak ? .5 * progress / peak : .5 + .5 * (progress-peak) / (1-peak);

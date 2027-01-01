@@ -63,7 +63,9 @@
   touch-action: manipulation;
 }
 
-.tapPad:active {
+div.tapPad { cursor: default; border-style: solid; }
+
+button.tapPad:active {
   border-style: solid;
   border-color: var(--ink-55);
 }

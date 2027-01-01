@@ -1,8 +1,7 @@
 import { OrchestraScene } from "../OrchestraScene/OrchestraScene";
 import { useMemo } from "react";
 import { targetEnd, targetIndex, type BatonChart } from "../../lib/baton/chart";
-import { batonPointAt, countDown } from "../../lib/baton/guide";
-import { clamp01 } from "../../lib/baton/motion";
+import { batonCue, batonPointAt, countDown } from "../../lib/baton/guide";
 import { LiveBaton, Rod } from "./LiveBaton";
 import styles from "./BatonRunner.module.css";
 
@@ -12,15 +11,11 @@ export function BatonGuide({ chart, ms, live, paused, cue }: {
   chart: BatonChart; ms: number; live: boolean; paused: boolean; cue?: number;
 }) {
   const i = targetIndex(chart,ms);
-  const { targets, bpm } = chart;
+  const { targets } = chart;
   const t = targets[i], next = targets[i+1];
-  const span = targetEnd(chart,i) - t.at;
-  const period = 60000 / bpm;
-  const progress = clamp01((ms - t.at) / span);
+  const { instruction, destination, progress } = batonCue(chart,ms,i);
   const countIn = ms < 0;
-  const prepare = countIn || next?.prepare && (targetEnd(chart,i) - ms < period*.55);
   const waiting = countDown(chart,ms);
-  const destination = next && progress > .52 && !t.hold ? next : t;
   const path = useMemo(() => {
     const first = targets.findIndex(b => b.bar === t.bar);
     const beats = targets.filter(b => b.bar === t.bar);
@@ -35,7 +30,6 @@ export function BatonGuide({ chart, ms, live, paused, cue }: {
     return { dots, line, first };
   },[chart,t.bar]);
   const arc = screen(batonPointAt(chart,ms));
-  const instruction = prepare ? "提腕预备" : t.hold && progress > .24 ? "稳住棒尖" : t.cue;
   const nextCue = !next ? "停稳 · 听余音" :
     (next.bar !== t.bar ? next.signature !== t.signature ? next.signature + " · " : "新小节 · " : "") + next.cue;
   return <div className={styles.guide}>
@@ -58,7 +52,7 @@ export function BatonGuide({ chart, ms, live, paused, cue }: {
         </g>)}
         <Rod x={arc.x} y={arc.y} />
       </svg>
-      {live && <LiveBaton />}
+      {live && <LiveBaton paused={paused} />}
       {paused && <span className={styles.pause}>已暂停</span>}
     </div>
     <div className={styles.cue}>

@@ -52,11 +52,29 @@ function isDebugConduct(): boolean {
 
 export function App() {
   const activePage = useAppStore((s) => s.activePage);
-  const Page = PAGES[activePage];
+  // 设备链接只在练习停止时出现。连接期间保留选曲、速度、分解进度和复盘，
+  // 不保留摄像头或演奏页面，也不把动作和成绩写入历史栈。
+  const behind = useAppStore(s => s.settingsPractice);
+  const shown = behind ?? activePage;
+  const Page = PAGES[shown];
   const fixed = activePage === "home" || activePage === "settings";
   const main = useRef<HTMLElement>(null);
   // 切换制作步骤时，上一页滚动到的段落不应把下一页的操作挤出视野。
-  useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [activePage]);
+  const practiceScroll = useRef<{ page: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const node = main.current;
+    if (!node) return;
+    if (behind) { node.scrollTo(0,0); return; }
+    const saved = practiceScroll.current;
+    node.scrollTo(0, saved?.page === activePage ? saved.top : 0);
+    practiceScroll.current = null;
+    // 在 React 隐藏原页面、滚动范围被缩短之前记住窄窗口中的位置。
+    return useAppStore.subscribe((to, from) => {
+      if (from.activePage === activePage && to.settingsPractice === activePage) {
+        practiceScroll.current = { page: activePage, top: node.scrollTop };
+      }
+    });
+  }, [activePage, behind]);
 
   // DEV 判断必须内联在这里，不能藏进 isDebugConduct()：Vite 会把 import.meta.env.DEV
   // 替换成字面量 false，整个分支才会被判成死代码、DebugConductPage 才摇得掉。
@@ -69,7 +87,10 @@ export function App() {
       <main ref={main} style={{ flex: 1, overflow: fixed ? "clip" : "auto", position: "relative", minWidth: 0 }}>
         <WaveBackdrop />
         <div style={{ position: "relative", zIndex: 1, height: fixed ? "100%" : undefined }}>
-          <Page key={activePage} />
+          {shown !== "settings" && <div style={{ display: behind ? "none" : "contents" }}>
+            <Page key={shown} />
+          </div>}
+          {activePage === "settings" && <SettingsPage />}
         </div>
       </main>
       {/* 常驻在这一层：切页时对话不能丢，而且它不属于左侧任何一个一级导航 */}

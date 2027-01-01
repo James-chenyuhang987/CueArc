@@ -19,7 +19,7 @@ export function BatonLink() {
   const state = useBaton();
   const go = useAppStore(s => s.openSettings);
   return <button type="button" className={styles.link} data-ready={ready(state)} title="打开指挥方式设置"
-    onClick={() => go("conduct")}>
+    onClick={() => go("conduct", { keepPractice: true })}>
     <i />右手指挥棒 · {ready(state) ? "已就绪" : state.status === "connected" ? "检查体感" : connectionText(state)} ↗
   </button>;
 }
@@ -100,9 +100,10 @@ export function BatonSettings() {
   useEffect(() => () => baton.stopVibration(), []);
   useEffect(() => {
     if (!test) return;
+    if (!connected || !s.vibration) { setTest(false); return; }
     const timer = setTimeout(() => setTest(false), 2100);
     return () => clearTimeout(timer);
-  }, [test]);
+  }, [test,connected,s.vibration]);
   return <section className={styles.panel} aria-label="右手柄连接与校准">
     <div className={styles.row}>
       <div className={styles.status} role="status" data-connected={connected}>
@@ -134,8 +135,9 @@ export function BatonSettings() {
         <input type="checkbox" role="switch" checked={s.vibration} onChange={e => baton.setVibration(e.target.checked)} />
         震动反馈
       </label>
-      <Button disabled={!connected || !s.vibration || test} onClick={() => { baton.vibrate("finish"); setTest(true); }}>
-        {test && s.rumble === "sent" ? "已发送" : "测试震动"}
+      <Button disabled={!connected || !s.vibration || s.rumble === "starting" || test}
+        onClick={() => setTest(baton.vibrate("finish",true))}>
+        {s.rumble === "starting" ? "准备震动…" : test && s.rumble === "sent" ? "已发送" : "测试震动"}
       </Button>
     </div>
     {connected && s.rumble === "unsupported" && s.vibration && <p className={styles.help}>暂时无法发送震动。体感可用时仍能正常判拍。</p>}

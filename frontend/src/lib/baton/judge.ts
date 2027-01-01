@@ -1,4 +1,4 @@
-import { dimensions, targetEnd, targetIndex, type BatonChart, type Dimension, type Target } from "./chart";
+import { dimensions, holdEnd, targetEnd, targetIndex, type BatonChart, type Dimension, type Target } from "./chart";
 import { clamp01, strokePower, type Stroke } from "./motion";
 
 export interface Mark {
@@ -19,7 +19,7 @@ export interface BatonReport {
   extra: number;
   best: number;
   typical: number;
-  marks: Mark[];
+  marks: (Mark & { extraOffsets: number[] })[];
   scores: Breakdown[];
   advice: string;
 }
@@ -50,6 +50,7 @@ interface Evidence {
   lift: number;
   holdMs: number;
   stillMs: number;
+  extraOffsets: number[];
 }
 
 /** 不存储原始轨迹。每拍只留一次已确认的下点和必要的预备、停稳证据。 */
@@ -65,7 +66,7 @@ export class BatonJudge {
   hits = 0;
 
   constructor(readonly chart: BatonChart) {
-    this.evidence = chart.targets.map(() => ({ lift: 0, holdMs: 0, stillMs: 0 }));
+    this.evidence = chart.targets.map(() => ({ lift: 0, holdMs: 0, stillMs: 0, extraOffsets: [] }));
   }
 
   /** 时间已换算到音频时钟。缺帧不能作为静止证据。 */
@@ -92,13 +93,14 @@ export class BatonJudge {
   private holdRange(i: number) {
     const { targets, bpm } = this.chart;
     const t = targets[i], period = 60000 / bpm;
-    const to = targetEnd(this.chart, i) - (i === targets.length - 1 ? 0 : period * (t.hold === "sustain" ? 1 : .39));
-    return { from: t.at + Math.min(210, period * .32), to };
+    return { from: t.at + Math.min(210, period * .32), to: holdEnd(this.chart,i) };
   }
 
   private record(mark: Mark) {
-    if (mark.grade === "extra") this.extra++;
-    else this.marks.push(mark);
+    if (mark.grade === "extra") {
+      this.extra++;
+      this.evidence[mark.index].extraOffsets.push(mark.offset!);
+    } else this.marks.push(mark);
     if (mark.stroke) {
       this.hits++;
       this.best = Math.max(this.best, ++this.combo);
@@ -214,7 +216,8 @@ export class BatonJudge {
       this.extra > this.marks.length * .08 ? "一次下点接一次回弹。请减少多挥，或调低灵敏度。" :
       Math.max(early,late) > this.hits * .4 ? (early > late ? "落棒偏早，回弹多留一点时间。" : "落棒偏晚，试着提前提腕。若始终偏晚，请检查音画延迟。") :
       weakest.score < 90 ? feedback[weakest.key] : "落点和动作都很稳定。试着减少对示范的依赖，听乐句继续挥棒。";
+    const marks = this.marks.map(m => ({ ...m, extraOffsets: this.evidence[m.index].extraOffsets.slice() }));
     return { total, hits: this.hits, perfect: this.hits - early - late, early, late, missed, extra: this.extra,
-      best: this.best, scores, marks: this.marks.slice(), typical, advice };
+      best: this.best, scores, marks, typical, advice };
   }
 }

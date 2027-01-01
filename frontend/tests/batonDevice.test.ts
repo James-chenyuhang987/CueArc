@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BatonDevice, deviceHint, ready } from "../src/lib/baton/device";
+import { BatonIntentSource } from "../src/lib/baton/source";
 import { BatonMotion, type Stroke } from "../src/lib/baton/motion";
 import { battery, isLeft, motionReport, NEUTRAL, rumbleBytes, switchProtocol, SwitchOutput,
   type Controller, type ControllerHid, type ReportEvent } from "../src/lib/baton/joyCon";
@@ -264,5 +265,115 @@ test("system haptics require an unambiguous device, report failure honestly and 
   client.vibrate("finish");
   client.disconnect();
   assert.equal(stops,1);
+  assert.equal(client.snapshot().rumble,"idle");
+});
+
+async function simulatedImu(t: import("node:test").TestContext) {
+  let time = 1000;
+  t.mock.method(performance, "now", () => time);
+  const d = new Fake(), client = new BatonDevice(() => d);
+  d.vendorId = 0x1234;
+  d.collections = [{usagePage:1,usage:5,inputReports:[{reportId:0x30}]}];
+  t.after(() => client.disconnect());
+  await client.connect();
+  function send(packet: ReportEvent, elapsed = 15, lag = 0) {
+    time += elapsed;
+    d.events.get("inputreport")!({...packet, timeStamp: time - lag});
+  }
+  function move(count: number, down = 0, right = 0) {
+    const packet = report(down);
+    for (let j = 0; j < 3; j++) packet.data.setInt16(20+j*12,right,true);
+    for (let i = 0; i < count; i++) send(packet);
+  }
+  return { client, send, move };
+}
+
+test("a 600 ms motion gap between watchdog checks cannot be bridged by the next packet", async t => {
+  const { client, send, move } = await simulatedImu(t);
+  move(64); move(7,1600); move(35); move(8,0,1400);
+  assert.ok(ready(client.snapshot()));
+  const source = new BatonIntentSource(client);
+  t.after(() => source.stop());
+  let frames = 0;
+  source.onSample(() => frames++);
+  await source.start();
+  move(8,1800);
+  send(report(),100);
+  assert.ok(frames > 0);
+  assert.equal(source.disconnected,false);
+  const before = frames;
+  // An empty report and a queued, obsolete packet must not refresh motion readiness.
+  send(report(0,0x21),190);
+  send(report(),235,230);
+  send(report(-1800),175);
+  assert.equal(source.disconnected,true);
+  assert.equal(frames,before);
+  assert.equal(client.hits,0);
+  assert.ok(ready(client.snapshot()), "new rounds may start once streaming resumes");
+  await source.start();
+  move(6);
+  assert.ok(frames > before);
+});
+
+test("duplicate and overlapping IMU reports cannot inflate signal diagnostics or change the latest reading", async t => {
+  const { client, send } = await simulatedImu(t);
+  send(report());
+  send(report(1000),10,10);
+  send(report(2000),10,25);
+  assert.equal(client.speed,0);
+  assert.equal(client.diagnostics()?.rate,3);
+  send(report(3000),1,15);
+  assert.equal(client.diagnostics()?.rate,5);
+});
+
+test("moving the baton in a hidden tab cannot complete grip calibration", async t => {
+  const { client, move } = await simulatedImu(t);
+  move(60);
+  assert.equal(client.snapshot().step,"down");
+  const saved = Object.getOwnPropertyDescriptor(globalThis,"document");
+  const page = {hidden:true};
+  Object.defineProperty(globalThis,"document",{configurable:true,value:page});
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis,"document",saved);
+    else Reflect.deleteProperty(globalThis,"document");
+  });
+  move(20,1600);
+  assert.equal(client.snapshot().step,"down");
+  page.hidden = false;
+  move(7,1600);
+  assert.equal(client.snapshot().step,"return");
+});
+
+test("do not pulse or display sent while the controller is still enabling vibration", async t => {
+  const d = new Fake(), client = new BatonDevice(() => d);
+  t.after(() => client.disconnect());
+  const opening = Promise.withResolvers<void>();
+  const send = d.sendReport.bind(d);
+  d.sendReport = (id,bytes) => {
+    const result = send(id,bytes);
+    if (id === 1 && bytes[9] === 0x03) opening.resolve();
+    return result;
+  };
+  const pending = client.connect();
+  await opening.promise;
+  assert.equal(client.snapshot().status,"connected");
+  client.vibrate("finish");
+  await pending;
+  assert.deepEqual(d.packets.map(([id]) => id),[1,1,1]);
+  assert.equal(client.snapshot().rumble,"idle");
+  client.vibrate("finish");
+  await Promise.resolve();
+  assert.equal(client.snapshot().rumble,"sent");
+  assert.equal(d.packets.at(-1)?.[0],16);
+  client.stopVibration();
+  const later = performance.now()+500;
+  t.mock.method(performance,"now",() => later);
+  const sending = Promise.withResolvers<void>();
+  d.sendReport = () => sending.promise;
+  assert.equal(client.vibrate("finish",true),true);
+  assert.equal(client.snapshot().rumble,"idle");
+  client.disconnect();
+  sending.resolve();
+  await Promise.resolve();
   assert.equal(client.snapshot().rumble,"idle");
 });

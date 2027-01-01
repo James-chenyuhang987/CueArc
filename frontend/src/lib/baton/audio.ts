@@ -7,7 +7,7 @@ import { ExpressionVoice } from "../teaching/expressionVoice";
 import { getLatencyMs } from "../teaching/latency";
 import { LessonPlayer } from "../teaching/lessonAudio";
 import { PiecePlayer } from "../teaching/piecePlayer";
-import { targetEnd, type BatonChart } from "./chart";
+import { holdEnd, type BatonChart } from "./chart";
 
 export type Accompaniment =
   | { level: ConductingLevel }
@@ -64,8 +64,7 @@ export class BatonAudio {
   hit(i: number, power: number) {
     const t = this.chart.targets[i];
     if (t.voice === "strings" || t.hold === "sustain") {
-      const period = 60000 / this.chart.bpm;
-      this.sounding = t.hold === "sustain" ? targetEnd(this.chart,i) - period :
+      this.sounding = t.hold === "sustain" ? holdEnd(this.chart,i) :
         this.chart.targets[i + (t.syncopated ? 2 : t.meter - 1)]?.at ?? this.chart.duration;
       this.volume = .26 + .6 * power;
       this.voice?.play(Math.floor((t.bar - 1) / 2), this.volume);

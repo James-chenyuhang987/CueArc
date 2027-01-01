@@ -141,7 +141,9 @@ function pushNav(stack: NavEntry[], entry: NavEntry): NavEntry[] {
 interface AppState {
   activePage: PageId;
   settingsTopic: SettingsTopic;
-  openSettings: (topic: SettingsTopic) => void;
+  /** 仅为本次校准保留停止中的指挥棒练习。离开设置或切换模式时释放。 */
+  settingsPractice: PageId | null;
+  openSettings: (topic: SettingsTopic, options?: { keepPractice: boolean }) => void;
   setActivePage: (page: PageId) => void;
   /**
    * 侧栏当前展开的一级。跳到训练/设置这种 global 页时**保持不变** —— 从「输出」点
@@ -221,9 +223,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 第一眼看到的是首页而不是「文件」——「文件」假设了你已经知道这软件是干什么的。
   activePage: "home",
   settingsTopic: staticSite ? "theme" : "device",
-  openSettings: (topic) => {
-    set({ settingsTopic: topic });
-    get().setActivePage("settings");
+  settingsPractice: null,
+  openSettings: (topic, options) => {
+    const s = get();
+    if (s.activePage === "settings") { set({ settingsTopic: topic }); return; }
+    const keep = options?.keepPractice && s.conductMode === "baton" &&
+      ["teach-lesson", "teach-exam", "gesture-music"].includes(s.activePage);
+    set({
+      settingsTopic: topic,
+      settingsPractice: keep ? s.activePage : null,
+      activePage: "settings",
+      navHistory: pushNav(s.navHistory, { page: s.activePage, lessonId: s.activeLessonId }),
+    });
   },
   // 首页是 global 页，不会改 navSection，所以这里的初值决定了侧栏二级默认展开哪一条。
   navSection: "perform",
@@ -238,6 +249,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const section = PAGE_SECTION[prev.page];
     set({
       activePage: prev.page,
+      settingsPractice: null,
       activeLessonId: prev.lessonId,
       navHistory: s.navHistory.slice(0, -1),
       ...(section === "global" ? {} : { navSection: section }),
@@ -250,6 +262,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const section = PAGE_SECTION[page];
     set({
       activePage: page,
+      settingsPractice: null,
       navHistory: pushNav(s.navHistory, { page: s.activePage, lessonId: s.activeLessonId }),
       ...(section === "global" ? {} : { navSection: section }),
     });
@@ -266,6 +279,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return {
         activeLessonId: id,
         activePage: "teach-lesson",
+        settingsPractice: null,
         navSection: "teach",
         navHistory: pushNav(s.navHistory, { page: s.activePage, lessonId: s.activeLessonId }),
       };
@@ -273,9 +287,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   conductMode: readConductMode(),
   setConductMode: (mode) => {
+    if (mode === get().conductMode) return;
     if (mode === "camera") baton.disconnect();
     savePreference("conductMode", mode);
-    set({ conductMode: mode });
+    set({ conductMode: mode, settingsPractice: null });
   },
 
   theme: readTheme(),

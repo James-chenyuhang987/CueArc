@@ -178,6 +178,14 @@ export function targetEnd(chart: BatonChart, i: number) {
   return chart.targets[i+1]?.at ?? chart.duration;
 }
 
+/** 停稳的结束点同时决定收音、提腕示范、文字提示和计分窗口。末尾保持到曲终。 */
+export function holdEnd(chart: BatonChart, i: number) {
+  const t = chart.targets[i], end = targetEnd(chart,i);
+  if (!t.hold) return t.at;
+  if (!chart.targets[i+1]) return end;
+  return t.hold === "sustain" ? Math.max(t.at,end - 60000 / chart.bpm) : t.at + .61 * (end - t.at);
+}
+
 export function targetIndex(chart: BatonChart, ms: number) {
   let i = 0;
   while (i + 1 < chart.targets.length && chart.targets[i + 1].at <= ms) i++;

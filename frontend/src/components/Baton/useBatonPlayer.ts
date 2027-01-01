@@ -76,6 +76,7 @@ export function useBatonPlayer({ chart, audio, onActive, onFinish }: PlayerProps
     setNotice("");
     setMark(null);
     setReport(null);
+    setMs(-chart.countIn * 60000 / chart.bpm);
     setDemo(preview);
     setStage("loading");
     onActive?.(true);

@@ -59,7 +59,7 @@ export function BatonLesson({ lesson }: { lesson: Lesson }) {
           </div>
           <div className={styles.links}>
             {levels && <button type="button" disabled={active} onClick={() => go("gesture-music")}>指挥关卡 ↗</button>}
-            <button type="button" disabled={active} onClick={() => openSettings("latency")}>音画延迟校准</button>
+            <button type="button" disabled={active} onClick={() => openSettings("latency", { keepPractice: true })}>音画延迟校准</button>
           </div>
           <details className={styles.chat}>
             <summary>问课程助手</summary>

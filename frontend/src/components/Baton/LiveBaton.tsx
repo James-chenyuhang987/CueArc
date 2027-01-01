@@ -15,11 +15,12 @@ export function Rod({ x, y }: { x: number; y: number }) {
 }
 
 /** 在同一 320×216 视口中绘制近 0.4 秒的转角轨迹。每屏最多刷新一次。 */
-export function LiveBaton() {
+export function LiveBaton({ paused = false }: { paused?: boolean }) {
   const tip = useRef<SVGCircleElement>(null);
   const trail = useRef<SVGPolylineElement>(null);
   const rod = useRef<SVGLineElement>(null);
   useEffect(() => {
+    if (paused) return;
     const points: { x: number; y: number; t: number }[] = [];
     let raf = 0;
     const release = baton.onFrame(({ x, y, t }) => {
@@ -38,7 +39,7 @@ export function LiveBaton() {
       });
     });
     return () => { release(); cancelAnimationFrame(raf); };
-  }, []);
+  }, [paused]);
   return <svg viewBox="0 0 320 216" className={styles.live} role="img" aria-label="右手指挥棒相对转角轨迹">
     <polyline ref={trail} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" opacity=".55"/>
     <line ref={rod} x1="241" y1="194" x2="160" y2="94" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />

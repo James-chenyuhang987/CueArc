@@ -12,7 +12,7 @@ export interface DeviceState {
   imu: "waiting" | "streaming" | "missing" | "stale";
   step: Calibration;
   message: string;
-  rumble: "idle" | "sent" | "unsupported";
+  rumble: "starting" | "idle" | "sent" | "unsupported";
   vibration: boolean;
   sensitivity: number;
 }
@@ -41,6 +41,7 @@ export function deviceHint(s: DeviceState): string {
 }
 
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const MOTION_TIMEOUT_MS = 550;
 function browserHid(): ControllerHid | undefined {
   return typeof navigator !== "undefined" ? (navigator as Navigator & { hid?: ControllerHid }).hid : undefined;
 }
@@ -173,8 +174,9 @@ export class BatonDevice {
       this.link = link;
       hid.addEventListener("disconnect", link.onDisconnect);
       device.addEventListener("inputreport", link.onReport);
-      link.timer = setInterval(() => this.check(link), 300);
-      this.update({ status: "connected", name: device.productName || "无线手柄" });
+      link.timer = setInterval(() => this.check(link), 100);
+      this.update({ status: "connected", name: device.productName || "无线手柄",
+        rumble: link.output ? "starting" : "idle" });
       if (protocol === "unknown") this.update({ imu: "missing" });
       if (!link.output) return;
       // 间隔发送，防止兼容版处理第一条命令时丢失下一条。以实际收到的采样为准。
@@ -189,6 +191,7 @@ export class BatonDevice {
         }
         await pause(60);
       }
+      if (this.link === link && this.state.rumble === "starting") this.update({ rumble: "idle" });
     } catch (err) {
       if (id !== this.epoch) return;
       const name = (err as Error)?.name;
@@ -205,38 +208,51 @@ export class BatonDevice {
     if (!link.device.opened) { this.disconnect(true); return; }
     if (now - link.lastPacket > 6000 && Number.isFinite(link.lastMotion)) {
       this.disconnect(true);
-    } else if (now - link.lastMotion > 550 && Number.isFinite(link.lastMotion)) {
-      if (this.state.imu !== "stale") {
-        this.stopVibration();
-        this.clearMovement();
-        link.motion.resetSwing();
-        this.update({ imu: "stale" });
-      }
-    } else if (!Number.isFinite(link.lastMotion) && now - link.openedAt >= 2800) {
+    } else if (Number.isFinite(link.lastMotion)) {
+      this.checkMotion(link, now);
+    } else if (this.state.imu === "waiting" && now - link.openedAt >= 2800) {
       this.update({ imu: "missing" });
     }
+  }
+
+  private checkMotion(link: Connection, at: number) {
+    if (this.state.imu !== "streaming" || at - link.lastMotion <= MOTION_TIMEOUT_MS) return;
+    this.stopVibration();
+    this.clearMovement();
+    link.motion.resetSwing();
+    this.update({ imu: "stale" });
   }
 
   private report(link: Connection, event: ReportEvent) {
     if (this.link !== link) return;
     const now = performance.now();
-    link.lastPacket = now;
-    link.reports.set(event.reportId, event.data.byteLength);
     const arrival = event.timeStamp > 0 && event.timeStamp <= now ? event.timeStamp : now;
     if (now - arrival > 220) return;
+    link.lastPacket = Math.max(link.lastPacket,arrival);
+    link.reports.set(event.reportId, event.data.byteLength);
     if (link.protocol === "unknown" || (link.protocol === "read-only" && event.reportId !== 0x30)) return;
     if (event.reportId === 0x21 && event.data.byteLength >= 14 && event.data.getUint8(13) === 0x48 &&
       !(event.data.getUint8(12) & 0x80)) {
       link.hidMotor = false;
       this.update({ rumble: "unsupported" });
     }
+    const previous = link.lastMotion;
+    if (arrival <= previous) return;
     const samples = motionReport(event, arrival);
     if (!samples.length) return;
-    link.lastMotion = now;
+    // 定时检查可能恰好错过断流。先通知本轮停止，再让新数据恢复设备就绪状态。
+    this.checkMotion(link, arrival);
+    if (this.link !== link) return;
+    link.lastMotion = arrival;
+    const level = battery(event.data);
+    if (this.state.imu !== "streaming" || this.state.battery !== level) {
+      this.update({ imu: "streaming", battery: level });
+    }
+    if (typeof document !== "undefined" && document.hidden) return;
     while (link.samples.length && link.samples[0] < now - 1000) link.samples.shift();
-    this.update({ imu: "streaming", battery: battery(event.data) });
     for (const sample of samples) {
       if (this.link !== link) return;
+      if (sample.t <= previous) continue;
       link.samples.push(sample.t);
       link.gravity = Math.hypot(...sample.accel);
       this.speed = Math.hypot(...sample.gyro);
@@ -267,6 +283,7 @@ export class BatonDevice {
   resetSwing() {
     this.link?.motion.resetSwing();
     this.lastFrame = null;
+    this.speed = 0;
   }
 
   setSensitivity(value: number) {
@@ -281,10 +298,12 @@ export class BatonDevice {
     this.update({ vibration: on });
   }
 
-  vibrate(pulse: Pulse) {
+  vibrate(pulse: Pulse, test = false) {
     const link = this.link;
-    if (!link || !this.state.vibration || link.motor || performance.now() < link.rumbleUntil
-      || (typeof document !== "undefined" && document.hidden)) return;
+    if (!link || this.state.rumble === "starting" || !this.state.vibration || link.motor || performance.now() < link.rumbleUntil
+      || (typeof document !== "undefined" && document.hidden)) return false;
+    // 测试要等这一次指令返回，不能复用上次命中时的「已发送」。
+    if (test) this.update({ rumble: "idle" });
     const duration = pulse === "finish" ? 92 : pulse === "accent" ? 48 : 28;
     const pulseId = ++link.pulseId;
     const current = () => link === this.link && pulseId === link.pulseId;
@@ -323,6 +342,7 @@ export class BatonDevice {
         if (current() && link.hidMotor) this.update({ rumble: "sent" });
       }).catch(fallback);
     } else void fallback();
+    return true;
   }
 
   stopVibration() {
@@ -359,6 +379,7 @@ export const baton = new BatonDevice();
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   window.addEventListener("pagehide", () => baton.disconnect());
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { baton.stopVibration(); baton.resetSwing(); }
+    if (document.hidden) baton.stopVibration();
+    baton.resetSwing();
   });
 }

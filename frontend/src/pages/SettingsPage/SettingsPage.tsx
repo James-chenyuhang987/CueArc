@@ -12,7 +12,7 @@ import { composerNames, rendererNames } from "../../lib/musicLabels";
 import { BUILT_IN_PLUGINS, usePluginStore } from "../../lib/plugins";
 import { appVersion, buildRevision, downloadsUrl, staticSite } from "../../lib/site";
 import { THEMES } from "../../lib/theme";
-import { useAppStore } from "../../state/store";
+import { useAppStore, type PageId } from "../../state/store";
 import { useDesktopUpdates } from "../../lib/desktopUpdates";
 import { useModelDownload } from "../../lib/modelDownload";
 import { hardwareText, qualitySummary } from "../../lib/quality";
@@ -21,8 +21,16 @@ import styles from "./SettingsPage.module.css";
 
 const ActiveSettings = createContext<SettingsPageSpec | null>(null);
 
+const returnLabels: Partial<Record<PageId,string>> = {
+  "teach-lesson": "返回练习", "teach-exam": "返回考试", "gesture-music": "返回关卡",
+  "teach": "返回课程", "teach-advanced": "返回进阶教学", live: "返回现场", concert: "返回演奏", output: "返回输出",
+};
+
 function SettingsDeck({ children }: { children: ReactNode }) {
   const topic = useAppStore(s => s.settingsTopic);
+  const goBack = useAppStore(s => s.goBack);
+  const from = useAppStore(s => s.navHistory[s.navHistory.length - 1]?.page);
+  const back = from && returnLabels[from];
   const openSettings = useAppStore(s => s.openSettings);
   const [narrow] = useState(() => window.matchMedia("(max-width: 1030px), (max-height: 500px)"));
   const [compact, setCompact] = useState(narrow.matches);
@@ -71,6 +79,7 @@ function SettingsDeck({ children }: { children: ReactNode }) {
         </div>
         <div className={styles.content}>
           <div className={styles.pager}>
+            {back && <button type="button" className={styles.returnLink} onClick={() => goBack("home")}>← {back}</button>}
             <h2 aria-live="polite">{current.title}</h2>
             <span>{number(index + 1)} / {number(pages.length)}</span>
             <button type="button" aria-label="上一页" disabled={!index} onClick={() => select(index - 1)}>↑</button>

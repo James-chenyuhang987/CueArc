@@ -578,3 +578,18 @@
   .card[data-topic="composer"] .option { padding: 4px 7px; gap: 0; }
   .card[data-topic="composer"] .cardFoot { border: none; padding-top: 0; }
 }
+
+.pager .returnLink {
+  background: none;
+  border-radius: 8px;
+  font: 500 13px/1.2 var(--font-body);
+  padding: 4px 10px;
+  width: auto;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .pager:has(.returnLink) { flex-wrap: wrap; }
+  .pager .returnLink { font-size: 12px; height: 28px; padding-inline: 5px; }
+  .pager .returnLink ~ span { display: none; }
+}

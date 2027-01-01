@@ -148,7 +148,7 @@ ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \
 设置只提供摄像头识别左右手和右手指挥棒两种输入。旧的手机偏好迁回摄像头。蓝牙配对由系统完成，前端在用户点击时通过 [WebHID](https://developer.chrome.com/docs/capabilities/hid) 授权已配对的右手柄。Electron 的 [设备选择](https://www.electronjs.org/docs/latest/tutorial/devices) 仅面向当前本机主窗口，系统蓝牙设置由隔离的 preload 打开。刷新后重新授权并校准，不自动占用设备。
 
 - **传输**　[joyCon.ts](../frontend/src/lib/baton/joyCon.ts) 依据 [Switch 蓝牙报告说明](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/bluetooth_hid_notes.md) 分开发送输入模式、IMU、震动指令。WebHID 已拆出 reportId。标准 0x30 载荷的第 12 字节偏移开始，每组 12 字节，小端有符号加速度和角速度各三轴，最多三组，相邻 5 ms。0x21 回执和全零填充不能用于判拍。未知手柄仅展示诊断信息，不向它发送 Switch 指令。识别出的只读接口只接收 0x30。
-- **连接**　[device.ts](../frontend/src/lib/baton/device.ts) 分开维护已打开、体感流、握持校准三个状态。震动按命中触发，限时发送停止包。系统震动器仅在厂商和产品编号唯一匹配时回退。检查 0x48 回执或发送结果仍无法证明马达实际振动。诊断使用本机计数，不记录序列号或导出原始轨迹。
+- **连接**　[device.ts](../frontend/src/lib/baton/device.ts) 分开维护已打开、体感流、握持校准三个状态。体感按采样时间去重，定时检测与下一包到达时都检查是否断流超过 550 毫秒，避免恢复时继续上一轮。初始化完成后才开放震动测试。震动按命中触发，限时发送停止包。系统震动器仅在厂商和产品编号唯一匹配时回退。检查 0x48 回执或发送结果仍无法证明马达实际振动。诊断使用本机计数，不记录序列号或导出原始轨迹。
 - **判拍**　[motion.ts](../frontend/src/lib/baton/motion.ts) 静止估计零偏，以一次下点和一次右扫建立局部正交轴。用回弹或停稳确认落点，按原转折时刻与音频时钟比较。震动期间抑制垂直触发，保留横向运动。指挥棒与摄像头分别保存延迟补偿和课程成绩。
 - **课程与舞台**　[chart.ts](../frontend/src/lib/baton/chart.ts) 生成逐拍目标，示范和评分共用拍位与时值。[judge.ts](../frontend/src/lib/baton/judge.ts) 按课程计权，提前终止不出分。现场《古巴舞曲》沿用换拍时间线，使用四次命中落棒的力度评分渐强。
 
@@ -165,7 +165,7 @@ node --test build/tests/*.test.cjs
 npm --prefix frontend run build
 ```
 
-启动本机页面后，以下脚本用独立的 Chrome 会话模拟手柄和连接异常。请按启动器实际端口调整网址。静态站点可传入带路径前缀的预览地址。加 `--full` 会按实际时长走完整场排练、曲目挑战、现场演出与考试。
+启动本机页面后，以下脚本用独立的 Chrome 会话模拟手柄和连接异常，也检查设置返回、校准输入、切到后台、暂停轨迹和多挥复盘。请按启动器实际端口调整网址。静态站点可传入带路径前缀的预览地址。加 `--full` 会按实际时长走完整场排练、曲目挑战、现场演出与考试。
 
 ```bash
 node frontend/scripts/check-baton.mjs http://127.0.0.1:3000/ --full

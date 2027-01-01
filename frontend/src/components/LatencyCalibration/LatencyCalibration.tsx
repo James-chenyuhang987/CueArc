@@ -48,25 +48,43 @@ export function LatencyCalibration({ compact = false, mode = "camera" }: { compa
 
   const tap = useCallback((timeStamp: number) => {
     const c = ref.current;
-    if (!c?.running) return;
+    if (!c?.running || document.hidden) return;
     const off = c.tap(tapTime(timeStamp));
     if (off !== null) setLast(off);
     setTaps(c.taps);
     if (c.done) finish();
   }, [finish]);
 
+  const interrupt = useCallback((message: string) => {
+    const c = ref.current;
+    if (!c) return;
+    ref.current = null;
+    c.stop();
+    setStarting(false);
+    setRunning(false);
+    setResult(null);
+    setError(message);
+  }, []);
+
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) interrupt("已切到后台，测量停止。请重新校准。");
+    };
+    document.addEventListener("visibilitychange",hide);
+    return () => document.removeEventListener("visibilitychange",hide);
+  }, [interrupt]);
+
   useEffect(() => {
     if (!running) return;
     if (stick) {
-      if (!connected) {
-        ref.current?.stop();
-        ref.current = null;
-        setRunning(false);
-        setError("体感中断，请重新连接后再测。");
-        return;
-      }
+      const lost = () => {
+        if (!ready(baton.snapshot())) interrupt("体感中断，请重新连接后再测。");
+      };
+      if (!connected) { lost(); return; }
       baton.resetSwing();
-      return baton.onFrame(f => { if (f.stroke) tap(f.stroke.at); });
+      const stopMonitoring = baton.subscribe(lost);
+      const stopReading = baton.onFrame(f => { if (f.stroke) tap(f.stroke.at); });
+      return () => { stopMonitoring(); stopReading(); };
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
@@ -76,7 +94,7 @@ export function LatencyCalibration({ compact = false, mode = "camera" }: { compa
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, tap, stick, connected]);
+  }, [running, tap, stick, connected, interrupt]);
 
   useEffect(() => () => {
     const active = ref.current;
@@ -130,6 +148,16 @@ export function LatencyCalibration({ compact = false, mode = "camera" }: { compa
 
   const signed = (ms: number) => `${ms > 0 ? "+" : ""}${ms} 毫秒`;
 
+  const progress = (<>
+    <span className={styles.tapBig}>{taps} / {CALIBRATION_TAPS}</span>
+    <span className={styles.tapHint}>{stick ? "听到节拍声就落棒回弹" : "听到节拍声就点这里，或按空格键"}</span>
+    {last !== null && (
+      <span className={styles.tapLast}>
+        {Math.round(last) === 0 ? "踩准了" : `本拍${last > 0 ? "晚" : "早"} ${Math.abs(last).toFixed(0)} 毫秒`}
+      </span>
+    )}
+  </>);
+
   return (
     <div className={compact ? styles.compact : styles.wrap}>
       {!compact && (
@@ -153,22 +181,15 @@ export function LatencyCalibration({ compact = false, mode = "camera" }: { compa
 
       {running ? (
         <>
-          <button type="button" disabled={stick} className={styles.tapPad}
-            onPointerDown={(event) => {
-              if (event.isPrimary && event.button === 0) tap(event.timeStamp);
-            }}
-            onClick={(event) => {
-              // 键盘与辅助设备触发的点击通常没有对应的 pointerdown。
-              if (event.detail === 0) tap(event.timeStamp);
-            }}>
-            <span className={styles.tapBig}>{taps} / {CALIBRATION_TAPS}</span>
-            <span className={styles.tapHint}>{stick ? "听到节拍声就落棒回弹" : "听到节拍声就点这里，或按空格键"}</span>
-            {last !== null && (
-              <span className={styles.tapLast}>
-                {Math.round(last) === 0 ? "踩准了" : `本拍${last > 0 ? "晚" : "早"} ${Math.abs(last).toFixed(0)} 毫秒`}
-              </span>
-            )}
-          </button>
+          {stick ? <div role="status" className={styles.tapPad}>{progress}</div> :
+            <button type="button" className={styles.tapPad}
+              onPointerDown={(event) => {
+                if (event.isPrimary && event.button === 0) tap(event.timeStamp);
+              }}
+              onClick={(event) => {
+                // 键盘与辅助设备触发的点击通常没有对应的 pointerdown。
+                if (event.detail === 0) tap(event.timeStamp);
+              }}>{progress}</button>}
           <div className={styles.actions}>
             <Button onClick={finish}>结束测量</Button>
           </div>

@@ -14,7 +14,7 @@ import { seatPan } from "./cubana";
 import { CubanaJudge, type LiveReport } from "./cubanaJudge";
 import { DualJudge, emptyFeedback } from "./dualJudge";
 
-type Stopped = "idle" | "finished" | "disconnected";
+type Stopped = "idle" | "finished" | "disconnected" | "background";
 export type ConductorStatus = Stopped | "requesting" | "waiting" | "active" | "nodata" | "error";
 
 const ROLE_PAN: Record<InstrumentRole, number> = { melody: -0.7, harmony: 0.7, bass: -0.3, rhythm: 0.3 };
@@ -55,7 +55,7 @@ export function useConductor() {
   const [expressionResult, setExpressionResult] = useState<ExpressionResult | null>(null);
   const [calibration, setCalibration] = useState(0);
   const sourceRef = useRef<IntentSource | null>(null);
-  const watchRef = useRef<(() => void) | null>(null);
+  const watchRef = useRef<((recap: boolean) => void) | null>(null);
   /**
    * 第几次启动。`stop()` 把它 +1，在飞的那次 `start()` 就此作废。
    *
@@ -284,15 +284,13 @@ export function useConductor() {
       }
     };
     const monitorId = window.setInterval(monitor, 50);
-    document.addEventListener("visibilitychange", pause);
-    watchRef.current = () => {
-      if (live) {
+    watchRef.current = recap => {
+      if (live && recap) {
         // 自然结束时播放时钟已经归零，手动结束时仍能读取实际听到的位置。
         const seconds = sharedAudioEngine.isPlaying ? point(performance.now()).seconds : timeline.duration;
         setLiveReport(live.finish(seconds));
       }
       window.clearInterval(monitorId);
-      document.removeEventListener("visibilitychange", pause);
     };
 
     const observe = (now: number, ictusAt: number | null, x?: number, power?: number) => {
@@ -363,7 +361,7 @@ export function useConductor() {
     runIdRef.current++;
     tracksRef.current?.abort();
     tracksRef.current = null;
-    watchRef.current?.();
+    watchRef.current?.(end === "finished" || end === "disconnected");
     watchRef.current = null;
     sourceRef.current?.stop();
     sourceRef.current = null;

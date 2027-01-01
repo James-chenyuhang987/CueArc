@@ -21,7 +21,7 @@ export function Criteria({ chart }: { chart: BatonChart }) {
 }
 
 function Review({ result: r, chart, exam }: { result: BatonReport; chart: BatonChart; exam: boolean }) {
-  const [index,setIndex] = useState(Math.max(0,r.marks.findIndex(m => m.grade !== "perfect")));
+  const [index,setIndex] = useState(() => Math.max(0,r.marks.findIndex(m => m.grade !== "perfect" || m.extraOffsets.length)));
   const t = chart.targets[index], mark = r.marks[index];
   const rank = r.total >= GOOD_SCORE ? "优秀" : r.total >= PASS_SCORE ? "及格" : "继续练习";
   return <div className={styles.review}>
@@ -50,13 +50,17 @@ function Review({ result: r, chart, exam }: { result: BatonReport; chart: BatonC
     </div>
     <details className={styles.criteria}>
       <summary>逐拍复盘</summary>
+      {r.extra > 0 && <p>带「+」的拍位附近有多挥。点选可查看每次多挥的时间。</p>}
       <div className={styles.marks} role="group" aria-label="选择要复盘的落点">
         {r.marks.map((m,i) => <button type="button" key={m.index} data-grade={m.grade}
-          aria-label={"第 " + chart.targets[i].bar + " 小节第 " + chart.targets[i].slot + " 拍 " + m.hint}
-          aria-pressed={i === index} onClick={() => setIndex(i)}>{chart.targets[i].slot}</button>)}
+          aria-label={"第 " + chart.targets[i].bar + " 小节第 " + chart.targets[i].slot + " 拍 " + m.hint +
+            (m.extraOffsets.length ? "，多挥 " + m.extraOffsets.length + " 次" : "")}
+          aria-pressed={i === index} onClick={() => setIndex(i)}>{chart.targets[i].slot}{m.extraOffsets.length > 0 && "+"}</button>)}
       </div>
       <p>第 {t.bar} 小节 · 第 {t.slot} 拍　{t.cue}　<b>{mark.hint}</b></p>
       {mark.stroke && <p>偏差 {mark.offset} ms　转角 {mark.stroke.arc.toFixed(1)}°　峰值 {Math.round(mark.stroke.speed)} °/s　下行 {Math.round(mark.stroke.duration)} ms</p>}
+      {mark.extraOffsets.length > 0 && <p>多挥 {mark.extraOffsets.length} 次　{mark.extraOffsets.map(ms =>
+        ms === 0 ? "正拍重复" : (ms > 0 ? "晚 " : "早 ") + Math.abs(ms) + " ms").join("、")}</p>}
     </details>
   </div>;
 }

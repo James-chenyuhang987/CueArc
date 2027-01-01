@@ -7,24 +7,30 @@ import { strokePower } from "./motion";
 export class BatonIntentSource implements IntentSource {
   readonly kind = "baton";
   private release?: () => void;
+  private interrupted = false;
   private intent?: (intent: ConductIntent) => void;
   private sample?: (sample: ConductSample) => void;
   private beatMs = 600;
 
   constructor(private device: BatonDevice = baton) {}
 
-  get disconnected() { return !ready(this.device.snapshot()); }
+  get disconnected() { return this.interrupted || !ready(this.device.snapshot()); }
   setBaseBpm(bpm: number) { this.beatMs = 60000 / Math.max(1, bpm); }
   onIntent(cb: (intent: ConductIntent) => void) { this.intent = cb; }
   onSample(cb: (sample: ConductSample) => void) { this.sample = cb; }
   onHit(accent: boolean) { this.device.vibrate(accent ? "accent" : "light"); }
 
   async start() {
-    if (this.disconnected) throw new Error(deviceHint(this.device.snapshot()));
+    if (!ready(this.device.snapshot())) throw new Error(deviceHint(this.device.snapshot()));
     this.release?.();
+    this.interrupted = false;
     this.device.resetSwing();
+    // 演奏每 50 ms 检查一次连接。即使同一包立即恢复了体感，也不能悄悄续上这一轮。
+    const stopWatching = this.device.subscribe(() => {
+      if (!ready(this.device.snapshot())) this.interrupted = true;
+    });
     let previous = -Infinity, lastBeat = -Infinity;
-    this.release = this.device.onFrame(f => {
+    const stopReading = this.device.onFrame(f => {
       if (this.disconnected || (!f.stroke && f.t - previous < 15)) return;
       previous = f.t;
       if (f.stroke) lastBeat = f.stroke.at;
@@ -40,6 +46,7 @@ export class BatonIntentSource implements IntentSource {
       });
       this.intent?.(intent);
     });
+    this.release = () => { stopWatching(); stopReading(); };
   }
 
   stop() {

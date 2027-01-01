@@ -26,6 +26,7 @@ const STATUS_LABEL: Record<string, string> = {
   idle: "未开始",
   finished: "本次结束",
   disconnected: "摄像头已断开",
+  background: "后台已停止",
   requesting: "准备中…",
   waiting: "等待手势…",
   active: "指挥中",
@@ -72,6 +73,14 @@ export function OutputPage() {
   const stopRef = useRef(stop);
   stopRef.current = stop;
   useEffect(() => () => stopRef.current(), []);
+  useEffect(() => {
+    if (!running) return;
+    // 准备音轨、等候权限也属于本轮。页面不可见时终止整轮，防止声音继续、漏拍照算。
+    const hide = () => { if (document.hidden) stopRef.current("background"); };
+    document.addEventListener("visibilitychange",hide);
+    hide();
+    return () => document.removeEventListener("visibilitychange",hide);
+  }, [running]);
 
   const handleToggle = async () => {
     if (running) {
@@ -219,7 +228,8 @@ export function OutputPage() {
               </button>
 
               <span className={styles.modeLine}>
-                {interrupted ? <span role="alert">{mode === "baton" ? "检查右手柄后可重新开始" : "连接摄像头后可重新开始"}</span> :
+                {status === "background" ? <span role="status">切到后台，本轮未计分。可以重新开始。</span> :
+                  interrupted ? <span role="alert">{mode === "baton" ? "检查右手柄后可重新开始" : "连接摄像头后可重新开始"}</span> :
                   partial ? <span role="status" className={styles.skipped} title={failedTracks.join("、") + " 未载入"}>
                     {failedTracks.length === 1 ? failedTracks[0] : failedTracks.length + " 条音轨"}未载入
                   </span> : modeLabel + (mode === "baton" ? " · " + connectionText(device) : "")}

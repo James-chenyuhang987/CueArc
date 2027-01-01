@@ -34,12 +34,15 @@ await page.addInitScript(() => {
       const start = performance.now();
       this.motion = t => t-start < 135 ? (axis === "down" ? [110,0] : [0,95]) : [0,0];
     },
-    pattern(period, countIn, meter, count, delay = 100) {
+    pattern(period, countIn, meter, count, delay = 100, extra = false) {
       const start = performance.now() + countIn*period + delay;
       this.motion = t => {
         const n = Math.round((t-start)/period);
         if (n<0 || n>=count) return [0,0];
         const offset = t-start - n*period;
+        // Include a deliberate extra rebound between beats 2 and 3 of the fast challenge.
+        const afterSecond = t-start-period;
+        if (extra && afterSecond > 135 && afterSecond < 340) return [afterSecond < 248 ? 148 : -145,0];
         const side = ({2:[-1,1],3:[-1,1,-1],4:[0,-1,1,-1]})[meter][n%meter];
         if (offset > -122 && offset <= 0) return [152,side*65];
         if (offset > 0 && offset < 110) return [-142,0];
@@ -100,6 +103,14 @@ await page.addInitScript(() => {
   };
 });
 
+async function changeVisibility(hidden) {
+  await page.evaluate(hidden => {
+    if (hidden) Object.defineProperty(document,"hidden",{configurable:true,value:true});
+    else delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+}
+
 async function connect(label = "连接蓝牙手柄") {
   await page.evaluate(() => { window.testDevice.profile = "right"; window.testDevice.motion = () => [0,0]; });
   await button(label).click();
@@ -157,6 +168,21 @@ try {
   await text("手柄信号诊断").click();
   await button("开始校准").click();
   await button("结束测量").waitFor();
+  const pad = text("听到节拍声就落棒回弹",panel);
+  await pad.scrollIntoViewIfNeeded();
+  // A click on a child of a disabled button can still fire pointerdown in Chromium.
+  for (let i=0;i<3;i++) {
+    await page.waitForTimeout(360);
+    await pad.click();
+  }
+  await page.keyboard.press("Space");
+  await text("0 / 10",panel).waitFor();
+  await changeVisibility(true);
+  await text(/已切到后台，测量停止/,panel).waitFor();
+  await changeVisibility(false);
+  assert.equal(await page.evaluate(() => localStorage.getItem("cuearc.batonLatencyMs")),null);
+  await button("开始校准").click();
+  await button("结束测量").waitFor();
   await page.evaluate(() => window.testDevice.pattern(60000/70,1,4,10,130));
   await button("保存校准值").waitFor({timeout:13000});
   await button("保存校准值").click();
@@ -167,6 +193,17 @@ try {
   await page.getByTitle("回到首页").click();
   await button("从第一课开始").click();
   await text("四拍 · 落棒与回弹",main).waitFor();
+  const lessonSpeed = main.getByRole("slider",{name:/速度/});
+  const seek = main.getByRole("slider",{name:"分解示范动作"});
+  await lessonSpeed.fill("102");
+  await seek.fill("3125");
+  for (const name of [/^右手指挥棒 ·/, "音画延迟校准"]) {
+    await button(name,main).click();
+    await button(/返回练习/).click();
+    assert.equal(await lessonSpeed.inputValue(),"102");
+    assert.equal(await seek.inputValue(),"3125");
+  }
+  await button("原速").click();
   await button("下一拍").click();
   await text("向内收").waitFor();
   await button("播放示范").click();
@@ -181,7 +218,7 @@ try {
   await speed.fill("120");
   await button("开始挑战").click();
   await button("暂停").waitFor();
-  await page.evaluate(() => window.testDevice.pattern(500,2,2,8));
+  await page.evaluate(() => window.testDevice.pattern(500,2,2,8,100,true));
   await text(/命中 [1-8]　连击/).waitFor();
   await snap("game");
   await text("本轮成绩").waitFor();
@@ -190,6 +227,15 @@ try {
   assert.equal(await page.getByRole("img",{name:/[123] 星/}).count(),1);
   await text("逐拍复盘").click();
   assert.equal(await main.getByRole("group",{name:/选择要复盘/}).getByRole("button").count(),8);
+  const extraBeat = button(/多挥 .* 次/,main).first();
+  await extraBeat.click();
+  await text(/多挥 .* 次.*ms/).waitFor();
+  await snap("extra-report");
+  await button(/^右手指挥棒 ·/).click();
+  await button(/返回关卡/).click();
+  assert.equal(await extraBeat.getAttribute("aria-pressed"),"true");
+  await text("本轮成绩").waitFor();
+  await main.getByRole("group",{name:/选择要复盘/}).waitFor();
   await button(/下一关/).click();
   await button("开始挑战").click();
   await button("暂停").waitFor();
@@ -225,6 +271,13 @@ try {
   assert.doesNotMatch(await main.innerText(),/左手|左掌|摄像头|手机/);
   await button("开始指挥").click();
   await text("指挥中").waitFor({timeout:20000});
+  await changeVisibility(true);
+  await text(/切到后台，本轮未计分/).waitFor();
+  await changeVisibility(false);
+  assert.equal(await button("停止").count(),0);
+  assert.equal(await text(/现场指挥总评|现场指挥片段/).count(),0);
+  await button("开始指挥").click();
+  await text("指挥中").waitFor({timeout:20000});
   await page.evaluate(() => window.testDevice.pattern(667,3,3,12,0));
   await page.waitForTimeout(3500);
   await snap("live");
@@ -233,9 +286,9 @@ try {
   await button("连接与校准").click();
   await text("已断开").waitFor();
   await connect("重新连接");
+  await button(/返回现场/).click();
   if (full) {
     const {meters,bars} = JSON.parse(await readFile(new URL("../src/lib/cubana.json",import.meta.url),"utf8"));
-    await button("现场指挥").click();
     await button("开始指挥").click();
     await text("指挥中").waitFor({timeout:20000});
     await page.evaluate(score => window.testDevice.cubana(score),{meters,bars});
@@ -253,6 +306,12 @@ try {
   assert.doesNotMatch(await main.innerText(),/摄像头自检|左手（表情）/);
   await button("开始考试").click();
   await button("暂停").click();
+  await button("继续").waitFor();
+  const trace = main.getByRole("img",{name:"右手指挥棒相对转角轨迹"}).locator("polyline");
+  const frozen = await trace.getAttribute("points");
+  await page.evaluate(() => window.testDevice.sweep("down"));
+  await page.waitForTimeout(280);
+  assert.equal(await trace.getAttribute("points"),frozen);
   await button("继续").click();
   await button("结束本轮").click();
   await text(/已提前结束/).waitFor();
@@ -290,6 +349,18 @@ try {
   await tab("指挥").click();
   await button(/^左右手模式/).click();
   assert.equal(await button("连接蓝牙手柄").count(),0);
+  await button("开始校准").click();
+  const tap = text("听到节拍声就点这里，或按空格键",panel);
+  await tap.waitFor();
+  await page.waitForTimeout(150);
+  await tap.click();
+  await text("1 / 10",panel).waitFor();
+  await page.waitForTimeout(855);
+  await page.keyboard.press("Space");
+  await text("2 / 10",panel).waitFor();
+  await changeVisibility(true);
+  await text(/已切到后台，测量停止/,panel).waitFor();
+  await changeVisibility(false);
   await button(/^指挥教学/).click();
   await text(/已练 0 \/ 15 课/).waitFor();
   await button(/^进入第一课/).click();
@@ -297,8 +368,29 @@ try {
   await button(/^指挥体验/).click();
   await button("现场指挥").click();
   await text(/左手在第/).waitFor();
+  // Permission may arrive after leaving the tab. Supply a canvas stream, never a real camera.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+      window.testDevice.grant = () => {
+        const canvas = document.createElement("canvas");
+        canvas.getContext("2d").fillRect(0,0,300,150);
+        const stream = canvas.captureStream(20);
+        window.testDevice.track = stream.getVideoTracks()[0];
+        resolve(stream);
+      };
+    });
+  });
+  await button("开始指挥").click();
+  await page.waitForFunction(() => !!window.testDevice.grant,null,{timeout:20000});
+  await changeVisibility(true);
+  await text(/切到后台，本轮未计分/).waitFor();
+  await changeVisibility(false);
+  await page.evaluate(() => window.testDevice.grant());
+  await page.waitForFunction(() => window.testDevice.track.readyState === "ended");
+  assert.ok(await button("开始指挥").isEnabled());
+  assert.equal(await text(/现场指挥总评|现场指挥片段/).count(),0);
   assert.deepEqual(errors,[]);
-  console.log("PASS: Bluetooth chooser, six-axis calibration, four hits, haptics, demo, pause, challenge, signal loss, concert, live, reconnect, exam, lesson score",best,"and camera regression");
+  console.log("PASS: Bluetooth chooser, six-axis calibration, four hits, haptics, background stop, settings return, demo, pause, challenge, signal loss, concert, live, reconnect, exam, lesson score",best,"and camera regression");
 } catch (error) {
   await snap("error");
   console.error(errors,(await main.innerText()).slice(0,1000));

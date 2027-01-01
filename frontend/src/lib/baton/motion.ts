@@ -65,6 +65,8 @@ export class BatonMotion {
   private peak = 0;
 
   resetSwing() {
+    this.resetRest();
+    this.sweep = null;
     this.swing = null;
     this.filtered = zero();
     this.lastHit = -Infinity;
@@ -120,11 +122,7 @@ export class BatonMotion {
     if (![t, ...accel, ...gyro].every(Number.isFinite) || t <= this.lastT) return null;
     const gap = t - this.lastT;
     this.lastT = t;
-    if (gap > 110) {
-      this.resetRest();
-      this.resetSwing();
-      this.sweep = null;
-    }
+    if (gap > 110) this.resetSwing();
     const dt = Math.min(gap, 32);
     const raw = plus(gyro, this.bias, -1);
     if (this.step !== "ready") {

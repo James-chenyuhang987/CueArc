@@ -5,9 +5,9 @@ import { ADVANCED_LESSONS } from "../src/lib/teaching/advanced";
 import { EXAM_PIECES, examBars } from "../src/lib/teaching/exam";
 import { createLevel } from "../src/lib/gestureMusic/levelChart";
 import { batonLesson } from "../src/lib/baton/curriculum";
-import { lessonChart, levelChart, examChart, targetEnd, type BatonChart, type Target } from "../src/lib/baton/chart";
+import { lessonChart, levelChart, examChart, holdEnd, targetEnd, type BatonChart, type Target } from "../src/lib/baton/chart";
 import { BatonJudge } from "../src/lib/baton/judge";
-import { batonPointAt, countDown } from "../src/lib/baton/guide";
+import { batonCue, batonPointAt, countDown } from "../src/lib/baton/guide";
 import { BatonMotion, type Stroke } from "../src/lib/baton/motion";
 
 function mockStroke(t: Target, power = t.power ?? .5): Stroke {
@@ -166,4 +166,39 @@ test("audio lead-in and wireless output latency never add phantom beats to the c
   assert.equal(countDown(c,-1),1);
   assert.equal(countDown(c,0),0);
   assert.equal(countDown(levelChart(createLevel("concert",2,true),119),-1560),2);
+});
+
+test("review attaches extra strokes to the closest beat without replacing its timing or hit grade", () => {
+  const c = get("patterns"), j = new BatonJudge(c);
+  const [first, second] = c.targets;
+  j.strike(0,mockStroke(first));
+  j.strike(265,mockStroke(first));
+  j.strike(second.at - 260,mockStroke(second));
+  j.strike(second.at + 10,mockStroke(second));
+  j.strike(second.at + 210,mockStroke(second));
+  const r = j.finish(c.duration)!;
+  assert.equal(r.extra,3);
+  assert.equal(r.hits,2);
+  assert.equal(r.marks.length,c.targets.length);
+  assert.equal(r.marks[1].grade,"perfect");
+  assert.equal(r.marks[1].offset,10);
+  assert.deepEqual(r.marks[0].extraOffsets,[265]);
+  assert.deepEqual(r.marks[1].extraOffsets,[-260,210]);
+  assert.equal(r.marks.flatMap(m => m.extraOffsets).length,r.extra);
+});
+
+test("the baton and lift prompt leave the hold together, including silent breath and final cutoffs", () => {
+  for (const id of ["left-release","finale","advanced-fermata"]) {
+    const c = get(id), period = 60000/c.bpm;
+    assert.equal(batonCue(c,-2*period).instruction,"听预备拍");
+    assert.equal(batonCue(c,-period/2).instruction,"提腕预备");
+    const i = c.targets.findIndex(t => t.hold);
+    const t = c.targets[i], resume = holdEnd(c,i);
+    assert.equal(batonCue(c,resume-1).instruction,"稳住棒尖");
+    assert.deepEqual(batonPointAt(c,resume-1),batonPointAt(c,t.at));
+    assert.equal(batonCue(c,resume+1).instruction,"提腕预备");
+    assert.equal(batonCue(c,resume+1).destination,c.targets[i+1]);
+    assert.notDeepEqual(batonPointAt(c,resume+50),batonPointAt(c,t.at));
+    if (c.targets.at(-1)!.hold) assert.equal(batonCue(c,c.duration-1).instruction,"稳住棒尖");
+  }
 });
