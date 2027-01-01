@@ -19,18 +19,9 @@ export type ConductorStatus = Stopped | "requesting" | "waiting" | "active" | "n
 
 const ROLE_PAN: Record<InstrumentRole, number> = { melody: -0.7, harmony: 0.7, bass: -0.3, rhythm: 0.3 };
 
-/** 起播后多久还没收到任何采样，就认为这台设备没有传感器（或手机还没连上）。 */
 const NO_DATA_TIMEOUT_MS = 5000;
 
-/**
- * 指挥编排（移植自 legacy/js/app.js 的 startConducting/_applyToAudio + stage2.js）。
- *
- * M4 起「传感器从哪来」由调用方通过 SensorSource 注入（见 lib/sensorSource.ts），
- * 因此单机模式和电脑模式共用这一份逻辑：这里只负责装载音轨、解析手势、
- * 把参数写进音频引擎，不关心采样是本机采的还是手机发来的。
- *
- * 手势解析始终跑在这一侧，因为节拍检测依赖 60 帧历史窗口和项目 baseBpm。
- */
+/** 舞台按音频时钟判拍，采样与反馈由摄像头或已校准的右手棒提供。 */
 export function useConductor() {
   const [status, setStatus] = useState<ConductorStatus>("idle");
   const [failedTracks, setFailedTracks] = useState<string[]>([]);
@@ -110,7 +101,7 @@ export function useConductor() {
     const runId = ++runIdRef.current;
     const cancelled = () => runIdRef.current !== runId;
 
-    const live = timeline.excerpt?.id === "cubana" ? new CubanaJudge() : null;
+    const live = timeline.excerpt?.id === "cubana" ? new CubanaJudge(source.kind === "baton") : null;
     setLiveReport(null);
     setLeftVisible(false);
     setPulseBpm(timeline.spans[0].pulseBpm);
@@ -207,16 +198,15 @@ export function useConductor() {
       onFinished: () => { if (!cancelled()) stop("finished"); },
     });
 
-    const compensation = getLatencyMs();
+    const compensation = getLatencyMs(source.kind === "baton" ? "baton" : "camera");
     setCalibration(compensation);
     const point = (t: number) => ({ t, ...sharedAudioEngine.heardAt(t, compensation) });
-    const judge = live ?? new ConductJudge(timeline, !!source.onSample);
+    const judge = live ?? new ConductJudge(timeline, true);
     const dual = new DualJudge(timeline);
     const tempoRatio = () => source.dualBeat ? dual.tempoRatio : judge.tempoRatio;
     const expression = new ExpressionJudge();
     let lastData = performance.now();
     let trackingLost = false;
-    let previousPulse = 0;
     let side: "left" | "right" | null = null;
     const pause = () => {
       judge.pause();
@@ -241,6 +231,7 @@ export function useConductor() {
       setStatus("waiting");
     });
     let leftSeen = -Infinity;
+    let batonGain = .55;
     // 在解码后的单声道分轨上取最近 80 ms 的电平，避免把同一个总音量画四次。
     const stems = live ? project.instruments.map(({ id, role }) => {
       const buffer = sharedAudioEngine.getBuffer(id)!;
@@ -269,10 +260,10 @@ export function useConductor() {
         setPulseBpm(span.pulseBpm);
       }
       if (live) {
-        const gain = live.left.gain(heard.seconds);
+        const gain = source.kind === "baton" ? batonGain : live.left.gain(heard.seconds);
         setLeftVisible(now - leftSeen < TRACK_GAP_MS);
         setDynamics(gain);
-        // 按谱固定速度和声部平衡，左掌控制整团。掉帧时仍让增益平滑过渡。
+        // 按谱固定速度和声部平衡，左掌或挥棒力度控制整团。掉帧时仍让增益平滑过渡。
         const levels = { melody: 0, harmony: 0, bass: 0, rhythm: 0 };
         for (const { id, role, samples, rate } of stems) {
           const accent = role === "rhythm" ? live.rhythmGain(heard.seconds) : 1;
@@ -304,7 +295,7 @@ export function useConductor() {
       document.removeEventListener("visibilitychange", pause);
     };
 
-    const observe = (now: number, ictusAt: number | null, x?: number) => {
+    const observe = (now: number, ictusAt: number | null, x?: number, power?: number) => {
       if (cancelled() || document.hidden || sharedAudioEngine.ctx?.state !== "running") return;
       const frame = { ...point(now), x };
       const stroke = ictusAt == null ? undefined : point(ictusAt);
@@ -314,10 +305,16 @@ export function useConductor() {
         setVerdict(last);
         setShowVerdict(true);
       }
-      if (last?.offsetMs != null) setBeatCount(n => n + 1);
+      if (last?.offsetMs != null) {
+        setBeatCount(n => n + 1);
+        if (last.grade !== "miss" && stroke) {
+          source.onHit?.(last.inBar === 1);
+          if (power != null) live?.notePower(last.serial, power);
+        }
+      }
     };
 
-    source.onSample?.(sample => {
+    source.onSample(sample => {
       if (cancelled()) return;
       if (sample.dual) {
         if (document.hidden || sharedAudioEngine.ctx?.state !== "running") return;
@@ -334,7 +331,7 @@ export function useConductor() {
       if (side && side !== sample.beatSide) pause();
       side = sample.beatSide ?? null;
       observe(sample.t, sample.ictus ? sample.ictusAt ?? sample.t : null,
-        side === "left" ? 1 - sample.beat.x : sample.beat.x);
+        side === "left" ? 1 - sample.beat.x : sample.beat.x, sample.batonPower);
       // 偶发漏检时保留来路，超过跟踪窗口后 ExpressionJudge 自动重置。
       if (live || !sample.bothVisible || !sample.expr || document.hidden || cancelled()) return;
       const heard = point(sample.t);
@@ -351,11 +348,8 @@ export function useConductor() {
       if (cancelled()) return;
       lastData = performance.now();
       trackingLost = false;
-      // 摄像头只在 onSample 结算，不能让同一次挥手再被脉冲上升沿计一次。
-      if (!source.onSample) observe(lastData, intent.beatPulse > previousPulse ? lastData : null);
-      previousPulse = intent.beatPulse;
       setStatus("active");
-      if (live) return;
+      if (live) { batonGain = intent.effort; return; }
       const params = mixIntent(intent);
       params.tempo = tempoRatio();
       setRoleActivation(params.roles);

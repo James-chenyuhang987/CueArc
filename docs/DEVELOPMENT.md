@@ -23,7 +23,7 @@ npm --prefix frontend run dev
 
 ### macOS 双击启动
 
-默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 留给手机分享。桌面安装版会检查实际连接和绑定结果，再核对本次启动标识。常用端口全部占用时由系统分配临时端口。启动日志 `backend.log` 在应用数据目录中。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，桌面版从「文件 → 打开作品与配置目录」打开数据目录，在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和插件开关。
+默认端口 3000 不可用时，启动器会在 3010 至 3019 中选择可用端口。3001 和 3002 保留给旧版服务。桌面安装版会检查实际连接和绑定结果，再核对本次启动标识。常用端口全部占用时由系统分配临时端口。启动日志 `backend.log` 在应用数据目录中。要固定端口，源码版运行 `CUEARC_PORT=3020 bash "打开 CueArc.command"`，桌面版从「文件 → 打开作品与配置目录」打开数据目录，在 `config.env` 中填写 `PORT=3020`。浏览器按端口区分本地存储，切换端口后请确认校准值和插件开关。
 
 ## 音乐与模型
 
@@ -84,7 +84,7 @@ npm --prefix frontend run dev
 
 `POST /api/projects/{project_id}/instruments/{instrument_id}/noise-reduction` 接收 `take_id` 和布尔值 `enabled`。仅支持当前的 `text2music`、`lego` 和 `repaint` 版本。首次开启时由 `reduce_stem_noise` 分块处理，核对当前版本后再原子写入对应的 `.clean.wav`。原文件始终由 `audio_file` 指向。`playback_file` 先选合拍版或原版，再根据 `noise_reduced` 选择该版本的降噪副本。缺少降噪文件时重新读取项目会关闭降噪。
 
-浏览器用接口返回的 `url` 加载音频。同一版本切换降噪时按当前播放位置交叉淡化 25 毫秒。摄像头只申请视频，桌面首页、手机遥控页和 Vite 的开发与预览服务器都返回 `Permissions-Policy: microphone=()`。
+浏览器用接口返回的 `url` 加载音频。同一版本切换降噪时按当前播放位置交叉淡化 25 毫秒。摄像头只申请视频，桌面首页和 Vite 的开发与预览服务器都返回 `Permissions-Policy: microphone=()`。
 
 ### 项目时长、段落与节拍
 
@@ -143,10 +143,14 @@ ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \
 
 摄像头需要本机页面或 HTTPS。允许摄像头权限后，让手掌和手腕完整入镜。若耳机或音箱改变，重新运行「设置 → 指挥 → 音画延迟校准」。校准会调整判定时间，蓝牙设备本身的传输延迟仍然存在。曲目挑战直接调整录音播放速度，调整 BPM 也会改变音高。
 
-手机指挥需先构建前端，在「设置 → 指挥」选择「手机指挥」，再到「输出」开启分享并扫码。声音从电脑播放。
+### 右手指挥棒
 
-- **同一 Wi-Fi**　用 `bash scripts/dev-certs.sh` 生成本地 HTTPS 证书，在手机信任相应的公开根证书后使用 3002 端口。私钥留在电脑。IP 改变后需要重新生成证书。
-- **跨网络**　安装 cloudflared，在「输出」中启动隧道。隧道连接专用手机入口 `127.0.0.1:3001`。用完关闭分享，勿转发配对二维码。
+设置只提供摄像头识别左右手和右手指挥棒两种输入。旧的手机偏好迁回摄像头。蓝牙配对由系统完成，前端在用户点击时通过 [WebHID](https://developer.chrome.com/docs/capabilities/hid) 授权已配对的右手柄。Electron 的 [设备选择](https://www.electronjs.org/docs/latest/tutorial/devices) 仅面向当前本机主窗口，系统蓝牙设置由隔离的 preload 打开。刷新后重新授权并校准，不自动占用设备。
+
+- **传输**　[joyCon.ts](../frontend/src/lib/baton/joyCon.ts) 依据 [Switch 蓝牙报告说明](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/bluetooth_hid_notes.md) 分开发送输入模式、IMU、震动指令。WebHID 已拆出 reportId。标准 0x30 载荷的第 12 字节偏移开始，每组 12 字节，小端有符号加速度和角速度各三轴，最多三组，相邻 5 ms。0x21 回执和全零填充不能用于判拍。未知手柄仅展示诊断信息，不向它发送 Switch 指令。识别出的只读接口只接收 0x30。
+- **连接**　[device.ts](../frontend/src/lib/baton/device.ts) 分开维护已打开、体感流、握持校准三个状态。震动按命中触发，限时发送停止包。系统震动器仅在厂商和产品编号唯一匹配时回退。检查 0x48 回执或发送结果仍无法证明马达实际振动。诊断使用本机计数，不记录序列号或导出原始轨迹。
+- **判拍**　[motion.ts](../frontend/src/lib/baton/motion.ts) 静止估计零偏，以一次下点和一次右扫建立局部正交轴。用回弹或停稳确认落点，按原转折时刻与音频时钟比较。震动期间抑制垂直触发，保留横向运动。指挥棒与摄像头分别保存延迟补偿和课程成绩。
+- **课程与舞台**　[chart.ts](../frontend/src/lib/baton/chart.ts) 生成逐拍目标，示范和评分共用拍位与时值。[judge.ts](../frontend/src/lib/baton/judge.ts) 按课程计权，提前终止不出分。现场《古巴舞曲》沿用换拍时间线，使用四次命中落棒的力度评分渐强。
 
 ## 验证改动
 
@@ -155,20 +159,26 @@ ACESTEP_API_URL=http://127.0.0.1:8001 ALLOW_SYNTH_FALLBACK=0 \
 ```bash
 .venv/bin/python -m unittest discover -s backend -p 'test_*.py'
 npm --prefix frontend run typecheck
-node --test desktop/service.test.cjs
+node --test desktop/*.test.cjs
 frontend/node_modules/.bin/esbuild frontend/tests/*.test.ts --bundle --platform=node --outdir=build/tests --out-extension:.js=.cjs
 node --test build/tests/*.test.cjs
 npm --prefix frontend run build
 ```
 
-测试覆盖关卡判定、手势识别、跟练评分、延迟校准、手机配对和音轨生成。真实摄像头、蓝牙耳机和外部模型需单独验证。
+启动本机页面后，以下脚本用独立的 Chrome 会话模拟手柄和连接异常。请按启动器实际端口调整网址。静态站点可传入带路径前缀的预览地址。加 `--full` 会按实际时长走完整场排练、曲目挑战、现场演出与考试。
+
+```bash
+node frontend/scripts/check-baton.mjs http://127.0.0.1:3000/ --full
+```
+
+传感器单测会对示范轨迹求导并加入抖动和马达噪声，以不同采样频率和速度回放。测试不证明某款兼容手柄可用。实物验收需核对右柄装配、系统蓝牙配对、授权、静握约 1 g、下点与右扫、四次试挥、震动开关、断线和重连。可记录设备编号、报告类型、长度和帧率，勿收集设备序列号。
 
 ## 代码导航
 
 | 位置 | 职责 |
 | --- | --- |
 | [frontend/src/pages](../frontend/src/pages) | 教学、关卡、项目与设置界面 |
-| [camera](../frontend/src/lib/camera) · [gestureMusic](../frontend/src/lib/gestureMusic) · [teaching](../frontend/src/lib/teaching) | 追踪、关卡编排、评分和实时声音 |
+| [baton](../frontend/src/lib/baton) · [camera](../frontend/src/lib/camera) · [gestureMusic](../frontend/src/lib/gestureMusic) · [teaching](../frontend/src/lib/teaching) | 追踪、关卡编排、评分和实时声音 |
 | [backend/app.py](../backend/app.py) · [backend/project.py](../backend/project.py) | HTTP 接口、项目与音轨版本管理 |
 | [generation_backend.py](../backend/generation_backend.py) · [score_gen.py](../backend/score_gen.py) | 分轨生成、写谱与渲染 |
 | [assets/repertoire](../assets/repertoire) | 内置曲目的录音、总谱和 MIDI |

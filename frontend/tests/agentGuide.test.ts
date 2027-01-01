@@ -33,8 +33,13 @@ test("storage, pairing, recordings and technique answers respect the question an
   const ask = (q: string, web = false) => answerFromGuide(q, null, web);
   assert.match(ask("生成的音轨保存在哪里"), /保存在本机/);
   assert.match(ask("生成的音轨保存在哪里", true), /当前浏览器/);
-  assert.match(ask("怎么配对手机"), /开启分享/);
-  assert.match(ask("怎么配对手机", true), /需要桌面版/);
+  assert.match(ask("怎么配对手机"), /左右手模式/);
+  assert.match(ask("怎么配对手机", true), /右手指挥棒模式/);
+  const stick = (q: string) => answerFromGuide(q, "left-dynamics", false, "baton");
+  assert.match(stick("指挥棒怎么连接？"), /系统蓝牙.*连接蓝牙手柄/);
+  assert.match(stick("渐强怎么做？"), /挥幅/);
+  assert.doesNotMatch(stick("我练习时该先注意什么？"), /左掌|左手/);
+  assert.match(stick("体感如何校准"), /回中/);
   assert.match(ask("录像怎么保存"), /刷新或关闭后清除/);
   assert.match(ask("蓝牙设备延迟"), /音画延迟校准/);
   assert.match(ask("左手怎样收拍"), /延续与结束/);
@@ -83,4 +88,11 @@ test("a late configuration check or model reply cannot replace the newly selecte
   assert.equal(state().agentBusy, false);
   assert.equal(state().agentMessages.length, 2);
   assert.match(state().agentMessages[1].content, /三拍 · 感受流动/);
+});
+
+test("baton help distinguishes authorizing a controller from data, with no camera required", () => {
+  const answer = (q: string) => answerFromGuide(q,null,false,"baton");
+  assert.match(answer("手柄已连接但是没反应"),/手柄信号诊断/);
+  assert.match(answer("还要摄像头吗"),/无需摄像头/);
+  assert.match(answer("评分规则"),/权重.*逐拍复盘/);
 });

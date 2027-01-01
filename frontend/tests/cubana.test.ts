@@ -3,6 +3,7 @@ import test from "node:test";
 import { CameraIntentSource, type ConductSample } from "../src/lib/camera/cameraIntentSource";
 import { ConductingModel } from "../src/lib/camera/conductingModel";
 import { cubana, cubanaTimeline as timeline, crescendo } from "../src/lib/cubana";
+import { BatonMotion, strokePower } from "../src/lib/baton/motion";
 import { CubanaDynamics, CubanaJudge } from "../src/lib/cubanaJudge";
 import { sectionPosition } from "../src/lib/formation";
 import { matchesTempo, measureProgress } from "../src/lib/meter";
@@ -338,4 +339,53 @@ test("渐强末尾允许自然收手，中途回落、整拍遮挡不能当成�
   }
   assert.equal(d.result(52).coverage, 12);
   assert.equal(d.result(52).score, null);
+});
+
+test("右手棒通过连续转角完成现场换拍，渐强只取四个命中大拍的下挥力度", () => {
+  function perform(grow: boolean) {
+    const m = new BatonMotion(), judge = new CubanaJudge(true);
+    for (let t=0;t<2000;t+=5) {
+      m.push({t,accel:[0,0,1],gyro:[t>=910 && t<1060 ? 85 : 0,t>=1600 && t<1800 ? 93 : 0,0]});
+    }
+    let prev = guide(-2), sent = -Infinity, until = -Infinity;
+    for (let ms=-1995;ms<=52000;ms+=5) {
+      const seconds = ms/1000, t = 5000+ms, p = guide(seconds);
+      const scale = grow ? .55 + 1.35 * lift(seconds+1) : 1;
+      const frame = m.push({t,accel:[0,0,1],gyro:[(prev.y-p.y)*9000*scale,(p.x-prev.x)*9000,0]},1,t<until)!;
+      prev = p;
+      const s = frame.stroke;
+      if (!s && t - sent < 15) continue;
+      sent = t;
+      const result = judge.sample({t, seconds, x:frame.x, rate:1},
+        s ? {t:s.at, seconds:(s.at-5000)/1000, rate:1} : undefined).at(-1);
+      if (result && result.grade !== "miss" && s) {
+        judge.notePower(result.serial,strokePower(s));
+        until = t + (result.inBar === 1 ? 76 : 56);
+      }
+    }
+    return judge.finish(52);
+  }
+  const good = perform(true), flat = perform(false);
+  assert.equal(good.hits,67);
+  assert.equal(good.correct,41);
+  assert.equal(good.switched,14);
+  assert.equal(good.left.score,null);
+  assert.equal(good.stick?.coverage,4);
+  assert.ok(good.stick!.score! >= 90);
+  assert.ok(good.score! >= 98);
+  assert.ok(flat.score! < good.score!);
+  const missing = new CubanaJudge(true);
+  timeline.pulses.forEach((p,i) => { if (p.at !== crescendo.start) missing.notePower(i, lift(p.at)); });
+  assert.equal(missing.finish(52).stick?.score,0);
+});
+
+test("连接右柄但不挥棒时现场统计保留漏拍，不给出虚假的演奏成绩", () => {
+  const j = new CubanaJudge(true);
+  for (let t=-250;t<=52000;t+=20) j.sample({t:5000+t,seconds:t/1000,x:.5,rate:1});
+  const report = j.finish(52);
+  assert.equal(report.hits,0);
+  assert.equal(report.omitted,67);
+  assert.equal(report.right,null);
+  assert.equal(report.score,null);
+  assert.match(report.advice,/试挥四次/);
 });

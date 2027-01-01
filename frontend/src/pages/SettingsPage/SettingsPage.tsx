@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { settingsPages, type SettingsPageSpec, type SettingsTopic } from "../../lib/settingsPages";
 import { Button } from "../../components/Button/Button";
 import { TrailPicker } from "../../components/MeteorTrail/MeteorTrail";
+import { BatonSettings } from "../../components/Baton/BatonSettings";
 import { VolumeSettings } from "./VolumeSettings";
 import { LatencyCalibration } from "../../components/LatencyCalibration/LatencyCalibration";
 import { api, ApiError, type LokrOption, type LLMProvider, type LLMStatus, type ScoreStatus } from "../../lib/api";
@@ -212,13 +213,8 @@ export function SettingsPage() {
         <VolumeSettings />
       </Card>
 
-      {staticSite ? <Card topic="conduct" title="指挥方式" note="用摄像头单手或双手指挥，画面在本机处理。">
-        <a href={downloadsUrl} target="_blank" rel="noreferrer">用手机指挥请下载桌面版 ↗</a>
-      </Card> : <Card topic="conduct"
-        title="指挥方式"
-        note="选择在「输出」页用哪种设备指挥。音乐由电脑播放。"
-      >
-        <div className={styles.optionList}>
+      <Card topic="conduct" title="指挥方式" note="教学、考试、关卡与演奏共用此设置。">
+        <div className={styles.optionList} role="group" aria-label="指挥方式">
           {CONDUCT_MODES.map((m) => (
             <button
               key={m.id}
@@ -232,10 +228,11 @@ export function SettingsPage() {
             </button>
           ))}
         </div>
-      </Card>}
+        {conductMode === "baton" && <BatonSettings />}
+      </Card>
 
       <Card topic="latency" title="音画延迟校准">
-        <LatencyCalibration />
+        <LatencyCalibration key={conductMode} mode={conductMode} />
       </Card>
 
       {BUILT_IN_PLUGINS.map(({ id, label, description }) => (

@@ -32,7 +32,8 @@ export function playVolumeSample(ctx: AudioContext) {
 }
 
 export function pianoBeat(ctx: AudioContext, at: number, lesson: Lesson, meter: Meter,
-  beat: number, seconds: number, lastBar = false) {
+  beat: number, seconds: number, lastBar = false, power?: number) {
+  const gain = power == null ? 1 : .48 + power;
   const bar = Math.floor(beat / meter);
   const pos = beat % meter;
   const chord = chords[lastBar ? 2 : bar % 4];
@@ -48,11 +49,11 @@ export function pianoBeat(ctx: AudioContext, at: number, lesson: Lesson, meter: 
   const variation = lesson.id === "finale" ? Math.floor(bar / 4) % 4 : 0;
   const voice = melody[bar % 4][variation === 1 ? 3 - pos : pos];
   if (pos === 0 || pos === 2 && meter === 4) {
-    key(ctx, at, chord[0], pos === 0 ? .15 : .088, duration);
+    key(ctx, at, chord[0], (pos === 0 ? .15 : .088) * gain, duration);
   } else {
-    key(ctx, at, chord[1], .056, duration);
+    key(ctx, at, chord[1], .056 * gain, duration);
   }
-  key(ctx, at, chord[lastBar && pos === meter - 1 ? 2 : voice], pos === 0 ? .119 : .079, duration);
+  key(ctx, at, chord[lastBar && pos === meter - 1 ? 2 : voice], (pos === 0 ? .119 : .079) * gain, duration);
   if (variation >= 2 && !lastBar) {
     key(ctx, at + seconds / 2, chord[variation === 2 ? 2 : 3], .045, seconds * .48);
   }
@@ -116,7 +117,7 @@ export class LessonPlayer {
   readonly context = new AudioContext();
   readonly timeline: LessonTimeline;
   private timer?: ReturnType<typeof setInterval>;
-  constructor(private lesson: Lesson, private meter: Meter, private bpm: number) {
+  constructor(private lesson: Lesson, private meter: Meter, private bpm: number, private powers?: (number | undefined)[]) {
     this.timeline = new LessonTimeline(lesson.id, meter, bpm, lesson.music.bars, lesson.study);
   }
   async start(countInBars: number): Promise<BeatGrid> {
@@ -139,7 +140,7 @@ export class LessonPlayer {
             if (n === -1 && this.lesson.music.pickup) key(ctx, at, 69, .11, beatLength);
           } else if (this.lesson.study) {
             studyPulse(ctx, at, this.lesson.study, n, times[n + 1] - times[n]);
-          } else pianoBeat(ctx, at, this.lesson, this.meter, n, times[n + 1] - times[n], n >= times.length - 1 - this.meter);
+          } else pianoBeat(ctx, at, this.lesson, this.meter, n, times[n + 1] - times[n], n >= times.length - 1 - this.meter, this.powers?.[n]);
         }
         n++;
       }

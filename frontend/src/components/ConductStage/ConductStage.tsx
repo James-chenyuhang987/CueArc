@@ -1,3 +1,4 @@
+import { LiveBaton } from "../Baton/LiveBaton";
 import type { CSSProperties } from "react";
 import { gradeText, type ExpressionResult, type Verdict } from "../../lib/conductJudge";
 import { sides } from "../../lib/camera/dualBeat";
@@ -70,7 +71,7 @@ interface Props {
   tracking: boolean;
   /** 用户打完的拍数，每确认一拍 +1。只用它的「变没变」。 */
   beatCount: number;
-  /** 画面中央该说的一句话。调用方按状态给（它才知道手机接没接进来）。 */
+  /** 画面中央该说的一句话。调用方按状态给。 */
   hint: string;
   sections?: FormationSection[];
   liveReport?: LiveReport | null;
@@ -137,7 +138,7 @@ export function ConductStage({
   const target = region === "left" ? "左半屏" : region === "right" ? "右半屏" : "画面";
   const prompt = phase === "release" ? "收拍 · 等余音结束" : phase === "prepare" ? "预备 · 不计分" : null;
   const ready = !tracking
-    ? mode === "camera" ? `请将${required}移入${target}` : "等待手机动作"
+    ? mode === "camera" ? `请将${required}移入${target}` : "等待右手柄体感数据"
     : timeline.excerpt?.id === "cubana" ? "听乐句，落腕回弹" : verdict ? "跟随光点继续" : "落手回弹起拍";
 
   return (
@@ -175,22 +176,17 @@ export function ConductStage({
           ) : (
             <div className={styles.pulse}>
               <OrchestraScene region="full" cue={running ? beatCount : undefined} />
-              {/*
-                电脑模式下没有画面可看：手机给的是姿态和加速度，没有「手在哪儿」
-                这回事，画一条轨迹出来就是编的。所以这里只呈现引擎**真的**收到的
-                东西 —— 力度（光晕大小）和拍点（闪一下）。
-              */}
               <div
                 className={styles.pulseHalo}
                 style={{ transform: `scale(${0.55 + dynamics * 0.85})`, opacity: 0.2 + dynamics * 0.65 }}
               />
-              <div className={styles.pulseCore} />
+              {running && <LiveBaton />}
               {!onCloseRecap && !running && <span className={styles.pulseHint}>{hint}</span>}
             </div>
           )}
 
           {onCloseRecap ? <ConductRecap liveReport={liveReport} stats={verdict} hands={hands} dualBeat={dualBeat} camera={mode === "camera"} onClose={onCloseRecap} /> :
-            <ConductGuide leftVisible={leftVisible} level={dynamics} timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
+            <ConductGuide baton={mode === "baton"} leftVisible={leftVisible} level={dynamics} timeline={timeline} running={running} sections={sections} expressionResult={tracking ? expressionResult : null}
               swapHands={left} dualBeat={dualBeat} calibration={calibration} />}
 
           {running && (dualBeat ? (

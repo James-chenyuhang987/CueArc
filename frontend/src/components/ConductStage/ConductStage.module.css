@@ -194,7 +194,7 @@
   .pulseHint { place-self: center; margin: 0; }
 }
 
-/* ---------- 电脑模式：没有画面时的脉动 ---------- */
+/* ---------- 右手指挥棒 ---------- */
 
 .pulse {
   position: absolute;
@@ -212,14 +212,7 @@
   transition: transform 0.09s linear, opacity 0.09s linear;
 }
 
-.pulseCore {
-  grid-area: 1 / 1;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--wave-4);
-}
-
+.pulse > svg { width: 62%; height: 80%; inset: 10% 19%; }
 .pulseHint {
   grid-area: 1 / 1;
   align-self: end;

@@ -17,7 +17,8 @@ interface Props {
 const grades = ["perfect", "hit", "miss"] as const;
 
 function LiveDetails({ live }: { live: LiveReport }) {
-  const { left, changes, right, score, total, expected } = live;
+  const { left, stick, changes, right, score, total, expected } = live;
+  const expression = stick ?? left;
   return <div className={styles.live}>
     <div className={styles.body}>
       <div className={styles.dial} data-score={score ?? undefined} aria-label={score == null ? "暂无总评" : `总分 ${score}`}>
@@ -57,9 +58,9 @@ function LiveDetails({ live }: { live: LiveReport }) {
       <span>换拍 <b>{changes.length ? live.switched + "/" + changes.length : "—"}</b></span>
     </div>
     <div className={styles.breakdown}>
-      <b>左手 · 渐强 10%</b><b>{left.score == null ? "未评分" : left.score + " 分"}</b>
+      <b>{stick ? "挥棒" : "左手"} · 渐强 10%</b><b>{expression.score == null ? "未评分" : expression.score + " 分"}</b>
     </div>
-    <div className={styles.results}>{left.advice} · 采到 {left.coverage}/16 段</div>
+    <div className={styles.results}>{expression.advice} · {expression.coverage}/{stick ? "4 个大拍" : "16 段"}</div>
     <p>{live.advice}</p>
     <details className={styles.rules}>
       <summary>查看换拍记录与评分依据</summary>
@@ -68,12 +69,13 @@ function LiveDetails({ live }: { live: LiveReport }) {
       <div className={styles.switches}>
         {changes.map(c => <span key={c.bar} data-hit={c.ok}>第 {c.bar} 小节 {c.ok ? "✓" : c.reason}</span>)}
       </div>
-      {left.score != null && <div>左手抬高 {Math.round(left.lift! * 100)}% · 展开 {Math.round(left.spread! * 100)}% · 连贯性 {Math.round(left.continuity! * 100)}% · 曲线吻合 {Math.round(left.fit! * 100)}%</div>}
+      {!stick && left.score != null && <div>左手抬高 {Math.round(left.lift! * 100)}% · 展开 {Math.round(left.spread! * 100)}% · 连贯性 {Math.round(left.continuity! * 100)}% · 曲线吻合 {Math.round(left.fit! * 100)}%</div>}
       右手按落点 70%、拍型 20%、换拍 10% 计算。偏差在 {cubanaTiming.exactMs} 毫秒内得满额落点分，超过后逐渐扣分。相邻命中拍一早一晚且均超过 {cubanaTiming.exactMs} 毫秒时，按幅度再扣后一次落点分的最多 10%。
       6/8 超过 {cubanaTiming.twoMs} 毫秒、3/4 超过 {cubanaTiming.threeMs} 毫秒算超出时限。偏差中位数按已配对落点的绝对偏差计算。
       每拍只计一次。多挥折减系数为已追踪拍数 ÷（已追踪拍数 + 多挥次数）。拍型检查非首拍的横向动作，换拍要打全新小节、走向正确且没有多挥。
       非首拍漏拍或超时也算拍型未完成。方向未识别的命中拍跳过拍型判定。未完整追踪的换拍小节跳过，尚无换拍记录时按前两项比例评分。
-      右手追踪不足八成、少于 8 拍或可检查走向的命中拍不足 65% 时不评分。左手只看第 5–6 小节的抬掌、展开、连贯性和渐强曲线，缺少任一手成绩时不出总分。
+      右手追踪不足八成、少于 8 拍或可检查走向的命中拍不足 65% 时不评分。{stick ? "第 5–6 小节按四次下挥的角速度、转角和逐拍增强的连贯性评分，漏拍时渐强为零。完成渐强段后显示总分。" :
+        "左手只看第 5–6 小节的抬掌、展开、连贯性和渐强曲线，缺少任一手成绩时不出总分。"}
     </details>
   </div>;
 }
@@ -108,7 +110,7 @@ function Score({ stats: raw, hand = "", camera, liveReport: live }: Pick<Props, 
     <p>{result.advice}</p>
   </> : <div className={styles.empty}>
     <strong>还没识别到{hand}挥拍</strong>
-    <p>{camera ? "让手掌进入识别区，跟着光点落手回弹。" : "确认手机已连接，跟着光点轻挥手机。"}</p>
+    <p>{camera ? "让手掌进入识别区，跟着光点落手回弹。" : "检查右手柄和校准状态，跟着光点下点回弹。"}</p>
   </div>;
 }
 

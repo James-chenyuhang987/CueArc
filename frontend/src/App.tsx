@@ -17,10 +17,8 @@ import { OutputPage } from "./pages/OutputPage/OutputPage";
 import { ModelsPage } from "./pages/ModelsPage/ModelsPage";
 import { TrainPage } from "./pages/TrainPage/TrainPage";
 import { SettingsPage } from "./pages/SettingsPage/SettingsPage";
-import { RemotePage } from "./pages/RemotePage/RemotePage";
 import { DebugConductPage } from "./pages/DebugConductPage/DebugConductPage";
 import { useAppStore } from "./state/store";
-import { staticSite } from "./lib/site";
 
 const PAGES = {
   home: HomePage,
@@ -64,10 +62,6 @@ export function App() {
   // 替换成字面量 false，整个分支才会被判成死代码、DebugConductPage 才摇得掉。
   // 写成 if (isDebugConduct()) 的话 Rollup 证明不了它恒为假，调试页会被打进生产包。
   if (import.meta.env.DEV && isDebugConduct()) return <DebugConductPage />;
-
-  if (!staticSite && (window.location.pathname === "/remote" || new URLSearchParams(window.location.search).has("conduct"))) {
-    return <RemotePage />;
-  }
 
   return (
     <div style={{ display: "flex", height: fixed ? "100dvh" : "100vh", overflow: "hidden" }}>

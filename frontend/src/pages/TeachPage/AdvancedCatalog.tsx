@@ -1,8 +1,9 @@
+import { batonLesson } from "../../lib/baton/curriculum";
 import { ADVANCED_LESSONS, type Study } from "../../lib/teaching/advanced";
 import { useAppStore } from "../../state/store";
 import styles from "./TeachPage.module.css";
 
-function PulseCover({ study }: { study: Study }) {
+function PulseCover({ study, stick }: { study: Study; stick: boolean }) {
   const rows = study.kind === "compound" ? [study.cycle[0], study.cycle[0]] : study.cycle;
   return <svg className={styles.staff} viewBox="0 0 300 92" aria-hidden="true">
     {rows.slice(0, 2).map(({ groups, signature, end, start }, row) => {
@@ -23,7 +24,7 @@ function PulseCover({ study }: { study: Study }) {
             {strong && <path d={`M${beatX(x)} -9q${(length-1)*dx/2} -10 ${(length-1)*dx} 0`}
               fill="none" stroke={color} strokeWidth="1.5" opacity=".76" />}
             {Array.from({length}, (_, j) => {
-              const accent = !j && strong;
+              const accent = !j && strong && !(stick && study.kind === "offbeat" && row === 1 && !g);
               const entry = study.kind === "offbeat" && row === 1 && !g && j === 1;
               return <circle key={j} cx={beatX(x+j)} r={accent || entry ? 4.7 : 2.4}
                 fill={entry ? "var(--warn)" : accent ? color : "var(--ink-44)"} />;
@@ -36,20 +37,21 @@ function PulseCover({ study }: { study: Study }) {
 }
 
 export function AdvancedCatalog({ scores }: { scores: Record<string, number> }) {
+  const stick = useAppStore(s => s.conductMode === "baton");
   const openLesson = useAppStore(s => s.openLesson);
   const finale = ADVANCED_LESSONS[ADVANCED_LESSONS.length - 1];
   return <>
     <div className={styles.advancedUnits}>
       {ADVANCED_LESSONS.slice(0, -1).map((lesson, i) =>
         <button key={lesson.id} className={styles.studyCard} type="button" onClick={() => openLesson(lesson.id)}>
-          <div className={styles.studyCover}><PulseCover study={lesson.study} /></div>
+          <div className={styles.studyCover}><PulseCover study={lesson.study} stick={stick} /></div>
           <div className={styles.studyBody}>
             <div className={styles.studyLine}>
-              <span>A{i + 1}　{lesson.hands === "both" ? "双手配合" : "右手打拍"}</span>
+              <span>A{i + 1}　{stick ? "右手指挥棒" : lesson.hands === "both" ? "双手配合" : "右手打拍"}</span>
               <span>{scores[lesson.id] === undefined ? "→" : scores[lesson.id] + " 分"}</span>
             </div>
-            <strong>{lesson.title}</strong>
-            <span>{lesson.goal}</span>
+            <strong>{stick ? batonLesson(lesson).title : lesson.title}</strong>
+            <span>{stick ? batonLesson(lesson).goal : lesson.goal}</span>
           </div>
         </button>)}
     </div>

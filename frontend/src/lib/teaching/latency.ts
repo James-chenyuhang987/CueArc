@@ -1,3 +1,4 @@
+import type { ConductMode } from "../conductMode";
 /**
  * 音画延迟校准。
  *
@@ -40,24 +41,26 @@ export const CALIBRATION_TAPS = 10;
 /** 前几下不算 —— 人要一两拍才进得去。 */
 const WARMUP_TAPS = 3;
 
-export function readLatencyMs(): number | null {
-  const stored = readPreference("audioLatencyMs");
+// 下挥、按键和摄像头的固定偏差不同。切换设备时保留各自的校准值。
+const latencyKey = (mode: ConductMode) => mode === "baton" ? "batonLatencyMs" : "audioLatencyMs";
+export function readLatencyMs(mode: ConductMode = "camera"): number | null {
+  const stored = readPreference(latencyKey(mode));
   if (!stored?.trim()) return null;
   const value = Number(stored);
   return Number.isFinite(value) && Math.abs(value) <= MAX_LATENCY_MS ? value : null;
 }
 
-export function getLatencyMs(): number {
-  return readLatencyMs() ?? 0;
+export function getLatencyMs(mode: ConductMode = "camera"): number {
+  return readLatencyMs(mode) ?? 0;
 }
 
-export function setLatencyMs(ms: number): boolean {
+export function setLatencyMs(ms: number, mode: ConductMode = "camera"): boolean {
   if (!Number.isFinite(ms) || Math.abs(ms) > MAX_LATENCY_MS) return false;
-  return savePreference("audioLatencyMs", String(Math.round(ms)));
+  return savePreference(latencyKey(mode), String(Math.round(ms)));
 }
 
-export function clearLatency(): boolean {
-  return savePreference("audioLatencyMs", null);
+export function clearLatency(mode: ConductMode = "camera"): boolean {
+  return savePreference(latencyKey(mode), null);
 }
 
 /** 使用按下时刻，排除松手时间及主线程处理事件前的等待。 */

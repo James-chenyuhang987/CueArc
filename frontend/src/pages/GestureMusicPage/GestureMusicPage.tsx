@@ -9,7 +9,10 @@ import styles from "./GestureLevelMode.module.css";
 const GestureLevelMode = lazy(() => import("./GestureLevelMode")
   .then((module) => ({ default: module.GestureLevelMode })));
 
+const BatonLevels = lazy(() => import("./BatonLevels").then(m => ({ default: m.BatonLevels })));
+
 export function GestureMusicPage() {
+  const stick = useAppStore(s => s.conductMode === "baton");
   const enabled = usePluginEnabled("gesture-level");
   const setEnabled = usePluginStore(s => s.setEnabled);
   const goBack = useAppStore(s => s.goBack);
@@ -36,7 +39,8 @@ export function GestureMusicPage() {
 
   return (
     <Suspense fallback={<p className={styles.page} role="status">正在加载关卡…</p>}>
-      <GestureLevelMode initialMeter={meter === 3 || meter === 4 ? meter : 2} onExit={back} />
+      {stick ? <BatonLevels initialMeter={meter === 3 || meter === 4 ? meter : 2} onExit={back} /> :
+        <GestureLevelMode initialMeter={meter === 3 || meter === 4 ? meter : 2} onExit={back} />}
     </Suspense>
   );
 }

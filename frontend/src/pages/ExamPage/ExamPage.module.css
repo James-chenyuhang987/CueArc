@@ -231,3 +231,9 @@
   .body { padding: 16px 12px 40px; }
   .col { min-width: 0; padding: 16px; }
 }
+
+.body[data-playing=true] { max-width: 984px; padding-block: 12px; margin: 0 auto; }
+.body[data-playing=true] .grid { grid-template-columns: minmax(0,1fr); }
+.body[data-playing=true] .col { display: none; }
+.stick { min-width: 0; }
+.stick > p:first-child { margin: 4px 0 14px; }

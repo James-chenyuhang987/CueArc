@@ -103,6 +103,7 @@ function geometry(pos: Point, open: boolean) {
 }
 
 export function AgentPanel() {
+  const stick = useAppStore(s => s.conductMode === "baton");
   const open = useAppStore((s) => s.agentOpen);
   const setOpen = useAppStore((s) => s.setAgentOpen);
   const hasMessages = useAppStore((s) => s.agentMessages.length > 0);
@@ -249,7 +250,7 @@ export function AgentPanel() {
           </div>
         </header>
 
-        <AgentChat suggestions={SUGGESTIONS} />
+        <AgentChat suggestions={stick ? ["指挥棒怎么连接？","怎样挥棒渐强？","四拍怎么打？","如何校准陀螺仪？"] : SUGGESTIONS} />
       </div>
     </div>
   );

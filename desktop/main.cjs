@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, systemPreferences } = require('electron');
+const { chooseController } = require('./controller.cjs');
 const { spawn } = require('node:child_process');
 const { startService, stopService } = require('./service.cjs');
 const fs = require('node:fs');
@@ -144,14 +145,30 @@ function openExternal(url) {
 
 function configureSecurity() {
   const current = session.defaultSession;
+  const trusted = frame => !!frame && !!mainWindow && !mainWindow.isDestroyed()
+    && !frame.isDestroyed() && frame === mainWindow.webContents.mainFrame && isLocal(frame.url);
+  current.on('select-hid-device', (event, details, callback) => {
+    event.preventDefault();
+    void chooseController({
+      devices: details.deviceList, trusted: () => trusted(details.frame),
+      prompt: options => dialog.showMessageBox(mainWindow, options),
+    }).then(id => callback(id), () => callback());
+  });
+  ipcMain.handle('baton:bluetooth-settings', async event => {
+    if (!trusted(event.senderFrame)) throw new Error('请从 CueArc 主窗口操作。');
+    if (mac || windows) await shell.openExternal(mac
+      ? 'x-apple.systempreferences:com.apple.BluetoothSettings' : 'ms-settings:bluetooth');
+  });
   current.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
     if (!contents || !isLocal(requestingOrigin) || !isLocal(contents.getURL())) return false;
+    if (permission === 'hid') return contents === mainWindow?.webContents && details.isMainFrame !== false;
     if (permission === 'media') return details.mediaType === 'video';
     return permission === 'fullscreen' || permission === 'clipboard-sanitized-write';
   });
   current.setPermissionRequestHandler(async (contents, permission, callback, details) => {
     const allowed = !!contents && isLocal(contents.getURL()) && isLocal(details.requestingUrl);
     if (!allowed) return callback(false);
+    if (permission === 'hid') return callback(contents === mainWindow?.webContents && details.isMainFrame !== false);
     if (permission === 'media' && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video') {
       if (mac) {
         try { return callback(await systemPreferences.askForMediaAccess('camera')); }

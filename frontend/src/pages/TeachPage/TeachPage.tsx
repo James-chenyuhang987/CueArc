@@ -1,3 +1,5 @@
+import { batonLesson, batonUnits } from "../../lib/baton/curriculum";
+import { BatonLink } from "../../components/Baton/BatonSettings";
 import { useLayoutEffect, useRef } from "react";
 import { readScores } from "../../lib/teaching/progress";
 import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
@@ -38,7 +40,26 @@ function BeatTrace({ x, y, size, meter = 4 }: { x: number; y: number; size: numb
   );
 }
 
-function UnitCover({ unit }: { unit: Unit }) {
+function UnitCover({ unit, stick }: { unit: Unit; stick: boolean }) {
+  if (stick) {
+    const paths = {
+      1: "M103 79 Q105 38 47 76 Q87 10 194 76 Q187 22 124 68 Q77 -31 103 79",
+      2: "M47 72 Q71 -25 106 78 Q117 38 137 78 Q157 28 181 78",
+      3: "M30 78 Q45 39 64 78 Q84 21 101 78 Q127 0 151 78 Q173 -29 206 78",
+      4: "M37 78 Q79 -20 125 78 Q144 25 157 78 Q164 37 173 78 Q179 48 188 78",
+      5: "",
+    };
+    return <svg className={styles.diagram} viewBox="0 0 240 112" aria-label={batonUnits[unit-1].summary} role="img">
+      <path d="M20 78H220" className={styles.midline}/>
+      <path d={paths[unit]} className={styles.trace} strokeDasharray="3 3"/>
+      <g transform={"translate(" + (unit === 1 ? "103" : unit === 2 ? "106" : unit === 3 ? "151" : "125") + " 78) rotate(-33)"}
+        fill="var(--beat-left)">
+        <path d="M0 -.75L80 -2V2L0 .75Z"/><circle r="4" />
+        <rect x="71" y="-4" width="28" height="8" rx="4" fill="var(--surface)" stroke="var(--beat-left)"/>
+        <path d="M75 -4V4" stroke="var(--beat-left)" strokeWidth="2"/>
+      </g>
+    </svg>;
+  }
   if (unit === 1) {
     return <svg className={styles.diagram} viewBox="0 0 240 112" role="img" aria-label="右手四拍">
       <g transform="translate(120 -5) scale(1.6 1) translate(-60 0)"><BeatTrace x={0} y={-4} size={120} /></g>
@@ -88,11 +109,14 @@ export function TeachPage() {
   const openLesson = useAppStore((s) => s.openLesson);
   const advanced = useAppStore(s => s.activePage === "teach-advanced");
   const setPage = useAppStore(s => s.setActivePage);
-  const scores = readScores(advanced);
-  const lessons = advanced ? ADVANCED_LESSONS : LESSONS;
+  const mode = useAppStore(s => s.conductMode);
+  const stick = mode === "baton";
+  const scores = readScores(advanced, mode);
+  const base = advanced ? ADVANCED_LESSONS : LESSONS;
+  const lessons = stick ? base.map(batonLesson) : base;
   const count = Object.keys(scores).length;
   const next = lessons.find(l => scores[l.id] === undefined) ?? lessons[0];
-  const finale = LESSONS[LESSONS.length - 1];
+  const finale = lessons[lessons.length - 1];
   const page = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     page.current?.closest("main")?.scrollTo({ top: 0 });
@@ -103,6 +127,7 @@ export function TeachPage() {
       <header className={styles.header}>
         <h1 className="display-1">{advanced ? "进阶教学" : "指挥教学"}</h1>
         <span className={styles.count}>{advanced ? "拍子与乐句" : "四章 · 毕业演出"}　已练 {count} / {lessons.length} 课</span>
+        {stick && <BatonLink />}
         <div className={styles.tracks} role="group" aria-label="课程难度">
           <button type="button" aria-pressed={!advanced} onClick={() => setPage("teach")}>基础教学</button>
           <button type="button" aria-pressed={advanced} onClick={() => setPage("teach-advanced")}>进阶教学</button>
@@ -112,15 +137,15 @@ export function TeachPage() {
       <div className={styles.start}>
         <div>
           <h2>{count === 0 ? advanced ? "从六个音里听出两拍" : "从第一拍开始" : count === lessons.length ? "全部练完了" : "继续练习 · " + next.title}</h2>
-          <p>{count === 0 ? advanced ? "听清分组，练习变拍、切分和延长后的再起。" : "先摆好手型，跟着重音落手，再试着独立指挥。" : next.goal}</p>
+          <p>{count === 0 ? advanced ? "听清分组，练习变拍、切分和延长后的再起。" : stick ? "用右手持棒，从下点回弹开始。先看示范，再连接右手柄计分。" : "先摆好手型，跟着重音落手，再试着独立指挥。" : next.goal}</p>
         </div>
         <button type="button" onClick={() => openLesson(next.id)}>{count === 0 ? "进入第一课" : count === lessons.length ? "重新温习" : "继续练习"} →</button>
       </div>
       {advanced ? <AdvancedCatalog scores={scores} /> : <>
       <div className={styles.units}>
-        {UNITS.filter(u => u.unit !== 5).map((unit) => (
+        {(stick ? batonUnits : UNITS).filter(u => u.unit !== 5).map((unit) => (
           <section key={unit.unit} className={styles.unit} aria-labelledby={`unit-${unit.unit}`}>
-            <div className={styles.cover}><UnitCover unit={unit.unit} /></div>
+            <div className={styles.cover}><UnitCover unit={unit.unit} stick={stick} /></div>
             <div className={styles.content}>
               <p className={styles.unitNo}>第 {unit.unit} 章</p>
               <h2 className={styles.unitTitle} id={`unit-${unit.unit}`}>{unit.title}</h2>
@@ -129,7 +154,7 @@ export function TeachPage() {
                   <li key={lesson.id}>
                     <button type="button" className={styles.lesson} onClick={() => openLesson(lesson.id)}>
                       <span className={styles.lessonNo}>{String(lessonIndex(lesson.id)).padStart(2, "0")}</span>
-                      <span>{lesson.title}</span>
+                      <span>{stick ? batonLesson(lesson).title : lesson.title}</span>
                       <span className={styles.arrow}>{scores[lesson.id] === undefined ? "→" : scores[lesson.id] + " 分"}</span>
                     </button>
                   </li>

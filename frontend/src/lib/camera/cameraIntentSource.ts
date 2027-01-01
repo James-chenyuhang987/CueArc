@@ -5,10 +5,10 @@
  * 这正是 M4c 把手势解析拆成两层时预留的接口。
  */
 import type { ConductIntent } from "../gesture";
-import type { IntentSource, IntentSourceKind } from "../intentSource";
-import type { Point } from "../teaching/patterns";
+import type { ConductSample, IntentSource } from "../intentSource";
+export type { ConductSample } from "../intentSource";
 import { ConductingModel } from "./conductingModel";
-import { DualBeat, sides, type BeatSide, type DualSample } from "./dualBeat";
+import { DualBeat, sides, type BeatSide } from "./dualBeat";
 import { HandTracker, STALE_FRAME_MS, type HandFrame } from "./handTracker";
 import { visibleHands, type RecognitionRegion } from "./recognitionRegion";
 import { calibratedFrame, TeachingHandTracker, type CalibrationStep, type TeachingHands } from "./teachingHands";
@@ -16,42 +16,8 @@ export type { CalibrationStep, TeachingHands } from "./teachingHands";
 
 const SEPARATE_PALMS = .08;
 
-/**
- * 一帧的完整产出，给录制与评分用。
- *
- * `IntentSource` 的 `onIntent` 只给 ConductIntent —— 混音需要的就是这些。但评分
- * 还要坐标和「这一帧是不是拍点」，而 ConductIntent 里没有时间戳、轨迹也是 private。
- * 所以另开一条 `onSample`，混音路径完全不受影响。
- *
- * 只有摄像头源产出它：评分的六个维度里有三个需要手的位置，加速度计给不出来，
- * 所以教学与考试都只走摄像头（见 docs/M6_PLAN.md 里第 6 步为什么被砍掉）。
- */
-export interface ConductSample {
-  /** performance.now()，和 HandFrame.t 同源。 */
-  t: number;
-  intent: ConductIntent;
-  /** 指挥视角坐标（x 左→右、y 下→上），与 lib/teaching/patterns.ts 同坐标系。 */
-  beat: Point | null;
-  beatSide?: "left" | "right" | null;
-  bothVisible?: boolean;
-  expr: Point | null;
-  exprSpread?: number;
-  /** 这一帧是否**确认**了一个拍点。 */
-  ictus: boolean;
-  /**
-   * 该拍点的真实时刻（拐角本身，不是确认它的这一帧）。没有拍点时为 null。
-   *
-   * 必须单独带出来：多边形拐角要等出边够长才敢认，确认得比实际晚约 120ms。
-   * 拿 `t` 当拍点时刻的话，每一拍都会被系统性地记晚 120ms，评分会一致地
-   * 判成「你在拖拍」—— 而人其实没拖。
-   */
-  ictusAt: number | null;
-  /** 现场双手模式专用。两侧均为实际观测，缺失侧为空。 */
-  dual?: DualSample;
-}
-
 export class CameraIntentSource implements IntentSource {
-  readonly kind: IntentSourceKind = "camera";
+  readonly kind = "camera";
   readonly tracker = new HandTracker();
   readonly model: ConductingModel;
   private listeners: ((i: ConductIntent) => void)[] = [];

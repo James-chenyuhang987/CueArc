@@ -73,7 +73,7 @@ function TutorialDialog({ initialStep, onDismiss }: { initialStep?: ProjectStep;
   const [playing, setPlaying] = useState(true);
   const [tour, setTour] = useState(false);
   const step = projectSteps[index];
-  const phone = step.id === "output" && mode === "stage";
+  const stick = step.id === "output" && mode === "baton";
   const count = trackCount(project);
 
   useLayoutEffect(() => {
@@ -167,9 +167,9 @@ function TutorialDialog({ initialStep, onDismiss }: { initialStep?: ProjectStep;
             </div>
             <div className={styles.caption}>
               <div aria-live="polite" aria-atomic="true">
-                <h3>{phone ? "用手机带领乐队" : step.title}</h3>
-                <p>{phone
-                  ? "在电脑开启分享，手机扫码配对。两端都点「开始指挥」，再轻挥手机打拍。"
+                <h3>{stick ? "用右手棒带领乐队" : step.title}</h3>
+                <p>{stick
+                  ? "在设置里连接并校准右手柄。点「开始指挥」，落棒回弹打拍，加大挥幅渐强。"
                   : staticSite && step.id === "file" ? "取个名字，选好时长，点「创建项目」。乐曲自动保存在当前浏览器中。"
                   : step.instruction}</p>
               </div>
@@ -191,7 +191,7 @@ function TutorialDialog({ initialStep, onDismiss }: { initialStep?: ProjectStep;
             {showLibrary && <button type="button" className={styles.library}
               onClick={() => visit("file", "tutorial-library")}>已有项目 / 内置曲目</button>}
             <button type="button" className={styles.action}
-              onClick={() => visit(destination, destination === "output" && mode === "stage" ? "tutorial-pairing" : undefined)}>
+              onClick={() => visit(destination, destination === "output" ? "tutorial-output" : undefined)}>
               {action}<span aria-hidden="true">→</span>
             </button>
           </div>

@@ -1,3 +1,5 @@
+import type { ConductMode } from "./conductMode";
+import { batonLesson } from "./baton/curriculum";
 /**
  * 给 Agent 攒上下文。
  *
@@ -38,9 +40,11 @@ const PAGE_NAMES: Record<PageId, string> = {
   settings: "设置",
 };
 
-function curriculumDigest(activeLessonId: string | null, advanced: boolean) {
-  const active = findLesson(activeLessonId);
-  const digest = (advanced || active?.study ? ADVANCED_LESSONS : LESSONS).map((l) => ({
+function curriculumDigest(activeLessonId: string | null, advanced: boolean, stick: boolean) {
+  const found = findLesson(activeLessonId);
+  const active = stick && found ? batonLesson(found) : found;
+  const base = advanced || active?.study ? ADVANCED_LESSONS : LESSONS;
+  const digest = (stick ? base.map(batonLesson) : base).map((l) => ({
     单元: l.unit,
     课程: l.title,
     目标: l.goal,
@@ -83,11 +87,14 @@ export function buildAgentContext(
   page: PageId,
   project: Project | null,
   activeLessonId: string | null,
+  mode: ConductMode = "camera",
 ): AgentContext {
+  const stick = mode === "baton";
   return {
-    curriculum: curriculumDigest(page === "teach-lesson" ? activeLessonId : null, page === "teach-advanced"),
+    curriculum: curriculumDigest(page === "teach-lesson" ? activeLessonId : null, page === "teach-advanced", stick),
     state: {
-      当前页面: PAGE_NAMES[page],
+      当前页面: stick && page === "live" ? "古巴舞曲 · 右手换拍和渐强" : stick && page === "gesture-music" ? "指挥关卡" : PAGE_NAMES[page],
+      指挥方式: stick ? "右手指挥棒模式。在系统蓝牙配对右手柄，在设置中连接并校准，靠右腕转角和角速度控制强弱。仅用右手，不启用摄像头。" : "左右手模式，摄像头识别双手。",
       创作入口: "首页或指挥体验侧栏的金色「创作与指挥」按钮，可点选步骤或连播演示",
       创作流程: projectSteps.map((step) => step.label + " · " + step.purpose),
       项目: projectDigest(project),

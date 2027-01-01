@@ -6,7 +6,8 @@ import { answerFromGuide } from "../lib/webGuide";
 import { create } from "zustand";
 import { buildAgentContext } from "../lib/agentContext";
 import { sharedAudioEngine } from "../lib/audioEngine";
-import { DEFAULT_CONDUCT_MODE, type ConductMode } from "../lib/conductMode";
+import { baton } from "../lib/baton/device";
+import { normalizeConductMode, type ConductMode } from "../lib/conductMode";
 import { readPreference, savePreference } from "../lib/preferences";
 import { applyTheme, readTheme, saveTheme, type Theme } from "../lib/theme";
 import {
@@ -93,9 +94,10 @@ export const PAGE_SECTION: Record<PageId, Section> = {
 };
 
 function readConductMode(): ConductMode {
-  if (staticSite) return "camera";
-  const v = readPreference("conductMode");
-  return v === "camera" || v === "stage" ? v : DEFAULT_CONDUCT_MODE;
+  const stored = readPreference("conductMode");
+  const mode = normalizeConductMode(stored);
+  if (stored && stored !== mode) savePreference("conductMode", mode);
+  return mode;
 }
 
 /**
@@ -271,6 +273,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   conductMode: readConductMode(),
   setConductMode: (mode) => {
+    if (mode === "camera") baton.disconnect();
     savePreference("conductMode", mode);
     set({ conductMode: mode });
   },
@@ -323,9 +326,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       // 上下文在这里现算：用户可能问到一半切了页，要以**发问那一刻**的位置为准
       const reply = s.agentModelRevision === null
-        ? answerFromGuide(q, s.activePage === "teach-lesson" ? s.activeLessonId : null, staticSite)
+        ? answerFromGuide(q, s.activePage === "teach-lesson" ? s.activeLessonId : null, staticSite, s.conductMode)
         : (await api.agentChat(next.slice(s.agentHistoryStart),
-            buildAgentContext(s.activePage, s.project, s.activeLessonId), s.agentModelRevision)).reply;
+            buildAgentContext(s.activePage, s.project, s.activeLessonId, s.conductMode), s.agentModelRevision)).reply;
       // 一个字段都不能碰：这时可能已经有新的一轮在飞，连 agentBusy 都是它的
       if (epoch !== agentEpoch) return false;
       set({ agentMessages: [...next, { role: "assistant", content: reply }], agentBusy: false });

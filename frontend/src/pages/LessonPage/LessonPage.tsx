@@ -1,3 +1,4 @@
+import { BatonLesson } from "./BatonLesson";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChat } from "../../components/AgentChat/AgentChat";
 import { ConductingVideo } from "../../components/ConductingVideo/ConductingVideo";
@@ -33,6 +34,7 @@ export function LessonPage() {
   const lessonId = useAppStore((s) => s.activeLessonId);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const lesson = findLesson(lessonId);
+  const stick = useAppStore(s => s.conductMode === "baton");
 
   if (!lesson) {
     return (
@@ -42,6 +44,7 @@ export function LessonPage() {
       </section>
     );
   }
+  if (stick) return <BatonLesson key={lesson.id} lesson={lesson} />;
   return <LessonStudy key={lesson.id} lesson={lesson} />;
 }
 

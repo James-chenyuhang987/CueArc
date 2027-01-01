@@ -7,6 +7,9 @@ const legacyKeys = {
   disabledPlugins: undefined,
   trailStyle: undefined,
   volume: undefined,
+  batonLatencyMs: undefined,
+  batonVibration: undefined,
+  batonSensitivity: undefined,
 };
 
 type Preference = keyof typeof legacyKeys;

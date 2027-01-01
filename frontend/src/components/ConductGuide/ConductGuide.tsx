@@ -15,6 +15,7 @@ import styles from "./ConductGuide.module.css";
 
 interface Props {
   timeline: MeterTimeline;
+  baton?: boolean;
   leftVisible?: boolean;
   level?: number;
   running: boolean;
@@ -35,7 +36,7 @@ const cues = {
 // 音频排程和延迟补偿可能让第一拍晚于点击时间。等听到第一拍再触发闪光。
 const waiting = { seconds: -Infinity, rate: 1 };
 
-export function ConductGuide({ timeline, leftVisible, level, running, sections, swapHands, dualBeat, calibration, expressionResult }: Props) {
+export function ConductGuide({ baton, timeline, leftVisible, level, running, sections, swapHands, dualBeat, calibration, expressionResult }: Props) {
   const [clock, setClock] = useState(waiting);
   useEffect(() => {
     if (!running) { setClock(waiting); return; }
@@ -76,7 +77,8 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
     : handTechnique("independence", "left", meter, beat);
   const challenge = live && elapsed >= crescendo.start && elapsed < crescendo.end;
   const pending = live && elapsed >= crescendo.start - span.barSeconds && elapsed < crescendo.start;
-  const intensity = live && counting ? "低位预备" : pending ? "放低预备"
+  const stickCue = pending || counting ? "小幅预备" : challenge || rising ? "加大挥幅" : falling ? "缩小挥幅" : "保持挥幅";
+  const intensity = baton ? stickCue : live && counting ? "低位预备" : pending ? "放低预备"
     : challenge ? "渐强 · 抬高展开" : live && rising ? "轻托渐强" : counting ? "放松预备" : rising ? "托掌渐强" : falling ? "翻掌渐弱" : !section ? "放松静候"
     : section.intensity >= .68 ? "保持强奏" : section.intensity <= .32 ? "保持轻奏" : "保持力度";
   const expressionNote = live && counting ? "渐强时，慢慢抬高手掌并展开。"
@@ -124,7 +126,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
     <aside className={styles.guide} aria-label="根据当前乐曲生成的指挥指导" data-dual={dualBeat}
       data-meter={timeSignature} data-phase={phase} data-beat="release">
       <div className={styles.head}><span className={styles.kicker}>余音 · 不计分</span>{time}</div>
-      <div className={styles.release}><strong>收拍</strong>双手放松，听余音消散。</div>
+      <div className={styles.release}><strong>收拍</strong>{baton ? "稳住棒尖，听余音消散。" : "双手放松，听余音消散。"}</div>
     </aside>
   );
 
@@ -161,11 +163,11 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
       </div>
       {live && !next && (
         <div className={styles.change} data-soon={last || pending || challenge || (counting && count === 1)}>
-          <span>{counting ? "预备" : last ? "最后一挥" : "左手力度"}</span>
+          <span>{counting ? "预备" : last ? "最后一挥" : baton ? "挥棒力度" : "左手力度"}</span>
           {counting ? <b>{count === 1 ? "下一挥入拍" : "3/4 ↔ 6/8 · 八分音符等长"}</b>
-            : last ? <b>收拢双手，轻轻收住</b> : <>
-              <meter min={0} max={1} value={level ?? 0} aria-label="左手控制的音量" />
-              <b>{!leftVisible ? "请露出左手" : pending ? "放低预备" : challenge ? "渐强" : intensity}</b>
+            : last ? <b>{baton ? "棒尖轻点，停稳" : "收拢双手，轻轻收住"}</b> : <>
+              <meter min={0} max={1} value={level ?? 0} aria-label={baton ? "挥棒控制的音量" : "左手控制的音量"} />
+              <b>{baton ? intensity : !leftVisible ? "请露出左手" : pending ? "放低预备" : challenge ? "渐强" : intensity}</b>
             </>}
         </div>
       )}
@@ -195,6 +197,14 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
           <b>{left ? "左手" : "右手"} · {cue}</b>
         </div>)}
         <span>{note}</span>
+      </div> : baton ? <div className={styles.hands}>
+        <div className={styles.handCard}>
+          <div><b>右手棒 · {cue}</b><span>{pickup || closing || excerpt?.step === 2 ? note : "腕部转动，棒尖轻点后回弹。"}</span></div>
+        </div>
+        <div className={styles.handCard}>
+          <div><b>{stickCue}</b><span>{challenge ? "四次下挥，一拍比一拍大。" : "挥幅控制强弱，落点保持均匀。"}</span>
+            <meter min={0} max={1} value={level ?? 0} aria-label="挥棒力度" /></div>
+        </div>
       </div> : <div className={styles.hands}>
         <div className={styles.handCard}>
           <div className={styles.handVisual}><HandShapeDiagram curl={beating.curl} left={swapHands} tilt={tilt}
@@ -208,7 +218,7 @@ export function ConductGuide({ timeline, leftVisible, level, running, sections, 
               {expressionResult.cue} · {gradeText[expressionResult.grade]}
             </b> : <b>{swapHands ? "右手" : "左手"} · {intensity}</b>}
             <span>{expressionNote}</span>
-            {live && next && <meter min={0} max={1} value={level ?? 0} aria-label="左手控制的音量" />}
+            {live && next && <meter min={0} max={1} value={level ?? 0} aria-label={baton ? "挥棒控制的音量" : "左手控制的音量"} />}
           </div>
         </div>
       </div>)}

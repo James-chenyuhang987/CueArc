@@ -1,3 +1,7 @@
+import { BatonRunner } from "../../components/Baton/BatonRunner";
+import { BatonLink } from "../../components/Baton/BatonSettings";
+import { examChart } from "../../lib/baton/chart";
+import { batonLesson } from "../../lib/baton/curriculum";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/Button/Button";
 import { CameraPreview } from "../../components/CameraPreview/CameraPreview";
@@ -23,6 +27,7 @@ const CONFIRM_MS = 800;
 
 /** 每次任选一首，使用该曲的固定速度、拍号和评分项。 */
 export function ExamPage() {
+  const stick = useAppStore(s => s.conductMode === "baton");
   const openLesson = useAppStore((s) => s.openLesson);
   const [selected, setSelected] = useState<ExamPiece>(EXAM_PIECES[0]);
   const [active, setActive] = useState(false);
@@ -39,7 +44,7 @@ export function ExamPage() {
   const piece = usePracticePiece(examSource(selected));
 
   // 环境检查是同步的，不用开摄像头就知道结果 —— 先把「这台机器根本不行」挡在前面
-  const envProblem = !HandTracker.isSupported()
+  const envProblem = stick ? "" : !HandTracker.isSupported()
     ? "请用支持摄像头的浏览器打开考试。"
     : !HandTracker.isSecureContextOk()
       ? "请用本机地址或 HTTPS 打开 CueArc 后再启用摄像头。"
@@ -175,7 +180,7 @@ export function ExamPage() {
 
   return (
     <div>
-      <PageHeader
+      {!(stick && active) && <PageHeader
         eyebrow="指挥教学"
         title="考试"
         meta={
@@ -184,9 +189,9 @@ export function ExamPage() {
             <span className="mono-chip">及格 {PASS_SCORE} · 优秀 {GOOD_SCORE}</span>
           </>
         }
-      />
+      />}
 
-      <div className={styles.body}>
+      <div className={styles.body} data-playing={stick && active}>
         <div className={styles.grid}>
           <section className={styles.col}>
             <p className="eyebrow">选择曲目</p>
@@ -235,7 +240,12 @@ export function ExamPage() {
               </p>
             )}
 
-            <details className={styles.criteria}>
+            {stick ? <p className={styles.pieceTests}>
+              {selected.id === "exam-march" ? "四拍等长。第二拍向内，第三拍向外，末拍回中。下点后自然回弹。" :
+                selected.id === "exam-waltz" ? "三拍连贯。逐渐增加挥幅，再跟随音乐慢慢收小。" :
+                selected.id === "exam-lyric" ? "弱起时提腕，正拍落棒。每小节第一拍前做好预备，用挥幅带出强弱。" :
+                "两大拍保持等长。随弦乐加入，加大下点的速度与转角。"}
+            </p> : <details className={styles.criteria}>
               <summary>《{selected.title}》的评分要点</summary>
               <p className={styles.pieceTests}>{selected.tests}</p>
               <ul className={styles.dims}>
@@ -249,7 +259,7 @@ export function ExamPage() {
                   </li>
                 ))}
               </ul>
-            </details>
+            </details>}
 
             <p className={styles.covers}>
               复习课程　
@@ -260,7 +270,7 @@ export function ExamPage() {
                   <span key={id}>
                     {i > 0 && "、"}
                     <button type="button" className={styles.link} onClick={() => openLesson(id)}>
-                      {l.title}
+                      {stick ? batonLesson(l).title : l.title}
                     </button>
                   </span>
                 );
@@ -276,9 +286,22 @@ export function ExamPage() {
             )}
           </section>
 
-          <section className={styles.col}>
+          <section className={stick ? styles.stick : styles.col}>
             <p className="eyebrow">考试曲目 · {selected.title}</p>
-            {envProblem ? <p className={styles.error}>{envProblem}</p> : (
+            {stick ? piece.state === "ready" && piece.piece ? (
+              <BatonRunner key={selected.id} kind="exam" chart={examChart(selected.id,piece.piece)}
+                audio={{piece:piece.piece}} onActive={setActive}
+                next={<Button onClick={() => {
+                  selectedButton.current?.focus();
+                  selectedButton.current?.scrollIntoView({block:"center"});
+                }}>换一首</Button>} />
+            ) : <>
+              <BatonLink />
+              {piece.state === "error" ? <div role="alert">
+                <p className={styles.error}>{piece.error}</p>
+                <Button onClick={piece.retry}>重新准备曲目</Button>
+              </div> : <RenderBar progress={piece.progress} hint="正在准备曲目…" />}
+            </> : envProblem ? <p className={styles.error}>{envProblem}</p> : (
               <PracticeRunner
                 key={selected.id}
                 meter={selected.meter}

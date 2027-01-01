@@ -88,10 +88,32 @@ type Evidence = {
 };
 type Frame = { seconds: number; x: number; epoch: number };
 
-// 固定谱速。只由摄像头检测到的真实落腕进入配对，播放时钟只负责关闭已过去的窗口。
+// 固定谱速。只由传感器确认的真实落腕进入配对，播放时钟只负责关闭已过去的窗口。
 export class CubanaJudge {
   readonly tempoRatio = 1;
   readonly left = new CubanaDynamics();
+  private powers = new Map<number, number>();
+  constructor(private baton = false) {}
+
+  // 四个大拍各取一次真实命中的挥幅与速度。漏拍不补零，防止把漏掉的弱拍算成渐强。
+  notePower(serial: number, power: number) {
+    const at = pulses[serial]?.at;
+    if (this.baton && at >= crescendo.start && at < crescendo.end && Number.isFinite(power)) {
+      this.powers.set(serial, clamp(power));
+    }
+  }
+
+  private batonDynamics(seconds: number) {
+    const values = [...this.powers.values()];
+    const coverage = values.length;
+    if (seconds < crescendo.end) return { score: null, coverage, advice: "尚未完成渐强" };
+    if (coverage !== 4) return { score: 0, coverage, advice: "四个大拍都要落棒，逐拍加大挥幅" };
+    const range = values[3] - values[0];
+    const continuity = values.slice(1).reduce((sum, v, i) => sum + clamp((v - values[i]) / .06), 0) / 3;
+    const score = Math.round(100 * clamp(range / .32) * (.3 + .7 * continuity));
+    return { score, coverage, advice: range < .18 ? "第一拍轻点，给后面三拍留出加大的空间"
+      : continuity < .8 ? "把渐强分散到四次下挥中" : "逐拍加大挥幅，渐强清晰" };
+  }
   private path: Frame[] = [];
   private epoch = 0;
   private lastStroke = -Infinity;
@@ -249,7 +271,7 @@ export class CubanaJudge {
     const firstError = changes.find(c => !c.ok);
     const left = this.left.result(seconds);
     const eligible = pattern.filter(b => b.hit).length;
-    const enough = total >= 8 && total >= expected * .8 && observed >= eligible * .65;
+    const enough = (!this.baton || hits.length > 0) && total >= 8 && total >= expected * .8 && observed >= eligible * .65;
     const rhythm = timing / Math.max(1, total);
     const assessable = pattern.length - (eligible - observed);
     const shape = correct / Math.max(1, assessable);
@@ -257,10 +279,13 @@ export class CubanaJudge {
     const points = (70*rhythm + 20*shape + (changes.length ? 10*switched/changes.length : 0))
       / (changes.length ? 1 : .9) * precision;
     const right = enough ? Math.min(points < 100 - 1e-8 ? 99 : 100, Math.round(points)) : null;
-    const score = right == null || left.score == null ? null : Math.min(right === 100 && left.score === 100 ? 100 : 99, Math.round(.9*right + .1*left.score));
+    const stick = this.baton ? this.batonDynamics(seconds) : null;
+    const dynamics = stick ? stick.score : left.score;
+    const score = right == null || dynamics == null ? null : Math.min(right === 100 && dynamics === 100 ? 100 : 99, Math.round(.9*right + .1*dynamics));
     const advice = expected < 8 ? "请先完成三个小节，再看右手成绩。"
-      : !enough ? "右手追踪不足，请让整段挥拍轨迹留在画面中。"
-      : this.reasons.漏拍 > total*.15 ? "每拍落手后轻轻回弹，让摄像头看清手腕转折。"
+      : this.baton && !hits.length ? "没有命中落点，请先在设置中校准右手柄，再试挥四次。"
+      : !enough ? this.baton ? "体感样本不足，请检查连接，重新校准下点和右扫。" : "右手追踪不足，请让整段挥拍轨迹留在画面中。"
+      : this.reasons.漏拍 > total*.15 ? this.baton ? "让棒尖清楚地下点并回弹，每个大拍一次。" : "每拍落手后轻轻回弹，让摄像头看清手腕转折。"
       : this.extras.length > total*.08 ? "每拍只落一次，回弹时放松手腕。"
       : observed - correct > assessable*.2 ? "两拍向外回中，三拍第二拍向外、第三拍回中。"
       : swings >= Math.max(2, total*.15) || Math.min(early, late) > total*.2 ? "落点时早时晚，保持均匀的八分音符。"
@@ -268,9 +293,9 @@ export class CubanaJudge {
       : firstError ? `第 ${firstError.bar} 小节换拍时${firstError.reason}，试试提前一拍准备。`
       : this.extras.length ? `多挥了 ${this.extras.length} 次，落腕后自然回弹即可。`
       : observed > correct ? `有 ${observed - correct} 拍走向不符，留意每小节最后一拍向内收。`
-      : total < expected || observed < eligible ? "仅统计可追踪的动作，请让右手全程入镜。"
+      : total < expected || observed < eligible ? this.baton ? "仅统计有体感数据的拍，请保持手柄连接。" : "仅统计可追踪的动作，请让右手全程入镜。"
       : `右手连续命中最长 ${this.best} 拍。`;
-    return { score, right, left, total, expected, complete: seconds >= timeline.duration - 1e-6,
+    return { score, right, left, stick, total, expected, complete: seconds >= timeline.duration - 1e-6,
       hits: hits.length, typical, early, late, swings, outside: offsets.length - hits.length,
       extra: this.extras.length, omitted: this.reasons.漏拍, correct, pattern: assessable, unknown: eligible - observed,
       switched, changes, advice, log: this.log };

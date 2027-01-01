@@ -141,25 +141,26 @@ function Hand({ left }: { left: boolean }) {
   );
 }
 
-function ConductDemo({ phone }: { phone: boolean }) {
+function ConductDemo({ stick }: { stick: boolean }) {
   return (
     <>
-      <g transform={phone ? "translate(-75 0)" : undefined}>
+      <g transform={stick ? "translate(-75 0)" : undefined}>
         <path d="M179 110h129" strokeDasharray="3 5" className={styles.fineLine} />
         <path d="M212 54 Q215 89 233 110 Q256 94 267 61m-8 6 8-6 3 10" className={styles.accentLine} />
         <circle cx="233" cy="110" r="4" className={styles.beatMark} />
         <circle cx="233" cy="110" r="13" className={styles.pulse} />
-        <text x="237" y="141" textAnchor="middle" className={styles.label}>{phone ? "挥动手机打拍" : "落拍 · 回弹"}</text>
+        <text x="237" y="141" textAnchor="middle" className={styles.label}>{stick ? "落棒 · 回弹" : "落拍 · 回弹"}</text>
         <g className={styles.baton}>
-          {phone ? (
-            <g transform="rotate(-12)">
-              <rect x="-12" y="-39" width="24" height="44" rx="5" className={styles.field} />
-              <path d="M-3 0h6" className={styles.accentLine} />
+          {stick ? (
+            <g transform="rotate(-20)">
+              <path d="M0 0L76 -1" className={styles.accentLine} />
+              <rect x="62" y="-5" width="26" height="9" rx="4" className={styles.field} />
+              <circle r="3" className={styles.beatMark} />
             </g>
           ) : <Hand left={false} />}
         </g>
       </g>
-      {!phone && (
+      {!stick && (
         <>
           <path d="M160 23v94" className={styles.fineLine} strokeDasharray="3 6" />
           <path d="M51 105V42m-5 6 5-6 5 6" className={styles.accentLine} />
@@ -181,8 +182,8 @@ export function TutorialDemo({ step, playing, mode = "camera" }: {
   playing: boolean;
   mode?: ConductMode;
 }) {
-  const phone = mode === "stage";
-  const description = step === "output" && phone ? "握住手机轻轻下挥，到拍点后回弹。" : descriptions[step];
+  const stick = mode === "baton";
+  const description = step === "output" && stick ? "右手握棒轻轻下挥，到拍点后回弹。" : descriptions[step];
   return (
     <div className={styles.demo} data-playing={playing} role="img" aria-label={description}>
       <svg viewBox="0 0 344 156" aria-hidden="true" focusable="false">
@@ -190,7 +191,7 @@ export function TutorialDemo({ step, playing, mode = "camera" }: {
         {step === "formation" && <FormationDemo />}
         {step === "generate" && <GenerateDemo />}
         {step === "browse" && <BrowseDemo />}
-        {step === "output" && <ConductDemo phone={phone} />}
+        {step === "output" && <ConductDemo stick={stick} />}
       </svg>
     </div>
   );

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { ConductMode } from "../../lib/conductMode";
+import { baton, ready } from "../../lib/baton/device";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CALIBRATION_TAPS, MAX_LATENCY_MS, LatencyCalibrator, clearLatency, readLatencyMs, setLatencyMs,
   tapTime, type CalibrationResult,
@@ -18,9 +20,11 @@ import styles from "./LatencyCalibration.module.css";
 /** 敲得比这还散，说明这一轮没敲准，值不可信。 */
 const UNRELIABLE_SPREAD_MS = 60;
 
-export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
+export function LatencyCalibration({ compact = false, mode = "camera" }: { compact?: boolean; mode?: ConductMode }) {
+  const stick = mode === "baton";
+  const connected = ready(useSyncExternalStore(baton.subscribe, baton.snapshot));
   const { level, muted, setVolume } = useVolumeStore();
-  const [saved, setSaved] = useState(readLatencyMs);
+  const [saved, setSaved] = useState(() => readLatencyMs(mode));
   const [manual, setManual] = useState(() => String(saved ?? 0));
   const manualValid = !!manual.trim() && Number.isInteger(Number(manual)) && Math.abs(Number(manual)) <= MAX_LATENCY_MS;
   const [starting, setStarting] = useState(false);
@@ -53,6 +57,17 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => {
     if (!running) return;
+    if (stick) {
+      if (!connected) {
+        ref.current?.stop();
+        ref.current = null;
+        setRunning(false);
+        setError("体感中断，请重新连接后再测。");
+        return;
+      }
+      baton.resetSwing();
+      return baton.onFrame(f => { if (f.stroke) tap(f.stroke.at); });
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
         (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]"))) return;
@@ -61,7 +76,7 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, tap]);
+  }, [running, tap, stick, connected]);
 
   useEffect(() => () => {
     const active = ref.current;
@@ -92,7 +107,7 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
   };
 
   const apply = (offset: number) => {
-    if (!setLatencyMs(offset)) {
+    if (!setLatencyMs(offset,mode)) {
       setError("校准值未保存，请允许浏览器保存网站数据后重试。");
       return;
     }
@@ -103,7 +118,7 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
   };
 
   const reset = () => {
-    if (!clearLatency()) {
+    if (!clearLatency(mode)) {
       setError("未能清除校准值，请检查浏览器的网站数据权限。");
       return;
     }
@@ -119,7 +134,9 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
     <div className={compact ? styles.compact : styles.wrap}>
       {!compact && (
         <p className={styles.intro}>
-          用练习时的耳机或音箱播放节拍，跟着敲 {CALIBRATION_TAPS} 下。
+          {stick ? connected ? "跟着节拍声落棒 " + CALIBRATION_TAPS + " 次，测量手柄和声音的合计偏移。" :
+            "先连接并校准右手柄，再跟着声音落棒测量延迟。两种指挥方式分别保存校准值。" :
+            "用练习时的耳机或音箱播放节拍，跟着敲 " + CALIBRATION_TAPS + " 下。"}
         </p>
       )}
 
@@ -136,7 +153,7 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
 
       {running ? (
         <>
-          <button type="button" className={styles.tapPad}
+          <button type="button" disabled={stick} className={styles.tapPad}
             onPointerDown={(event) => {
               if (event.isPrimary && event.button === 0) tap(event.timeStamp);
             }}
@@ -145,7 +162,7 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
               if (event.detail === 0) tap(event.timeStamp);
             }}>
             <span className={styles.tapBig}>{taps} / {CALIBRATION_TAPS}</span>
-            <span className={styles.tapHint}>听到节拍声就点这里，或按空格键</span>
+            <span className={styles.tapHint}>{stick ? "听到节拍声就落棒回弹" : "听到节拍声就点这里，或按空格键"}</span>
             {last !== null && (
               <span className={styles.tapLast}>
                 {Math.round(last) === 0 ? "踩准了" : `本拍${last > 0 ? "晚" : "早"} ${Math.abs(last).toFixed(0)} 毫秒`}
@@ -160,24 +177,24 @@ export function LatencyCalibration({ compact = false }: { compact?: boolean }) {
         <div className={styles.result}>
           <p className={styles.resultLine}>
             拍点偏移 <strong>{result.offsetMs > 0 ? "+" : ""}{result.offsetMs} 毫秒</strong>
-            （{result.taps} 次有效敲击，波动 {result.spreadMs} 毫秒）。
+            （{result.taps} 次有效{stick ? "落棒" : "敲击"}，波动 {result.spreadMs} 毫秒）。
           </p>
           <p className={styles.resultNote}>
             {result.spreadMs > UNRELIABLE_SPREAD_MS
-              ? "敲击时间波动较大。听稳节拍后再测一次。"
+              ? "拍点时间波动较大。听稳节拍后再测一次。"
               : Math.abs(result.offsetMs) > 120
                 ? "拍点偏移较大。可再测一次，确认后保存。"
                 : "保存后，关卡、跟练和考试将应用此偏移。"}
           </p>
           <div className={styles.actions}>
             <Button variant="primary" disabled={result.spreadMs > UNRELIABLE_SPREAD_MS} onClick={() => apply(result.offsetMs)}>保存校准值</Button>
-            <Button onClick={start}>再测一次</Button>
+            <Button onClick={start} disabled={stick && !connected}>再测一次</Button>
           </div>
         </div>
       ) : (
         <div className={styles.actions}>
           {muted ? <Button onClick={() => setVolume(level)}>取消静音（{level}%）</Button>
-          : <Button variant="primary" onClick={start} disabled={starting}>
+          : <Button variant="primary" onClick={start} disabled={starting || (stick && !connected)}>
             {starting ? "正在启动…" : saved === null ? "开始校准" : "重新校准"}
           </Button>}
         </div>

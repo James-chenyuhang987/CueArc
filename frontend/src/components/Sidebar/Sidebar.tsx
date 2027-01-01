@@ -1,3 +1,4 @@
+import { batonLesson, batonUnits } from "../../lib/baton/curriculum";
 import { Fragment, useState, useEffect } from "react";
 import { findLesson, UNITS, lessonIndex, lessonsOfUnit } from "../../lib/teaching/curriculum";
 import { ADVANCED_LESSONS } from "../../lib/teaching/advanced";
@@ -49,6 +50,7 @@ const GLOBAL: Item[] = [
 ];
 
 export function Sidebar() {
+  const stick = useAppStore(s => s.conductMode === "baton");
   const activePage = useAppStore((s) => s.activePage);
   const progress = useModelMonitor(activePage);
   const navSection = useAppStore((s) => s.navSection);
@@ -67,18 +69,19 @@ export function Sidebar() {
   const advanced = activePage === "teach-advanced" || (activePage === "teach-lesson" && !!findLesson(activeLessonId)?.study);
 
   const renderItem = (item: Item) => {
+    const label = stick && item.id === "gesture-music" ? "指挥关卡" : item.label;
     const on = activePage === item.id || (activePage === "teach-lesson" && item.id === (advanced ? "teach-advanced" : "teach"));
     return (
       <button
         key={item.id}
         type="button"
         aria-current={on}
-        title={item.label}
+        title={label}
         className={`${styles.item} ${on ? styles.itemActive : ""}`}
         onClick={() => setActivePage(item.id)}
       >
         <item.icon />
-        <span className={styles.itemLabel}>{item.label}</span>
+        <span className={styles.itemLabel}>{label}</span>
         {item.id === "models" && progress && <small className={styles.progress}>{progress}</small>}
       </button>
     );
@@ -133,14 +136,14 @@ export function Sidebar() {
                       return <button type="button" key={l.id} aria-current={current} title={l.title}
                         className={`${styles.lesson} ${current ? styles.lessonActive : ""}`} onClick={() => openLesson(l.id)}>
                         <span className={styles.lessonNo}>A{i + 1}</span>
-                        <span className={styles.lessonName}>{l.title}</span>
+                        <span className={styles.lessonName}>{stick ? batonLesson(l).title : l.title}</span>
                       </button>;
                     })}
                   </div>
                 )}
                 {item.id === "teach" && !advanced && (
                   <div className={styles.tree}>
-                    {UNITS.map((u) => (
+                    {(stick ? batonUnits : UNITS).map((u) => (
                       <div key={u.unit} className={styles.unit}>
                         <button type="button" className={styles.unitLabel}
                           aria-expanded={chapter === u.unit} onClick={() => setChapter(chapter === u.unit ? null : u.unit)}>
@@ -161,7 +164,7 @@ export function Sidebar() {
                               <span className={styles.lessonNo}>
                                 {String(lessonIndex(l.id)).padStart(2, "0")}
                               </span>
-                              <span className={styles.lessonName}>{l.title}</span>
+                              <span className={styles.lessonName}>{stick ? batonLesson(l).title : l.title}</span>
                             </button>
                           );
                         })}

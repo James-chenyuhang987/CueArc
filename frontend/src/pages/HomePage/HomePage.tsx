@@ -1,3 +1,4 @@
+import { batonUnits } from "../../lib/baton/curriculum";
 import { ConductingTrace } from "../../components/ConductingTrace/ConductingTrace";
 import { ExperienceTutorial } from "../../components/ExperienceTutorial/ExperienceTutorial";
 import { LESSONS, UNITS } from "../../lib/teaching/curriculum";
@@ -19,6 +20,8 @@ import styles from "./HomePage.module.css";
  */
 
 export function HomePage() {
+  const stick = useAppStore(s => s.conductMode === "baton");
+  const games = stick ? ["练习二、三、四拍的落点和转向。","用挥幅控制强弱，点入木管和铜管。","指挥 32 小节进行曲，练习进入与收棒。"] : null;
   const setActivePage = useAppStore((s) => s.setActivePage);
   const openLesson = useAppStore((s) => s.openLesson);
 
@@ -30,7 +33,7 @@ export function HomePage() {
           <h1 className={styles.title}>
             跟着光点学指挥，
             <br />
-            挥手让乐队演奏。
+            {stick ? "挥棒让乐队演奏。" : "挥手让乐队演奏。"}
           </h1>
           <p className={styles.lede}>
             从第一拍开始练习，或做一首乐曲，亲手指挥它。
@@ -70,7 +73,7 @@ export function HomePage() {
             </p>
             {/* 单元不是分类而是依赖链：右手拍型稳了才谈左手，左手能独立了才谈力度 */}
             <ol className={styles.units}>
-              {UNITS.map((u) => (
+              {(stick ? batonUnits : UNITS).map((u) => (
                 <li key={u.unit}>
                   <span className={styles.unitNo}>{u.unit}</span>
                   <span className={styles.unitTitle}>{u.title}</span>
@@ -104,26 +107,26 @@ export function HomePage() {
               </div>
               <span className="mono-chip">{LEVELS.length} 种玩法</span>
             </div>
-            <p className={styles.doorLede}>打开摄像头，用学过的动作带领乐队。</p>
+            <p className={styles.doorLede}>{stick ? "用右手棒带领乐队，命中时感受短震反馈。" : "打开摄像头，用学过的动作带领乐队。"}</p>
             <ol className={styles.units}>
               {LEVELS.map((level, i) => (
                 <li key={level.id}>
                   <span className={styles.unitNo}>{i + 1}</span>
                   <div className={styles.unitTitle}>
                     {level.title}
-                    <small>{level.description}</small>
+                    <small>{games?.[i] ?? level.description}</small>
                   </div>
                 </li>
               ))}
             </ol>
             <div className={styles.doorFoot}>
-              <button type="button" className={styles.doorBtn} onClick={() => setActivePage("gesture-music")}>手势作曲 →</button>
+              <button type="button" className={styles.doorBtn} onClick={() => setActivePage("gesture-music")}>{stick ? "指挥关卡" : "手势作曲"} →</button>
             </div>
           </section>
         </div>
 
         {staticSite && <aside className={styles.webLinks}>
-          <p><span>想用 ACE-Step 生成音乐或用手机指挥？</span><a href={downloadsUrl}>下载桌面版 ↗</a></p>
+          <p><span>想用 ACE-Step 生成音乐？</span><a href={downloadsUrl}>下载桌面版 ↗</a></p>
           <div><a href={repositoryUrl}>GitHub</a><a href={repositoryUrl + "/blob/main/THIRD_PARTY_NOTICES.md"}>素材与许可</a></div>
         </aside>}
       </div>
